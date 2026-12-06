@@ -6,6 +6,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
+import 'ai_menu_wizard_screen.dart';
 import 'dish_form_screen.dart';
 
 class DishesManageScreen extends StatefulWidget {
@@ -166,6 +167,32 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
       appBar: AppBar(
         title: const Text('菜品与分类'),
         actions: [
+          if (isDishes && !_sortingDishes)
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              onPressed: () async {
+                final changed = await pushCupertino(
+                  context,
+                  AiMenuWizardScreen(kitchenId: widget.kitchenId),
+                );
+                if (changed == true) _load();
+              },
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(CupertinoIcons.sparkles, size: 15, color: AppColors.accent),
+                  SizedBox(width: 3),
+                  Text(
+                    'AI建菜',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 14,
+                      color: AppColors.accent,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (canSort)
             CupertinoButton(
               padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -251,17 +278,37 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
           EmptyStateView(
             icon: CupertinoIcons.square_list,
             title: '还没有菜品',
-            subtitle: '添加第一道菜，设置分类、标签与用料。',
-            action: PrimaryPillButton(
-              label: '新增菜品',
-              icon: CupertinoIcons.plus,
-              onPressed: () async {
-                final res = await pushCupertino(
-                  context,
-                  DishFormScreen(kitchenId: widget.kitchenId),
-                );
-                if (res != null) _load();
-              },
+            subtitle: '试试 AI 一句话批量生成整份菜单，或手动添加第一道拿手菜。',
+            action: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PrimaryPillButton(
+                  label: 'AI 极速建菜',
+                  icon: CupertinoIcons.sparkles,
+                  onPressed: () async {
+                    final changed = await pushCupertino(
+                      context,
+                      AiMenuWizardScreen(kitchenId: widget.kitchenId),
+                    );
+                    if (changed == true) _load();
+                  },
+                ),
+                const SizedBox(height: 10),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  onPressed: () async {
+                    final res = await pushCupertino(
+                      context,
+                      DishFormScreen(kitchenId: widget.kitchenId),
+                    );
+                    if (res != null) _load();
+                  },
+                  child: const Text(
+                    '或手动新增一道菜',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
             ),
           )
         else ...[

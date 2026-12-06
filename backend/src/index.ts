@@ -10,11 +10,26 @@ import {
   verifyPassword,
 } from './crypto';
 import { renderH5ChefInvitePage, renderH5ErrorPage, renderH5OrderPage } from './h5';
+import {
+  type AiImageInput,
+  type AiMode,
+  type AiSuggestedIngredient,
+  createAiService,
+  resolveAiConfig,
+  sanitizeImagePaths,
+  validateAiDishDraftList,
+} from './ai';
 
 export type KitchenRole = 'owner' | 'chef' | 'guest';
 
 type AppEnv = Env & {
   WECHAT_APP_SECRET?: string;
+  AI_PROVIDER?: string;
+  AI_API_KEY?: string;
+  AI_API_BASE_URL?: string;
+  AI_TEXT_MODEL?: string;
+  AI_VISION_MODEL?: string;
+  AI_DAILY_QUOTA?: string;
 };
 
 type AppVariables = {
@@ -2556,9 +2571,13 @@ app.post('/api/images/upload', async (c) => {
   if (contentLength > 10 * 1024 * 1024) {
     return c.json({ error: 'image_too_large' }, 413);
   }
+  const bytes = await c.req.arrayBuffer();
+  if (bytes.byteLength > 10 * 1024 * 1024) {
+    return c.json({ error: 'image_too_large' }, 413);
+  }
 
   const key = `${uid}/${kind}/${crypto.randomUUID()}.${safeExt}`;
-  await c.env.IMAGES.put(key, c.req.raw.body, {
+  await c.env.IMAGES.put(key, bytes, {
     httpMetadata: { contentType },
   });
   return c.json({ path: key }, 201);
@@ -3834,6 +3853,738 @@ app.get('/api/stats/kitchens', async (c) => {
     });
 
   return c.json({ stats });
+});
+
+// ---------- Phase 3: AI Quick Menu Creation (Staging Drafts + Explicit Confirmation) ----------
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function parseJsonIngredients(raw: unknown): AiSuggestedIngredient[] {
+  if (Array.isArray(raw)) return raw as AiSuggestedIngredient[];
+  if (typeof raw === 'string' && raw.trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed as AiSuggestedIngredient[];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function mapAiBatchRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    kitchen_id: Number(row.kitchen_id),
+    user_id: String(row.user_id ?? ''),
+    mode: String(row.mode ?? 'text'),
+    provider: String(row.provider ?? 'fallback'),
+    model: String(row.model ?? ''),
+    degraded: Number(row.degraded ?? 0) !== 0,
+    warning: String(row.warning ?? ''),
+    source_summary: String(row.source_summary ?? ''),
+    status: String(row.status ?? 'draft'),
+    created_at: String(row.created_at ?? nowIso()),
+    confirmed_at: row.confirmed_at ? String(row.confirmed_at) : null,
+  };
+}
+
+function mapAiDraftRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    batch_id: Number(row.batch_id),
+    kitchen_id: Number(row.kitchen_id),
+    name: String(row.name ?? ''),
+    category_name: String(row.category_name ?? ''),
+    description: String(row.description ?? ''),
+    recipe: String(row.recipe ?? ''),
+    tags: parseJsonArray(row.tags),
+    image_paths: parseJsonArray(row.image_paths),
+    suggested_ingredients: parseJsonIngredients(row.suggested_ingredients),
+    is_signature: Number(row.is_signature ?? 0) !== 0,
+    confidence: Number(row.confidence ?? 0.85),
+    status: String(row.status ?? 'pending'),
+    created_dish_id: row.created_dish_id != null ? Number(row.created_dish_id) : null,
+    created_at: String(row.created_at ?? nowIso()),
+    updated_at: String(row.updated_at ?? nowIso()),
+  };
+}
+
+async function getAiQuotaState(env: AppEnv, userId: string) {
+  const cfg = resolveAiConfig(env);
+  const today = todayBeijingDate();
+  const row = await env.DB.prepare(
+    'SELECT COUNT(*) AS cnt FROM ai_usage_logs WHERE user_id = ? AND usage_date = ?',
+  )
+    .bind(userId, today)
+    .first<{ cnt: number }>();
+  const usedToday = Number(row?.cnt ?? 0);
+  return {
+    cfg,
+    today,
+    dailyQuota: cfg.dailyQuota,
+    usedToday,
+    remainingToday: Math.max(0, cfg.dailyQuota - usedToday),
+  };
+}
+
+async function persistAiBatchAndDrafts(params: {
+  db: D1Database;
+  kitchenId: number;
+  userId: string;
+  mode: AiMode;
+  provider: string;
+  model: string;
+  degraded: boolean;
+  warning: string;
+  sourceSummary: string;
+  today: string;
+  drafts: ReturnType<typeof validateAiDishDraftList>;
+}) {
+  const now = nowIso();
+  const batchRes = await params.db
+    .prepare(
+      `INSERT INTO ai_menu_batches
+         (kitchen_id, user_id, mode, provider, model, degraded, warning, source_summary, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?)`,
+    )
+    .bind(
+      params.kitchenId,
+      params.userId,
+      params.mode,
+      params.provider,
+      params.model,
+      params.degraded ? 1 : 0,
+      params.warning,
+      params.sourceSummary.slice(0, 200),
+      now,
+    )
+    .run();
+
+  const batchId = Number(batchRes.meta.last_row_id);
+  const stmts: D1PreparedStatement[] = params.drafts.map((d) =>
+    params.db
+      .prepare(
+        `INSERT INTO ai_dish_drafts
+           (batch_id, kitchen_id, name, category_name, description, recipe, tags, image_paths, suggested_ingredients, is_signature, confidence, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      )
+      .bind(
+        batchId,
+        params.kitchenId,
+        d.name,
+        d.categoryName,
+        d.description,
+        d.recipe,
+        JSON.stringify(d.tags),
+        JSON.stringify(d.imagePaths),
+        JSON.stringify(d.suggestedIngredients),
+        d.isSignature ? 1 : 0,
+        d.confidence,
+        now,
+        now,
+      ),
+  );
+  stmts.push(
+    params.db
+      .prepare(
+        `INSERT INTO ai_usage_logs (user_id, kitchen_id, mode, provider, degraded, draft_count, usage_date, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        params.userId,
+        params.kitchenId,
+        params.mode,
+        params.provider,
+        params.degraded ? 1 : 0,
+        params.drafts.length,
+        params.today,
+        now,
+      ),
+  );
+  await params.db.batch(stmts);
+
+  const batchRow = await params.db
+    .prepare('SELECT * FROM ai_menu_batches WHERE id = ?')
+    .bind(batchId)
+    .first<Record<string, unknown>>();
+  const draftRows = await params.db
+    .prepare('SELECT * FROM ai_dish_drafts WHERE batch_id = ? ORDER BY id ASC')
+    .bind(batchId)
+    .all<Record<string, unknown>>();
+
+  return {
+    batch: mapAiBatchRow(batchRow!),
+    drafts: draftRows.results.map(mapAiDraftRow),
+  };
+}
+
+app.get('/api/ai/status', async (c) => {
+  const uid = c.get('userId');
+  const q = await getAiQuotaState(c.env, uid);
+  return c.json({
+    configured: q.cfg.provider === 'openai_compatible',
+    provider: q.cfg.provider,
+    text_model: q.cfg.provider === 'openai_compatible' ? q.cfg.textModel : 'local-culinary-parser-v1',
+    vision_model: q.cfg.provider === 'openai_compatible' ? q.cfg.visionModel : 'local-vision-fallback-v1',
+    daily_quota: q.dailyQuota,
+    used_today: q.usedToday,
+    remaining_today: q.remainingToday,
+    modes: ['text', 'photo', 'batch_photo', 'recipe_extract'],
+  });
+});
+
+app.post('/api/kitchens/:id/ai/parse-text', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{ prompt?: string; maxDishes?: number }>();
+  const prompt = (body.prompt ?? '').trim();
+  if (!prompt) return c.json({ error: 'ai_prompt_required' }, 400);
+  if (prompt.length > 2000) return c.json({ error: 'ai_prompt_too_long' }, 400);
+
+  const allowedBurst = await checkRateLimit(c.env.DB, `ai_burst:${uid}`, 15, 300);
+  if (!allowedBurst) return c.json({ error: 'rate_limited' }, 429);
+
+  const quota = await getAiQuotaState(c.env, uid);
+  if (quota.remainingToday <= 0) {
+    return c.json({ error: 'ai_quota_exceeded', daily_quota: quota.dailyQuota, used_today: quota.usedToday }, 429);
+  }
+
+  const catRows = await c.env.DB.prepare(
+    'SELECT name FROM categories WHERE kitchen_id = ? ORDER BY sort_order ASC, id ASC',
+  )
+    .bind(kitchenId)
+    .all<{ name: string }>();
+  const existingCategories = catRows.results.map((r) => r.name);
+  const maxDishes = Math.min(Math.max(Number(body.maxDishes ?? 15) || 15, 1), 20);
+
+  const service = createAiService(quota.cfg);
+  const result = await service.parseNaturalLanguageMenu({
+    prompt,
+    existingCategories,
+    maxDishes,
+  });
+
+  const saved = await persistAiBatchAndDrafts({
+    db: c.env.DB,
+    kitchenId,
+    userId: uid,
+    mode: 'text',
+    provider: result.provider,
+    model: result.model,
+    degraded: result.degraded,
+    warning: result.warning,
+    sourceSummary: prompt,
+    today: quota.today,
+    drafts: result.drafts,
+  });
+
+  return c.json(
+    {
+      batch: saved.batch,
+      drafts: saved.drafts,
+      warning: result.warning,
+      quota: {
+        daily_quota: quota.dailyQuota,
+        used_today: quota.usedToday + 1,
+        remaining_today: Math.max(0, quota.remainingToday - 1),
+      },
+    },
+    201,
+  );
+});
+
+app.post('/api/kitchens/:id/ai/recognize-photos', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{
+    imagePaths?: string[];
+    hint?: string;
+    mode?: string;
+    recipeText?: string;
+  }>();
+
+  const rawMode = (body.mode ?? 'photo').trim().toLowerCase();
+  const mode: AiMode =
+    rawMode === 'recipe_extract'
+      ? 'recipe_extract'
+      : rawMode === 'batch_photo'
+        ? 'batch_photo'
+        : 'photo';
+
+  const recipeText = (body.recipeText ?? '').trim();
+  const hint = (body.hint ?? '').trim().slice(0, 400);
+  const rawPaths = Array.isArray(body.imagePaths) ? body.imagePaths : [];
+  if (rawPaths.length > 9) return c.json({ error: 'ai_too_many_images' }, 400);
+
+  // Security: every R2 path must be valid and owned by the calling user (prevents cross-user R2 read)
+  const validPaths = sanitizeImagePaths(rawPaths).filter((p) => p.startsWith(`${uid}/`));
+  if (mode !== 'recipe_extract' && validPaths.length === 0) {
+    return c.json({ error: 'ai_images_required' }, 400);
+  }
+  if (mode === 'recipe_extract' && validPaths.length === 0 && !recipeText) {
+    return c.json({ error: 'ai_prompt_required' }, 400);
+  }
+  if (recipeText.length > 4000) return c.json({ error: 'ai_prompt_too_long' }, 400);
+
+  const allowedBurst = await checkRateLimit(c.env.DB, `ai_burst:${uid}`, 15, 300);
+  if (!allowedBurst) return c.json({ error: 'rate_limited' }, 429);
+
+  const quota = await getAiQuotaState(c.env, uid);
+  if (quota.remainingToday <= 0) {
+    return c.json({ error: 'ai_quota_exceeded', daily_quota: quota.dailyQuota, used_today: quota.usedToday }, 429);
+  }
+
+  const images: AiImageInput[] = [];
+  for (const path of validPaths) {
+    const obj = await c.env.IMAGES.get(path);
+    if (!obj) continue;
+    const mimeType = obj.httpMetadata?.contentType || 'image/jpeg';
+    let base64 = '';
+    // Only load bytes into memory when cloud vision model is actually enabled
+    if (quota.cfg.provider === 'openai_compatible') {
+      const buf = await obj.arrayBuffer();
+      if (buf.byteLength <= 5 * 1024 * 1024) {
+        base64 = arrayBufferToBase64(buf);
+      }
+    }
+    images.push({
+      path,
+      mimeType,
+      base64,
+      filenameHint: path.split('/').pop() ?? '',
+    });
+  }
+
+  if (mode !== 'recipe_extract' && images.length === 0) {
+    return c.json({ error: 'ai_images_not_found' }, 404);
+  }
+
+  const catRows = await c.env.DB.prepare(
+    'SELECT name FROM categories WHERE kitchen_id = ? ORDER BY sort_order ASC, id ASC',
+  )
+    .bind(kitchenId)
+    .all<{ name: string }>();
+  const existingCategories = catRows.results.map((r) => r.name);
+
+  const service = createAiService(quota.cfg);
+  const effectiveMode: AiMode =
+    mode === 'photo' && images.length > 1 ? 'batch_photo' : mode;
+  const result =
+    effectiveMode === 'recipe_extract'
+      ? await service.extractRecipe({ recipeText, images, existingCategories })
+      : await service.recognizeFoodPhotos({ images, hint, existingCategories });
+
+  const saved = await persistAiBatchAndDrafts({
+    db: c.env.DB,
+    kitchenId,
+    userId: uid,
+    mode: effectiveMode,
+    provider: result.provider,
+    model: result.model,
+    degraded: result.degraded,
+    warning: result.warning,
+    sourceSummary:
+      effectiveMode === 'recipe_extract'
+        ? (recipeText || `菜谱截图 ${images.length} 张`)
+        : (hint || `菜品照片 ${images.length} 张`),
+    today: quota.today,
+    drafts: result.drafts,
+  });
+
+  return c.json(
+    {
+      batch: saved.batch,
+      drafts: saved.drafts,
+      warning: result.warning,
+      quota: {
+        daily_quota: quota.dailyQuota,
+        used_today: quota.usedToday + 1,
+        remaining_today: Math.max(0, quota.remainingToday - 1),
+      },
+    },
+    201,
+  );
+});
+
+app.get('/api/kitchens/:id/ai/drafts', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const batchRows = await c.env.DB.prepare(
+    `SELECT * FROM ai_menu_batches
+     WHERE kitchen_id = ? AND status = 'draft'
+     ORDER BY id DESC LIMIT 10`,
+  )
+    .bind(kitchenId)
+    .all<Record<string, unknown>>();
+
+  const batches = batchRows.results.map(mapAiBatchRow);
+  if (batches.length === 0) return c.json({ batches: [] });
+
+  const ph = batches.map(() => '?').join(',');
+  const draftRows = await c.env.DB.prepare(
+    `SELECT * FROM ai_dish_drafts
+     WHERE batch_id IN (${ph}) AND status = 'pending'
+     ORDER BY id ASC`,
+  )
+    .bind(...batches.map((b) => b.id))
+    .all<Record<string, unknown>>();
+
+  const byBatch = new Map<number, ReturnType<typeof mapAiDraftRow>[]>();
+  for (const r of draftRows.results) {
+    const mapped = mapAiDraftRow(r);
+    const list = byBatch.get(mapped.batch_id) ?? [];
+    list.push(mapped);
+    byBatch.set(mapped.batch_id, list);
+  }
+
+  return c.json({
+    batches: batches
+      .map((b) => ({ ...b, drafts: byBatch.get(b.id) ?? [] }))
+      .filter((b) => b.drafts.length > 0),
+  });
+});
+
+app.patch('/api/ai/drafts/:draftId', async (c) => {
+  const uid = c.get('userId');
+  const draftId = Number(c.req.param('draftId'));
+  const existing = await c.env.DB.prepare('SELECT * FROM ai_dish_drafts WHERE id = ?')
+    .bind(draftId)
+    .first<Record<string, unknown>>();
+  if (!existing) return c.json({ error: 'ai_draft_not_found' }, 404);
+
+  const kitchenId = Number(existing.kitchen_id);
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+  if (existing.status !== 'pending') return c.json({ error: 'ai_batch_already_confirmed' }, 409);
+
+  const body = await c.req.json<{
+    name?: string;
+    categoryName?: string;
+    description?: string;
+    recipe?: string;
+    tags?: string[];
+    isSignature?: boolean;
+    suggestedIngredients?: AiSuggestedIngredient[];
+    status?: 'pending' | 'discarded';
+  }>();
+
+  const candidate = validateAiDishDraftList([
+    {
+      name: body.name ?? existing.name,
+      categoryName: body.categoryName ?? existing.category_name,
+      description: body.description ?? existing.description,
+      recipe: body.recipe ?? existing.recipe,
+      tags: body.tags ?? parseJsonArray(existing.tags),
+      imagePaths: parseJsonArray(existing.image_paths),
+      suggestedIngredients: body.suggestedIngredients ?? parseJsonIngredients(existing.suggested_ingredients),
+      isSignature: body.isSignature ?? (Number(existing.is_signature ?? 0) !== 0),
+      confidence: Number(existing.confidence ?? 0.85),
+    },
+  ])[0];
+
+  if (!candidate) return c.json({ error: 'name_required' }, 400);
+  const nextStatus = body.status === 'discarded' ? 'discarded' : 'pending';
+  const now = nowIso();
+
+  await c.env.DB.prepare(
+    `UPDATE ai_dish_drafts
+     SET name = ?, category_name = ?, description = ?, recipe = ?, tags = ?,
+         suggested_ingredients = ?, is_signature = ?, status = ?, updated_at = ?
+     WHERE id = ?`,
+  )
+    .bind(
+      candidate.name,
+      candidate.categoryName,
+      candidate.description,
+      candidate.recipe,
+      JSON.stringify(candidate.tags),
+      JSON.stringify(candidate.suggestedIngredients),
+      candidate.isSignature ? 1 : 0,
+      nextStatus,
+      now,
+      draftId,
+    )
+    .run();
+
+  const updated = await c.env.DB.prepare('SELECT * FROM ai_dish_drafts WHERE id = ?')
+    .bind(draftId)
+    .first<Record<string, unknown>>();
+  return c.json({ draft: mapAiDraftRow(updated!) });
+});
+
+app.delete('/api/kitchens/:id/ai/batches/:batchId', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const batchId = Number(c.req.param('batchId'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const batch = await c.env.DB.prepare(
+    'SELECT id, status FROM ai_menu_batches WHERE id = ? AND kitchen_id = ?',
+  )
+    .bind(batchId, kitchenId)
+    .first<{ id: number; status: string }>();
+  if (!batch) return c.json({ error: 'ai_batch_not_found' }, 404);
+  if (batch.status === 'confirmed') return c.json({ error: 'ai_batch_already_confirmed' }, 409);
+
+  const now = nowIso();
+  await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE ai_menu_batches SET status = 'discarded' WHERE id = ?").bind(batchId),
+    c.env.DB.prepare(
+      "UPDATE ai_dish_drafts SET status = 'discarded', updated_at = ? WHERE batch_id = ? AND status = 'pending'",
+    ).bind(now, batchId),
+  ]);
+  return c.json({ ok: true });
+});
+
+app.post('/api/kitchens/:id/ai/batches/:batchId/confirm', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const batchId = Number(c.req.param('batchId'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const batch = await c.env.DB.prepare(
+    'SELECT * FROM ai_menu_batches WHERE id = ? AND kitchen_id = ?',
+  )
+    .bind(batchId, kitchenId)
+    .first<Record<string, unknown>>();
+  if (!batch) return c.json({ error: 'ai_batch_not_found' }, 404);
+  if (batch.status !== 'draft') return c.json({ error: 'ai_batch_already_confirmed' }, 409);
+
+  const body = await c.req.json<{
+    drafts?: Array<{
+      draftId?: number;
+      name?: string;
+      categoryName?: string;
+      description?: string;
+      recipe?: string;
+      tags?: string[];
+      imagePaths?: string[];
+      suggestedIngredients?: AiSuggestedIngredient[];
+      isSignature?: boolean;
+      linkIngredients?: boolean;
+    }>;
+  }>();
+
+  const incoming = Array.isArray(body.drafts) ? body.drafts : [];
+  if (incoming.length === 0) return c.json({ error: 'ai_drafts_required' }, 400);
+  if (incoming.length > 20) return c.json({ error: 'ai_too_many_drafts' }, 400);
+
+  // Load existing drafts in this batch so imagePaths can only be preserved from the batch or user-owned R2 paths
+  const existingDraftRows = await c.env.DB.prepare(
+    'SELECT id, image_paths FROM ai_dish_drafts WHERE batch_id = ? AND kitchen_id = ?',
+  )
+    .bind(batchId, kitchenId)
+    .all<{ id: number; image_paths: string }>();
+  const allowedBatchImages = new Set<string>();
+  const batchDraftIds = new Set<number>();
+  for (const r of existingDraftRows.results) {
+    batchDraftIds.add(Number(r.id));
+    for (const p of parseJsonArray(r.image_paths)) allowedBatchImages.add(p);
+  }
+
+  // Load existing categories & ingredients for matching
+  const existingCatRows = await c.env.DB.prepare(
+    'SELECT id, name, sort_order FROM categories WHERE kitchen_id = ? ORDER BY sort_order ASC, id ASC',
+  )
+    .bind(kitchenId)
+    .all<{ id: number; name: string; sort_order: number }>();
+  const catNameToId = new Map<string, number>();
+  let nextCatSort = existingCatRows.results.length;
+  for (const cat of existingCatRows.results) {
+    catNameToId.set(cat.name.trim().toLowerCase(), Number(cat.id));
+  }
+
+  const existingIngRows = await c.env.DB.prepare(
+    'SELECT id, name FROM ingredients WHERE kitchen_id = ?',
+  )
+    .bind(kitchenId)
+    .all<{ id: number; name: string }>();
+  const ingNameToId = new Map<string, number>();
+  for (const ing of existingIngRows.results) {
+    ingNameToId.set(ing.name.trim().toLowerCase(), Number(ing.id));
+  }
+
+  const dishCountRow = await c.env.DB.prepare(
+    'SELECT COUNT(*) AS cnt FROM dishes WHERE kitchen_id = ?',
+  )
+    .bind(kitchenId)
+    .first<{ cnt: number }>();
+  let nextDishSort = Number(dishCountRow?.cnt ?? 0);
+
+  const now = nowIso();
+  const createdDishes: Array<ReturnType<typeof mapDishRow>> = [];
+  const createdCategories: Array<ReturnType<typeof mapCategoryRow>> = [];
+  let linkedRecipeCount = 0;
+  const confirmedDraftIds = new Set<number>();
+
+  for (const rawItem of incoming) {
+    const validated = validateAiDishDraftList([rawItem])[0];
+    if (!validated) continue;
+
+    // Restrict imagePaths strictly to images from this batch or owned by the caller
+    const safeImages = validated.imagePaths.filter(
+      (p) => allowedBatchImages.has(p) || p.startsWith(`${uid}/`),
+    );
+
+    // Resolve or create category
+    let categoryId: number | null = null;
+    const catKey = validated.categoryName.trim().toLowerCase();
+    if (catKey) {
+      const existingCatId = catNameToId.get(catKey);
+      if (existingCatId != null) {
+        categoryId = existingCatId;
+      } else {
+        const catRes = await c.env.DB.prepare(
+          `INSERT INTO categories (kitchen_id, owner_id, name, is_public, sort_order)
+           VALUES (?, ?, ?, 1, ?)`,
+        )
+          .bind(kitchenId, uid, validated.categoryName.trim(), nextCatSort++)
+          .run();
+        categoryId = Number(catRes.meta.last_row_id);
+        catNameToId.set(catKey, categoryId);
+        createdCategories.push({
+          id: categoryId,
+          kitchen_id: kitchenId,
+          name: validated.categoryName.trim(),
+          is_public: true,
+          sort_order: nextCatSort - 1,
+        });
+      }
+    }
+
+    // Safety rule: if suggestedIngredients exist and user did NOT explicitly request linking to pantry inventory,
+    // append them cleanly into recipe text (only if not already mentioned) and NEVER insert into dish_ingredients.
+    let finalRecipe = validated.recipe;
+    const wantsLink = rawItem.linkIngredients === true;
+    if (validated.suggestedIngredients.length > 0 && !wantsLink && !finalRecipe.includes('参考用料')) {
+      const ingSummary = validated.suggestedIngredients
+        .map((i) => `${i.name} ${i.amount}${i.unit}`)
+        .join('、');
+      finalRecipe = finalRecipe ? `参考用料：${ingSummary}\n\n${finalRecipe}` : `参考用料：${ingSummary}`;
+    }
+
+    const dishRes = await c.env.DB.prepare(
+      `INSERT INTO dishes
+         (kitchen_id, category_id, owner_id, name, description, recipe, image_path, image_paths, tags,
+          is_public, is_recipe_public, is_available, is_signature, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 1, ?, ?, ?, ?)`,
+    )
+      .bind(
+        kitchenId,
+        categoryId,
+        uid,
+        validated.name,
+        validated.description,
+        finalRecipe,
+        safeImages[0] ?? null,
+        JSON.stringify(safeImages),
+        JSON.stringify(validated.tags),
+        validated.isSignature ? 1 : 0,
+        nextDishSort++,
+        now,
+        now,
+      )
+      .run();
+    const dishId = Number(dishRes.meta.last_row_id);
+
+    // Optional explicit pantry linking: only links to existing kitchen ingredients matched by name
+    if (wantsLink && validated.suggestedIngredients.length > 0) {
+      const linkStmts: D1PreparedStatement[] = [];
+      const linkedIngIds = new Set<number>();
+      for (const ing of validated.suggestedIngredients) {
+        const ingId = ingNameToId.get(ing.name.trim().toLowerCase());
+        if (ingId == null || linkedIngIds.has(ingId)) continue;
+        linkedIngIds.add(ingId);
+        linkStmts.push(
+          c.env.DB.prepare(
+            `INSERT INTO dish_ingredients (kitchen_id, dish_id, ingredient_id, amount)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(dish_id, ingredient_id) DO UPDATE SET amount = excluded.amount`,
+          ).bind(kitchenId, dishId, ingId, ing.amount),
+        );
+      }
+      if (linkStmts.length > 0) {
+        await c.env.DB.batch(linkStmts);
+        linkedRecipeCount += linkStmts.length;
+      }
+    }
+
+    if (rawItem.draftId != null && batchDraftIds.has(Number(rawItem.draftId))) {
+      const did = Number(rawItem.draftId);
+      confirmedDraftIds.add(did);
+      await c.env.DB.prepare(
+        `UPDATE ai_dish_drafts
+         SET name = ?, category_name = ?, description = ?, recipe = ?, tags = ?,
+             is_signature = ?, status = 'confirmed', created_dish_id = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+        .bind(
+          validated.name,
+          validated.categoryName,
+          validated.description,
+          finalRecipe,
+          JSON.stringify(validated.tags),
+          validated.isSignature ? 1 : 0,
+          dishId,
+          now,
+          did,
+        )
+        .run();
+    }
+
+    const dishRow = await c.env.DB.prepare('SELECT * FROM dishes WHERE id = ?')
+      .bind(dishId)
+      .first<Record<string, unknown>>();
+    if (dishRow) createdDishes.push(mapDishRow(dishRow, { includePrivateRecipe: true }));
+  }
+
+  if (createdDishes.length === 0) return c.json({ error: 'ai_drafts_required' }, 400);
+
+  // Mark batch confirmed and any unselected drafts in this batch as discarded
+  const cleanupStmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      "UPDATE ai_menu_batches SET status = 'confirmed', confirmed_at = ? WHERE id = ?",
+    ).bind(now, batchId),
+  ];
+  for (const id of batchDraftIds) {
+    if (!confirmedDraftIds.has(id)) {
+      cleanupStmts.push(
+        c.env.DB.prepare(
+          "UPDATE ai_dish_drafts SET status = 'discarded', updated_at = ? WHERE id = ? AND status = 'pending'",
+        ).bind(now, id),
+      );
+    }
+  }
+  await c.env.DB.batch(cleanupStmts);
+
+  return c.json(
+    {
+      created_dishes: createdDishes,
+      created_categories: createdCategories,
+      linked_recipe_count: linkedRecipeCount,
+    },
+    201,
+  );
 });
 
 app.onError((err, c) => {

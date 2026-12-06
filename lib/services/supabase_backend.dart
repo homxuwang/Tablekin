@@ -1227,5 +1227,53 @@ class SupabaseKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<AiServiceStatus> fetchAiStatus() async {
+    return const AiServiceStatus(
+      configured: false,
+      provider: 'unsupported',
+      textModel: '',
+      visionModel: '',
+      dailyQuota: 0,
+      usedToday: 0,
+      remainingToday: 0,
+    );
+  }
+
+  @override
+  Future<AiGenerationResponse> generateAiTextMenu(
+    int kitchenId, {
+    required String prompt,
+    int maxDishes = 15,
+  }) async {
+    throw Exception('AI 极速建菜需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<AiGenerationResponse> recognizeAiPhotos(
+    int kitchenId, {
+    List<String> imagePaths = const [],
+    String hint = '',
+    String mode = 'photo',
+    String recipeText = '',
+  }) async {
+    throw Exception('AI 识菜需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<List<AiMenuBatch>> fetchAiDraftBatches(int kitchenId) async => const [];
+
+  @override
+  Future<void> discardAiBatch(int kitchenId, int batchId) async {}
+
+  @override
+  Future<AiConfirmResult> confirmAiBatch(
+    int kitchenId,
+    int batchId,
+    List<AiDraftConfirmItem> drafts,
+  ) async {
+    throw Exception('AI 极速建菜需要连接 Cloudflare 统一后端');
+  }
+
+  @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

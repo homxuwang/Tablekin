@@ -35,6 +35,8 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   final List<ShortageAlert> _shortages = [];
   final List<AppNotification> _notifications = [];
   final List<DishRating> _ratings = [];
+  final List<AiMenuBatch> _aiBatches = [];
+  int _aiUsedToday = 0;
   final Map<String, Uint8List> _uploadedImages = {};
   final Map<String, String> _uploadedDataUris = {};
   bool _coversLoaded = false;
@@ -1964,5 +1966,332 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     );
     _notify();
     return order;
+  }
+
+  // ---------- Phase 3: AI Quick Menu Creation (Demo Mode) ----------
+
+  @override
+  Future<AiServiceStatus> fetchAiStatus() async {
+    return AiServiceStatus(
+      configured: false,
+      provider: 'demo_local',
+      textModel: 'demo-culinary-parser',
+      visionModel: 'demo-vision-fallback',
+      dailyQuota: 50,
+      usedToday: _aiUsedToday,
+      remainingToday: max(0, 50 - _aiUsedToday),
+    );
+  }
+
+  List<String> _demoSplitNames(String prompt) {
+    var cleaned = prompt
+        .replaceAll('\r\n', '\n')
+        .replaceFirst(
+          RegExp(
+            r'^(?:请)?(?:帮我)?(?:(?:我们|我)?(?:今天|今晚|明天|这周|周末|平时|家里)?(?:打算|准备|想要|想|要|会|最拿手|拿手)?(?:做|烧|炒|加|添加|创建|生成|建|来)?(?:一下|几个|几道|一份|一些)?(?:拿手菜|私房菜|菜单|菜品|菜)?(?:有|是)?\s*[:：]?\s*)+',
+          ),
+          '',
+        )
+        .replaceAll(RegExp(r'[，,。；;]\s*(?:偏|都是|整体|口味|风格|主打|适合)[^，,。；;\n]{0,20}$'), '')
+        .trim();
+    cleaned = cleaned
+        .replaceAll(RegExp(r'(?:^|\n)\s*\d+\s*[\.、)\）]\s*'), '\n')
+        .replaceAll(RegExp(r'(?:还有|以及|另外|加上|再来(?:一道|个)?|配(?:一道|个)?|和|跟)'), '、')
+        .replaceAll(RegExp(r'[，,;；。！？!?\n]+'), '、');
+    final out = <String>[];
+    for (final raw in cleaned.split('、')) {
+      final p = raw
+          .replaceFirst(RegExp(r'^(?:一道|一个|一份|再来|想吃|打算做|准备做|要做|做个|炒个|炖个|煮个|拌个|蒸个)'), '')
+          .replaceFirst(RegExp(r'(?:吧|哦|呀|呢|啦|即可|就行了|就好了)$'), '')
+          .trim();
+      if (p.length >= 2 && p.length <= 28 && !out.contains(p)) {
+        out.add(p);
+      }
+    }
+    return out;
+  }
+
+  AiDishDraft _demoBuildDraft(
+    int batchId,
+    int kitchenId,
+    String name, {
+    List<String> imagePaths = const [],
+    double confidence = 0.88,
+  }) {
+    String cat = '家常热菜';
+    final tags = <String>['家常'];
+    bool sig = false;
+    var desc = '自家小馆现炒「$name」，热气腾腾的熟悉家常味。';
+    var recipe = '1. 备好「$name」所需主料与配料。\n2. 按自家习惯火候烹调调味。\n3. 装盘趁热上桌。';
+    var ings = <AiSuggestedIngredient>[];
+
+    if (RegExp(r'(汤|羹|煲|炖)').hasMatch(name)) {
+      cat = '暖胃汤羹';
+      tags.add('暖胃');
+      desc = '慢火细煲「$name」，汤鲜味醇、温暖舒心。';
+    } else if (RegExp(r'(凉拌|拍|沙拉|口水)').hasMatch(name)) {
+      cat = '清爽凉菜';
+      tags.add('清爽');
+      desc = '现拌「$name」，清爽开胃、解腻提鲜。';
+    } else if (RegExp(r'(红烧肉|排骨|酸菜鱼|清蒸|水煮|牛排)').hasMatch(name)) {
+      cat = '招牌硬菜';
+      tags.add('招牌');
+      sig = true;
+      desc = '私房拿手「$name」，火候讲究、香气浓郁，聚餐必点。';
+    } else if (RegExp(r'(西兰花|青菜|土豆丝|素)').hasMatch(name)) {
+      cat = '清爽素菜';
+      tags.add('素菜');
+    } else if (RegExp(r'(饭|面|饺|饼)').hasMatch(name)) {
+      cat = '主食面点';
+      tags.add('主食');
+    }
+
+    if (name.contains('红烧肉')) {
+      ings = const [
+        AiSuggestedIngredient(name: '五花肉', amount: 500, unit: 'g'),
+        AiSuggestedIngredient(name: '冰糖', amount: 25, unit: 'g'),
+      ];
+      recipe = '1. 五花肉切块焯水去腥。\n2. 炒糖色后下肉煸炒上色。\n3. 加调料与开水小火慢炖 45 分钟收汁。';
+    } else if (name.contains('番茄炒蛋') || name.contains('西红柿炒鸡蛋')) {
+      ings = const [
+        AiSuggestedIngredient(name: '番茄', amount: 2, unit: '个'),
+        AiSuggestedIngredient(name: '鸡蛋', amount: 3, unit: '个'),
+      ];
+      recipe = '1. 鸡蛋打散滑炒盛出。\n2. 番茄炒出沙汁加盐糖提鲜。\n3. 倒回鸡蛋翻匀撒葱花出锅。';
+    }
+
+    return AiDishDraft(
+      id: _nextId(),
+      batchId: batchId,
+      kitchenId: kitchenId,
+      name: name,
+      categoryName: cat,
+      description: desc,
+      recipe: recipe,
+      tags: tags,
+      imagePaths: imagePaths,
+      suggestedIngredients: ings,
+      isSignature: sig,
+      confidence: confidence,
+    );
+  }
+
+  @override
+  Future<AiGenerationResponse> generateAiTextMenu(
+    int kitchenId, {
+    required String prompt,
+    int maxDishes = 15,
+  }) async {
+    final trimmed = prompt.trim();
+    if (trimmed.isEmpty) throw Exception('ai_prompt_required');
+    final names = _demoSplitNames(trimmed).take(maxDishes).toList();
+    final finalNames = names.isNotEmpty ? names : [trimmed.substring(0, min(trimmed.length, 24))];
+    final batchId = _nextId();
+    final drafts = finalNames.map((n) => _demoBuildDraft(batchId, kitchenId, n)).toList();
+    const warning = '当前为本地演示模式，已使用智能菜谱解析生成草稿，确认后才会加入正式菜单。';
+    final batch = AiMenuBatch(
+      id: batchId,
+      kitchenId: kitchenId,
+      mode: 'text',
+      provider: 'demo_local',
+      model: 'demo-culinary-parser',
+      degraded: false,
+      warning: warning,
+      sourceSummary: trimmed,
+      status: 'draft',
+      createdAt: DateTime.now(),
+      drafts: drafts,
+    );
+    _aiBatches.insert(0, batch);
+    _aiUsedToday++;
+    _notify();
+    return AiGenerationResponse(
+      batch: batch,
+      warning: warning,
+      dailyQuota: 50,
+      usedToday: _aiUsedToday,
+      remainingToday: max(0, 50 - _aiUsedToday),
+    );
+  }
+
+  @override
+  Future<AiGenerationResponse> recognizeAiPhotos(
+    int kitchenId, {
+    List<String> imagePaths = const [],
+    String hint = '',
+    String mode = 'photo',
+    String recipeText = '',
+  }) async {
+    if (mode != 'recipe_extract' && imagePaths.isEmpty) {
+      throw Exception('ai_images_required');
+    }
+    if (mode == 'recipe_extract' && imagePaths.isEmpty && recipeText.trim().isEmpty) {
+      throw Exception('ai_prompt_required');
+    }
+    final batchId = _nextId();
+    final drafts = <AiDishDraft>[];
+    if (mode == 'recipe_extract') {
+      final lines = recipeText
+          .split('\n')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+      final name = lines.isNotEmpty
+          ? lines.first.replaceFirst(RegExp(r'^(?:菜名|名称)[:：]\s*'), '').trim()
+          : '待整理菜谱';
+      drafts.add(
+        _demoBuildDraft(
+          batchId,
+          kitchenId,
+          name.isEmpty ? '待整理菜谱' : name,
+          imagePaths: imagePaths,
+          confidence: lines.isNotEmpty ? 0.86 : 0.45,
+        ).copyWith(recipe: recipeText.trim().isNotEmpty ? recipeText.trim() : null),
+      );
+    } else {
+      final hintedNames = hint.trim().isNotEmpty ? _demoSplitNames(hint) : <String>[];
+      for (var i = 0; i < imagePaths.length; i++) {
+        final name = i < hintedNames.length ? hintedNames[i] : '待命名菜品 ${i + 1}';
+        drafts.add(
+          _demoBuildDraft(
+            batchId,
+            kitchenId,
+            name,
+            imagePaths: [imagePaths[i]],
+            confidence: i < hintedNames.length ? 0.78 : 0.45,
+          ),
+        );
+      }
+    }
+    const warning = '演示模式未连接云端视觉大模型，已为你保留照片/文本生成草稿，可直接编辑后确认。';
+    final batch = AiMenuBatch(
+      id: batchId,
+      kitchenId: kitchenId,
+      mode: mode == 'photo' && imagePaths.length > 1 ? 'batch_photo' : mode,
+      provider: 'demo_local',
+      model: 'demo-vision-fallback',
+      degraded: true,
+      warning: warning,
+      sourceSummary: recipeText.isNotEmpty ? recipeText : (hint.isNotEmpty ? hint : '照片 ${imagePaths.length} 张'),
+      status: 'draft',
+      createdAt: DateTime.now(),
+      drafts: drafts,
+    );
+    _aiBatches.insert(0, batch);
+    _aiUsedToday++;
+    _notify();
+    return AiGenerationResponse(
+      batch: batch,
+      warning: warning,
+      dailyQuota: 50,
+      usedToday: _aiUsedToday,
+      remainingToday: max(0, 50 - _aiUsedToday),
+    );
+  }
+
+  @override
+  Future<List<AiMenuBatch>> fetchAiDraftBatches(int kitchenId) async {
+    return _aiBatches
+        .where((b) => b.kitchenId == kitchenId && b.status == 'draft' && b.drafts.isNotEmpty)
+        .toList();
+  }
+
+  @override
+  Future<void> discardAiBatch(int kitchenId, int batchId) async {
+    _aiBatches.removeWhere((b) => b.kitchenId == kitchenId && b.id == batchId);
+    _notify();
+  }
+
+  @override
+  Future<AiConfirmResult> confirmAiBatch(
+    int kitchenId,
+    int batchId,
+    List<AiDraftConfirmItem> drafts,
+  ) async {
+    final idx = _aiBatches.indexWhere((b) => b.kitchenId == kitchenId && b.id == batchId);
+    if (idx < 0) throw Exception('ai_batch_not_found');
+    if (_aiBatches[idx].status != 'draft') throw Exception('ai_batch_already_confirmed');
+    if (drafts.isEmpty) throw Exception('ai_drafts_required');
+
+    final createdDishes = <Dish>[];
+    final createdCategories = <Category>[];
+    var linkedCount = 0;
+
+    for (final item in drafts) {
+      if (item.name.trim().isEmpty) continue;
+      int? catId;
+      if (item.categoryName.trim().isNotEmpty) {
+        final existingCat = _categories
+            .where(
+              (c) =>
+                  c.kitchenId == kitchenId &&
+                  c.name.trim().toLowerCase() == item.categoryName.trim().toLowerCase(),
+            )
+            .firstOrNull;
+        if (existingCat != null) {
+          catId = existingCat.id;
+        } else {
+          final created = await createCategory(kitchenId, item.categoryName.trim());
+          catId = created.id;
+          createdCategories.add(created);
+        }
+      }
+
+      var finalRecipe = item.recipe.trim();
+      if (item.suggestedIngredients.isNotEmpty &&
+          !item.linkIngredients &&
+          !finalRecipe.contains('参考用料')) {
+        final summary = item.suggestedIngredients.map((e) => e.displayText).join('、');
+        finalRecipe = finalRecipe.isNotEmpty ? '参考用料：$summary\n\n$finalRecipe' : '参考用料：$summary';
+      }
+
+      final dish = await createDish(
+        kitchenId: kitchenId,
+        categoryId: catId,
+        name: item.name.trim(),
+        description: item.description.trim(),
+        recipe: finalRecipe,
+        imagePaths: item.imagePaths,
+        tags: item.tags,
+        isSignature: item.isSignature,
+      );
+      createdDishes.add(dish);
+
+      if (item.linkIngredients && item.suggestedIngredients.isNotEmpty) {
+        final matched = <DishIngredient>[];
+        for (final sug in item.suggestedIngredients) {
+          final ing = _ingredients
+              .where(
+                (i) =>
+                    i.kitchenId == kitchenId &&
+                    i.name.trim().toLowerCase() == sug.name.trim().toLowerCase(),
+              )
+              .firstOrNull;
+          if (ing != null && !matched.any((r) => r.ingredientId == ing.id)) {
+            matched.add(
+              DishIngredient(
+                id: 0,
+                kitchenId: kitchenId,
+                dishId: dish.id,
+                ingredientId: ing.id,
+                amount: sug.amount,
+              ),
+            );
+          }
+        }
+        if (matched.isNotEmpty) {
+          await replaceDishIngredients(dish.id, kitchenId, matched);
+          linkedCount += matched.length;
+        }
+      }
+    }
+
+    _aiBatches.removeAt(idx);
+    _notify();
+    return AiConfirmResult(
+      createdDishes: createdDishes,
+      createdCategories: createdCategories,
+      linkedRecipeCount: linkedCount,
+    );
   }
 }

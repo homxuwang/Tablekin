@@ -61,6 +61,17 @@ const Map<String, String> _rpcErrors = {
   'image_upload_failed': '图片上传失败，请重试',
   'forbidden': '没有权限执行该操作',
   'cannot_remove_owner': '不能移除厨房创建人',
+  'ai_prompt_required': '请先输入想创建的菜品或菜谱内容',
+  'ai_prompt_too_long': '输入内容过长，请精简后再试',
+  'ai_quota_exceeded': '今日 AI 生成次数已达上限，明天会自动重置',
+  'ai_images_required': '请先选择至少一张美食照片',
+  'ai_images_not_found': '所选图片未找到，请重新上传后再试',
+  'ai_too_many_images': '单次最多支持识别 9 张照片',
+  'ai_batch_not_found': '该草稿批次不存在或已清理',
+  'ai_batch_already_confirmed': '这批草稿已经确认加入菜单了',
+  'ai_draft_not_found': '找不到这条草稿',
+  'ai_drafts_required': '请至少保留一道有效菜品再确认加入菜单',
+  'ai_too_many_drafts': '单次最多确认 20 道菜品',
 };
 
 String friendlyError(Object error) {

@@ -1062,5 +1062,109 @@ class CloudflareKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<AiServiceStatus> fetchAiStatus() async {
+    final data = await _request('GET', '/api/ai/status');
+    return AiServiceStatus.fromJson(data);
+  }
+
+  AiGenerationResponse _parseAiGeneration(Map<String, dynamic> data) {
+    final rawDrafts = (data['drafts'] as List?) ?? const [];
+    final drafts = rawDrafts
+        .whereType<Map>()
+        .map((e) => AiDishDraft.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    final batch = AiMenuBatch.fromJson(
+      Map<String, dynamic>.from(data['batch'] as Map),
+      draftsOverride: drafts,
+    );
+    final quota = data['quota'] is Map
+        ? Map<String, dynamic>.from(data['quota'] as Map)
+        : const <String, dynamic>{};
+    return AiGenerationResponse(
+      batch: batch,
+      warning: (data['warning'] ?? batch.warning).toString(),
+      dailyQuota: (quota['daily_quota'] as num?)?.toInt() ?? 50,
+      usedToday: (quota['used_today'] as num?)?.toInt() ?? 0,
+      remainingToday: (quota['remaining_today'] as num?)?.toInt() ?? 50,
+    );
+  }
+
+  @override
+  Future<AiGenerationResponse> generateAiTextMenu(
+    int kitchenId, {
+    required String prompt,
+    int maxDishes = 15,
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/kitchens/$kitchenId/ai/parse-text',
+      body: {'prompt': prompt.trim(), 'maxDishes': maxDishes},
+    );
+    return _parseAiGeneration(data);
+  }
+
+  @override
+  Future<AiGenerationResponse> recognizeAiPhotos(
+    int kitchenId, {
+    List<String> imagePaths = const [],
+    String hint = '',
+    String mode = 'photo',
+    String recipeText = '',
+  }) async {
+    final data = await _request(
+      'POST',
+      '/api/kitchens/$kitchenId/ai/recognize-photos',
+      body: {
+        'imagePaths': imagePaths,
+        'hint': hint.trim(),
+        'mode': mode,
+        'recipeText': recipeText.trim(),
+      },
+    );
+    return _parseAiGeneration(data);
+  }
+
+  @override
+  Future<List<AiMenuBatch>> fetchAiDraftBatches(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/ai/drafts');
+    final rows = (data['batches'] as List?) ?? const [];
+    return rows
+        .whereType<Map>()
+        .map((e) => AiMenuBatch.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  @override
+  Future<void> discardAiBatch(int kitchenId, int batchId) async {
+    await _request('DELETE', '/api/kitchens/$kitchenId/ai/batches/$batchId');
+  }
+
+  @override
+  Future<AiConfirmResult> confirmAiBatch(
+    int kitchenId,
+    int batchId,
+    List<AiDraftConfirmItem> drafts,
+  ) async {
+    final data = await _request(
+      'POST',
+      '/api/kitchens/$kitchenId/ai/batches/$batchId/confirm',
+      body: {'drafts': drafts.map((d) => d.toJson()).toList()},
+    );
+    final rawDishes = (data['created_dishes'] as List?) ?? const [];
+    final rawCats = (data['created_categories'] as List?) ?? const [];
+    return AiConfirmResult(
+      createdDishes: rawDishes
+          .whereType<Map>()
+          .map((e) => Dish.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      createdCategories: rawCats
+          .whereType<Map>()
+          .map((e) => Category.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      linkedRecipeCount: (data['linked_recipe_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

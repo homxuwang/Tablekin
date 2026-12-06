@@ -27,7 +27,13 @@
     // 可选：H5 点餐与邀请链接自定义域名（留空则自动使用当前请求 Origin）
     "PUBLIC_WEB_ORIGIN": "",
     // 是否已完成 APNs 系统推送配置（未配置时诚实降级为站内通知）
-    "APNS_ENABLED": "false"
+    "APNS_ENABLED": "false",
+    // Phase 3 AI 服务配置（AI_API_KEY 必须通过 wrangler secret put AI_API_KEY 托管，严禁写入配置文件）
+    "AI_PROVIDER": "auto",
+    "AI_API_BASE_URL": "https://api.openai.com/v1",
+    "AI_TEXT_MODEL": "gpt-4o-mini",
+    "AI_VISION_MODEL": "gpt-4o-mini",
+    "AI_DAILY_QUOTA": "50"
   },
   "d1_databases": [
     {

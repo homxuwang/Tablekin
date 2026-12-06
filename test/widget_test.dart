@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tablekin/config/app_config.dart';
 import 'package:tablekin/main.dart';
 import 'package:tablekin/models/models.dart';
+import 'package:tablekin/screens/ai_menu_wizard_screen.dart';
 import 'package:tablekin/screens/auth_screen.dart';
 import 'package:tablekin/screens/menu_screen.dart';
 import 'package:tablekin/services/local_demo_backend.dart';
@@ -413,6 +414,49 @@ void main() {
       );
       expect(sigDish.isSignature, true);
     });
+
+    test('Phase 3 AI draft staging isolation, confirmation, and safe non-linking default', () async {
+      final backend = LocalDemoKitchenBackend();
+      final k = await backend.createKitchen(name: 'AI 测试小馆');
+      final beforeDishes = await backend.fetchDishes(k.id);
+      expect(beforeDishes, isEmpty);
+
+      final gen = await backend.generateAiTextMenu(
+        k.id,
+        prompt: '红烧肉、番茄炒蛋、拍黄瓜',
+      );
+      expect(gen.batch.drafts.length, 3);
+      expect(gen.batch.status, 'draft');
+
+      // Drafts must NOT enter real dishes before explicit confirmation
+      expect((await backend.fetchDishes(k.id)), isEmpty);
+      expect((await backend.fetchAiDraftBatches(k.id)).length, 1);
+
+      final confirmRes = await backend.confirmAiBatch(
+        k.id,
+        gen.batch.id,
+        gen.batch.drafts
+            .map(
+              (d) => AiDraftConfirmItem(
+                draftId: d.id,
+                name: d.name,
+                categoryName: d.categoryName,
+                description: d.description,
+                recipe: d.recipe,
+                tags: d.tags,
+                suggestedIngredients: d.suggestedIngredients,
+                isSignature: d.isSignature,
+                linkIngredients: false,
+              ),
+            )
+            .toList(),
+      );
+      expect(confirmRes.createdDishes.length, 3);
+      expect(confirmRes.linkedRecipeCount, 0);
+      expect((await backend.fetchDishes(k.id)).length, 3);
+      expect((await backend.fetchRecipes(kitchenId: k.id)), isEmpty);
+      expect((await backend.fetchAiDraftBatches(k.id)), isEmpty);
+    });
   });
 
   testWidgets('TablekinApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
@@ -484,5 +528,48 @@ void main() {
     expect(find.text('通过 Google 登录'), findsOneWidget);
     expect(find.text('或使用邮箱'), findsOneWidget);
     expect(find.text('登录'), findsWidgets);
+  });
+
+  testWidgets('Phase 3 AiMenuWizardScreen generates text drafts and confirms into kitchen menu', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    final beforeCount = (await state.backend.fetchDishes(1)).length;
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const AiMenuWizardScreen(kitchenId: 1, kitchenName: '我家小厨房'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI 极速建菜'), findsOneWidget);
+    expect(find.text('一句话建菜'), findsOneWidget);
+    expect(find.text('拍照/导图'), findsOneWidget);
+    expect(find.text('菜谱提取'), findsOneWidget);
+
+    // Tap preset chip and generate drafts
+    await tester.tap(find.text('家常下饭 5 道'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('生成菜单草稿'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('审核草稿并确认'), findsOneWidget);
+    expect(find.text('确认加入菜单（5 道菜）'), findsOneWidget);
+
+    // Still not inserted into real menu before pressing confirm
+    expect((await state.backend.fetchDishes(1)).length, beforeCount);
+
+    // Confirm drafts into menu
+    await tester.tap(find.text('确认加入菜单（5 道菜）'));
+    await tester.pumpAndSettle();
+
+    final afterCount = (await state.backend.fetchDishes(1)).length;
+    expect(afterCount, beforeCount + 5);
   });
 }

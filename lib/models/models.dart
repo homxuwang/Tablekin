@@ -1143,6 +1143,292 @@ class KitchenRatingSummary {
   String get avgText => ratingCount > 0 ? avgScore.toStringAsFixed(1) : '--';
 }
 
+// ---------- Phase 3: AI Quick Menu Creation Models ----------
+
+class AiServiceStatus {
+  final bool configured;
+  final String provider;
+  final String textModel;
+  final String visionModel;
+  final int dailyQuota;
+  final int usedToday;
+  final int remainingToday;
+
+  const AiServiceStatus({
+    this.configured = false,
+    this.provider = 'fallback',
+    this.textModel = 'local-culinary-parser-v1',
+    this.visionModel = 'local-vision-fallback-v1',
+    this.dailyQuota = 50,
+    this.usedToday = 0,
+    this.remainingToday = 50,
+  });
+
+  factory AiServiceStatus.fromJson(Map<String, dynamic> json) {
+    return AiServiceStatus(
+      configured: json['configured'] == true,
+      provider: (json['provider'] ?? 'fallback').toString(),
+      textModel: (json['text_model'] ?? '').toString(),
+      visionModel: (json['vision_model'] ?? '').toString(),
+      dailyQuota: (json['daily_quota'] as num?)?.toInt() ?? 50,
+      usedToday: (json['used_today'] as num?)?.toInt() ?? 0,
+      remainingToday: (json['remaining_today'] as num?)?.toInt() ?? 50,
+    );
+  }
+}
+
+class AiSuggestedIngredient {
+  final String name;
+  final double amount;
+  final String unit;
+
+  const AiSuggestedIngredient({
+    required this.name,
+    required this.amount,
+    required this.unit,
+  });
+
+  String get displayText => '$name ${_formatNum(amount)}$unit';
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'amount': amount,
+        'unit': unit,
+      };
+
+  factory AiSuggestedIngredient.fromJson(Map<String, dynamic> json) {
+    return AiSuggestedIngredient(
+      name: (json['name'] ?? '').toString(),
+      amount: (json['amount'] as num?)?.toDouble() ?? 1,
+      unit: (json['unit'] ?? '份').toString(),
+    );
+  }
+}
+
+class AiDishDraft {
+  final int id;
+  final int batchId;
+  final int kitchenId;
+  final String name;
+  final String categoryName;
+  final String description;
+  final String recipe;
+  final List<String> tags;
+  final List<String> imagePaths;
+  final List<AiSuggestedIngredient> suggestedIngredients;
+  final bool isSignature;
+  final double confidence;
+  final String status;
+  final int? createdDishId;
+
+  const AiDishDraft({
+    required this.id,
+    required this.batchId,
+    required this.kitchenId,
+    required this.name,
+    this.categoryName = '',
+    this.description = '',
+    this.recipe = '',
+    this.tags = const [],
+    this.imagePaths = const [],
+    this.suggestedIngredients = const [],
+    this.isSignature = false,
+    this.confidence = 0.85,
+    this.status = 'pending',
+    this.createdDishId,
+  });
+
+  String? get coverImage => imagePaths.isNotEmpty ? imagePaths.first : null;
+  bool get needsReview => confidence < 0.75;
+
+  AiDishDraft copyWith({
+    String? name,
+    String? categoryName,
+    String? description,
+    String? recipe,
+    List<String>? tags,
+    List<String>? imagePaths,
+    List<AiSuggestedIngredient>? suggestedIngredients,
+    bool? isSignature,
+    double? confidence,
+    String? status,
+  }) {
+    return AiDishDraft(
+      id: id,
+      batchId: batchId,
+      kitchenId: kitchenId,
+      name: name ?? this.name,
+      categoryName: categoryName ?? this.categoryName,
+      description: description ?? this.description,
+      recipe: recipe ?? this.recipe,
+      tags: tags ?? this.tags,
+      imagePaths: imagePaths ?? this.imagePaths,
+      suggestedIngredients: suggestedIngredients ?? this.suggestedIngredients,
+      isSignature: isSignature ?? this.isSignature,
+      confidence: confidence ?? this.confidence,
+      status: status ?? this.status,
+      createdDishId: createdDishId,
+    );
+  }
+
+  factory AiDishDraft.fromJson(Map<String, dynamic> json) {
+    final rawTags = (json['tags'] as List?) ?? const [];
+    final rawImages = (json['image_paths'] as List?) ?? const [];
+    final rawIngs = (json['suggested_ingredients'] as List?) ?? const [];
+    return AiDishDraft(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      batchId: (json['batch_id'] as num?)?.toInt() ?? 0,
+      kitchenId: (json['kitchen_id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] ?? '').toString(),
+      categoryName: (json['category_name'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      recipe: (json['recipe'] ?? '').toString(),
+      tags: rawTags.map((e) => e.toString()).where((e) => e.isNotEmpty).toList(),
+      imagePaths: rawImages.map((e) => e.toString()).where((e) => e.isNotEmpty).toList(),
+      suggestedIngredients: rawIngs
+          .whereType<Map>()
+          .map((e) => AiSuggestedIngredient.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      isSignature: json['is_signature'] == true || json['is_signature'] == 1,
+      confidence: (json['confidence'] as num?)?.toDouble() ?? 0.85,
+      status: (json['status'] ?? 'pending').toString(),
+      createdDishId: (json['created_dish_id'] as num?)?.toInt(),
+    );
+  }
+}
+
+class AiMenuBatch {
+  final int id;
+  final int kitchenId;
+  final String mode; // 'text' | 'photo' | 'batch_photo' | 'recipe_extract'
+  final String provider;
+  final String model;
+  final bool degraded;
+  final String warning;
+  final String sourceSummary;
+  final String status; // 'draft' | 'confirmed' | 'discarded'
+  final DateTime createdAt;
+  final List<AiDishDraft> drafts;
+
+  const AiMenuBatch({
+    required this.id,
+    required this.kitchenId,
+    required this.mode,
+    this.provider = 'fallback',
+    this.model = '',
+    this.degraded = false,
+    this.warning = '',
+    this.sourceSummary = '',
+    this.status = 'draft',
+    required this.createdAt,
+    this.drafts = const [],
+  });
+
+  String get modeLabel {
+    switch (mode) {
+      case 'photo':
+        return '拍照识菜';
+      case 'batch_photo':
+        return '批量导图识菜';
+      case 'recipe_extract':
+        return '菜谱提取';
+      default:
+        return '一句话建菜';
+    }
+  }
+
+  factory AiMenuBatch.fromJson(
+    Map<String, dynamic> json, {
+    List<AiDishDraft>? draftsOverride,
+  }) {
+    final rawDrafts = (json['drafts'] as List?) ?? const [];
+    return AiMenuBatch(
+      id: (json['id'] as num).toInt(),
+      kitchenId: (json['kitchen_id'] as num).toInt(),
+      mode: (json['mode'] ?? 'text').toString(),
+      provider: (json['provider'] ?? 'fallback').toString(),
+      model: (json['model'] ?? '').toString(),
+      degraded: json['degraded'] == true || json['degraded'] == 1,
+      warning: (json['warning'] ?? '').toString(),
+      sourceSummary: (json['source_summary'] ?? '').toString(),
+      status: (json['status'] ?? 'draft').toString(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+      drafts: draftsOverride ??
+          rawDrafts
+              .whereType<Map>()
+              .map((e) => AiDishDraft.fromJson(Map<String, dynamic>.from(e)))
+              .toList(),
+    );
+  }
+}
+
+class AiGenerationResponse {
+  final AiMenuBatch batch;
+  final String warning;
+  final int dailyQuota;
+  final int usedToday;
+  final int remainingToday;
+
+  const AiGenerationResponse({
+    required this.batch,
+    this.warning = '',
+    this.dailyQuota = 50,
+    this.usedToday = 0,
+    this.remainingToday = 50,
+  });
+}
+
+class AiDraftConfirmItem {
+  final int? draftId;
+  final String name;
+  final String categoryName;
+  final String description;
+  final String recipe;
+  final List<String> tags;
+  final List<String> imagePaths;
+  final List<AiSuggestedIngredient> suggestedIngredients;
+  final bool isSignature;
+  final bool linkIngredients;
+
+  const AiDraftConfirmItem({
+    this.draftId,
+    required this.name,
+    this.categoryName = '',
+    this.description = '',
+    this.recipe = '',
+    this.tags = const [],
+    this.imagePaths = const [],
+    this.suggestedIngredients = const [],
+    this.isSignature = false,
+    this.linkIngredients = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        if (draftId != null) 'draftId': draftId,
+        'name': name.trim(),
+        'categoryName': categoryName.trim(),
+        'description': description.trim(),
+        'recipe': recipe.trim(),
+        'tags': tags,
+        'imagePaths': imagePaths,
+        'suggestedIngredients': suggestedIngredients.map((e) => e.toJson()).toList(),
+        'isSignature': isSignature,
+        'linkIngredients': linkIngredients,
+      };
+}
+
+class AiConfirmResult {
+  final List<Dish> createdDishes;
+  final List<Category> createdCategories;
+  final int linkedRecipeCount;
+
+  const AiConfirmResult({
+    this.createdDishes = const [],
+    this.createdCategories = const [],
+    this.linkedRecipeCount = 0,
+  });
+}
+
 String _formatNum(double value) {
   if (value == value.roundToDouble()) {
     return value.toInt().toString();

@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
+import 'ai_menu_wizard_screen.dart';
 import 'dishes_manage_screen.dart';
 import 'ingredients_screen.dart';
 import 'kitchen_form_screen.dart';
@@ -292,6 +293,23 @@ class _ManageScreenState extends State<ManageScreen> {
                     padding: EdgeInsets.zero,
                     child: Column(
                       children: [
+                        _navRow(
+                          icon: CupertinoIcons.sparkles,
+                          title: 'AI 极速建菜',
+                          subtitle: '一句话批量建菜单 · 拍照/导图识菜 · 菜谱提取',
+                          highlight: true,
+                          onTap: () async {
+                            final changed = await pushCupertino(
+                              context,
+                              AiMenuWizardScreen(
+                                kitchenId: widget.kitchenId,
+                                kitchenName: kitchen?.name,
+                              ),
+                            );
+                            if (changed == true) _load();
+                          },
+                        ),
+                        const Divider(indent: 56),
                         _navRow(
                           icon: CupertinoIcons.book,
                           title: '菜品与分类',

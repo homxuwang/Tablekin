@@ -234,6 +234,28 @@ abstract class KitchenBackend {
   Future<List<DishStats>> fetchDishStats({int? kitchenId});
   Future<List<KitchenRatingSummary>> fetchAllKitchenStats();
 
+  // Phase 3: AI Quick Menu Creation (Staging Drafts + Explicit Confirmation)
+  Future<AiServiceStatus> fetchAiStatus();
+  Future<AiGenerationResponse> generateAiTextMenu(
+    int kitchenId, {
+    required String prompt,
+    int maxDishes = 15,
+  });
+  Future<AiGenerationResponse> recognizeAiPhotos(
+    int kitchenId, {
+    List<String> imagePaths = const [],
+    String hint = '',
+    String mode = 'photo', // 'photo' | 'batch_photo' | 'recipe_extract'
+    String recipeText = '',
+  });
+  Future<List<AiMenuBatch>> fetchAiDraftBatches(int kitchenId);
+  Future<void> discardAiBatch(int kitchenId, int batchId);
+  Future<AiConfirmResult> confirmAiBatch(
+    int kitchenId,
+    int batchId,
+    List<AiDraftConfirmItem> drafts,
+  );
+
   /// Demo-only helper to simulate a friend placing an order to your kitchen.
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }
