@@ -5,6 +5,8 @@ const Map<String, String> _rpcErrors = {
   'not_signed_in': '请先登录后再操作',
   'kitchen_not_found': '这个厨房不存在',
   'kitchen_not_visible': '这是私密厨房，需要邀请码才能查看',
+  'kitchen_closed': '小馆目前暂时打烊，等主厨开张再来点菜吧',
+  'invalid_open_status': '营业状态参数无效',
   'kitchen_name_required': '请输入厨房名称',
   'kitchen_name_too_long': '厨房名称不能超过 30 个字',
   'order_items_required': '请先选择菜品',

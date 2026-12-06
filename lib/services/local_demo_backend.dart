@@ -104,7 +104,12 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         ownerId: _meId,
         name: '我的私房小厨',
         description: '家常菜，来吃饭前提前点一下',
-        isPublic: true,
+        themeId: 'retro_bistro',
+        story: '不赚钱的小餐馆，只招待喜欢的人。周末慢火炖肉，工作日快手小炒。',
+        chefBio: '爱做家常炖菜的周末主厨',
+        openStatus: 'open',
+        bookingHours: '工作日 19:00 后 · 周末全天',
+        isPublic: false,
         createdAt: now.subtract(const Duration(days: 14)),
       ),
       Kitchen(
@@ -112,7 +117,12 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         ownerId: _friendMingId,
         name: '阿明的小灶',
         description: '川湘家常菜和下酒小菜',
-        isPublic: true,
+        themeId: 'warm_wood',
+        story: '一锅热油，两盘下饭小炒，三五好友小酌正好。',
+        chefBio: '阿明 · 嗜辣星人',
+        openStatus: 'open',
+        bookingHours: '周五至周日晚间',
+        isPublic: false,
         createdAt: now.subtract(const Duration(days: 9)),
       ),
       Kitchen(
@@ -120,7 +130,12 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         ownerId: _friendYuId,
         name: '小雨家周末饭局',
         description: '煲汤和面食为主，周末做饭',
-        isPublic: true,
+        themeId: 'olive_garden',
+        story: '慢炖三小时的一锅好汤，留给愿意慢慢吃饭的人。',
+        chefBio: '小雨 · 广东靓汤爱好者',
+        openStatus: 'reservation',
+        bookingHours: '需提前一天预约',
+        isPublic: false,
         createdAt: now.subtract(const Duration(days: 5)),
       ),
     ]);
@@ -292,6 +307,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         description: '偏甜口，炖得比较烂',
         recipe: '1. 肋排冷水下锅焯水，加姜片料酒去腥。\n2. 冰糖小火炒糖色，下排骨翻炒上色。\n3. 加生抽、老抽、八角桂皮与热水没过排骨，小火焖 45 分钟大火收汁。',
         tags: const ['硬菜', '下饭', '不辣'],
+        isSignature: true,
         sortOrder: 1,
         createdAt: oldDishTime,
       ),
@@ -303,6 +319,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         description: '微甜，带汤汁',
         recipe: '1. 鸡蛋加少许盐打散，滑炒至蓬松盛出。\n2. 番茄去皮切块炒出沙，加半勺白糖提鲜。\n3. 倒回鸡蛋翻匀撒葱花出锅。',
         tags: const ['快手', '不辣', '家常'],
+        isSignature: true,
         sortOrder: 2,
         createdAt: oldDishTime,
       ),
@@ -712,7 +729,14 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     required String name,
     String description = '',
     String? coverPath,
-    bool isPublic = true,
+    String? avatarPath,
+    String themeId = 'retro_bistro',
+    String story = '',
+    String chefBio = '',
+    String openStatus = 'open',
+    String bookingHours = '',
+    String menuStyle = 'list',
+    bool isPublic = false,
     bool linkIngredients = true,
     String nickname = '',
   }) async {
@@ -727,6 +751,13 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       name: trimmed,
       description: description.trim(),
       coverPath: cleanCover,
+      avatarPath: (avatarPath != null && avatarPath.isNotEmpty) ? avatarPath : null,
+      themeId: themeId,
+      story: story.trim(),
+      chefBio: chefBio.trim(),
+      openStatus: openStatus,
+      bookingHours: bookingHours.trim(),
+      menuStyle: menuStyle,
       isPublic: isPublic,
       linkIngredients: linkIngredients,
       createdAt: now,
@@ -746,10 +777,24 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         createdAt: now,
       ),
     );
+    final code = _randomCode();
     _invites[id] = KitchenInvite(
       kitchenId: id,
-      inviteCode: _randomCode(),
+      inviteCode: code,
       createdAt: now,
+    );
+    _inviteLinks.add(
+      KitchenInviteLink(
+        id: _nextId(),
+        kitchenId: id,
+        code: code,
+        role: 'guest',
+        scope: 'h5_order',
+        label: '亲友点菜邀请',
+        createdAt: now,
+        isActive: true,
+        shareUrl: 'https://tablekin.app/invite/$code',
+      ),
     );
     if (cleanCover != null) {
       await _persistKitchenCover(id, cleanCover);
@@ -767,6 +812,14 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     bool? linkIngredients,
     String? coverPath,
     bool clearCover = false,
+    String? avatarPath,
+    bool clearAvatar = false,
+    String? themeId,
+    String? story,
+    String? chefBio,
+    String? openStatus,
+    String? bookingHours,
+    String? menuStyle,
   }) async {
     final idx = _kitchens.indexWhere((k) => k.id == kitchenId);
     if (idx < 0) throw Exception('kitchen_not_found');
@@ -777,11 +830,42 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       linkIngredients: linkIngredients,
       coverPath: coverPath,
       clearCover: clearCover,
+      avatarPath: avatarPath,
+      clearAvatar: clearAvatar,
+      themeId: themeId,
+      story: story?.trim(),
+      chefBio: chefBio?.trim(),
+      openStatus: openStatus,
+      bookingHours: bookingHours?.trim(),
+      menuStyle: menuStyle,
     );
     _kitchens[idx] = updated;
     if (clearCover || coverPath != null) {
       await _persistKitchenCover(kitchenId, updated.coverPath);
     }
+    _notify();
+    final m = _members.where((e) => e.kitchenId == kitchenId && e.userId == _user.id).firstOrNull;
+    return updated.copyWith(
+      memberId: m?.id,
+      role: m?.role,
+      myNickname: m?.nickname,
+      isOwner: m?.role == 'owner' || updated.ownerId == _user.id,
+    );
+  }
+
+  @override
+  Future<Kitchen> updateKitchenStatus(
+    int kitchenId, {
+    required String openStatus,
+    String? bookingHours,
+  }) async {
+    final idx = _kitchens.indexWhere((k) => k.id == kitchenId);
+    if (idx < 0) throw Exception('kitchen_not_found');
+    final updated = _kitchens[idx].copyWith(
+      openStatus: openStatus,
+      bookingHours: bookingHours?.trim(),
+    );
+    _kitchens[idx] = updated;
     _notify();
     final m = _members.where((e) => e.kitchenId == kitchenId && e.userId == _user.id).firstOrNull;
     return updated.copyWith(
@@ -1152,6 +1236,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     bool isPublic = true,
     bool isRecipePublic = true,
     bool isAvailable = true,
+    bool isSignature = false,
   }) async {
     final dish = Dish(
       id: _nextId(),
@@ -1166,6 +1251,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       isPublic: isPublic,
       isRecipePublic: isRecipePublic,
       isAvailable: isAvailable,
+      isSignature: isSignature,
       sortOrder: _dishes.where((d) => d.kitchenId == kitchenId).length + 1,
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
@@ -1188,6 +1274,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     bool? isPublic,
     bool? isRecipePublic,
     bool? isAvailable,
+    bool? isSignature,
   }) async {
     final idx = _dishes.indexWhere((d) => d.id == dishId);
     if (idx < 0) throw Exception('菜品不存在');
@@ -1203,6 +1290,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       isPublic: isPublic,
       isRecipePublic: isRecipePublic,
       isAvailable: isAvailable,
+      isSignature: isSignature,
       updatedAt: DateTime.now(),
     );
     _dishes[idx] = updated;

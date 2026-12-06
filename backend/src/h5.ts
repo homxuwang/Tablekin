@@ -80,13 +80,24 @@ export function renderH5OrderPage(params: {
   inviteCode: string;
   kitchenName: string;
   kitchenDescription: string;
+  story?: string;
+  chefBio?: string;
+  openStatus?: string;
+  bookingHours?: string;
   coverUrl: string | null;
 }): string {
   const safeCode = escapeHtml(params.inviteCode);
   const safeName = escapeHtml(params.kitchenName);
   const safeDesc = escapeHtml(params.kitchenDescription);
+  const safeStory = escapeHtml(params.story ?? '');
+  const safeChefBio = escapeHtml(params.chefBio ?? '');
+  const safeHours = escapeHtml(params.bookingHours ?? '');
+  const openStatus = params.openStatus ?? 'open';
+  const statusLabel =
+    openStatus === 'closed' ? '暂时打烊' : openStatus === 'reservation' ? '接受预约' : '今日营业';
   const safeCover = params.coverUrl ? escapeHtml(params.coverUrl) : '';
   const jsCode = JSON.stringify(params.inviteCode);
+  const jsClosed = openStatus === 'closed' ? 'true' : 'false';
 
   return `<!doctype html>
 <html lang="zh-CN">
@@ -140,13 +151,16 @@ export function renderH5OrderPage(params: {
   <div class="hero">
     ${safeCover ? `<img class="hero-bg" src="${safeCover}" alt="" />` : ''}
     <div class="hero-inner">
-      <div class="badge">一桌人 · 免下载亲友点菜</div>
+      <div class="badge">${escapeHtml(statusLabel)} · 一桌人私房小馆</div>
       <h1>${safeName}</h1>
-      ${safeDesc ? `<p>${safeDesc}</p>` : '<p>选好想吃的菜，告诉大厨一声吧。</p>'}
+      ${safeChefBio ? `<p style="font-weight:600;margin-bottom:4px;">主厨：${safeChefBio}</p>` : ''}
+      ${safeStory ? `<p>${safeStory}</p>` : safeDesc ? `<p>${safeDesc}</p>` : '<p>选好想吃的菜，告诉大厨一声吧。</p>'}
+      ${safeHours ? `<p style="margin-top:6px;font-size:12px;opacity:.85;">可预约时段：${safeHours}</p>` : ''}
     </div>
   </div>
 
   <div class="wrap">
+    ${openStatus === 'closed' ? '<div class="card" style="background:#FBECE3;border-color:#EBC5B0;color:#8A3B12;font-size:13.5px;">小馆目前暂时打烊，可以先逛逛菜单，营业后再来点餐。</div>' : ''}
     <div id="errBox" class="err"></div>
     <div class="tabs" id="catTabs"></div>
     <div id="dishList"><div class="card">正在加载菜单…</div></div>
@@ -200,6 +214,7 @@ export function renderH5OrderPage(params: {
 
   <script>
     const INVITE_CODE = ${jsCode};
+    const IS_CLOSED = ${jsClosed};
     const TOKEN_KEY = 'tablekin_h5_token_' + INVITE_CODE;
     const NAME_KEY = 'tablekin_h5_name';
     let h5Token = localStorage.getItem(TOKEN_KEY) || '';
@@ -281,11 +296,11 @@ export function renderH5OrderPage(params: {
         const media = d.cover_url
           ? '<img src="' + d.cover_url.replace(/"/g, '&quot;') + '" alt="" />'
           : '<div class="ph">' + (d.name ? d.name.slice(0, 1) : '菜') + '</div>';
-        let badgeHtml = '';
-        if (!d.is_available) badgeHtml = '<span class="pill warn">暂不可点</span>';
-        else if (av && av.has_expired) badgeHtml = '<span class="pill warn">食材暂缺</span>';
+        let badgeHtml = d.is_signature ? '<span class="pill" style="background:#FBECE3;color:#A84310;font-weight:600;">主厨招牌</span>' : '';
+        if (!d.is_available) badgeHtml += '<span class="pill warn">暂不可点</span>';
+        else if (av && av.has_expired) badgeHtml += '<span class="pill warn">食材暂缺</span>';
         else if (av && av.has_recipe && av.can_make !== null) {
-          badgeHtml = av.can_make <= 0 ? '<span class="pill warn">今日售罄</span>' : '<span class="pill">可做 ' + av.can_make + ' 份</span>';
+          badgeHtml += av.can_make <= 0 ? '<span class="pill warn">今日售罄</span>' : '<span class="pill">可做 ' + av.can_make + ' 份</span>';
         }
         const tagsHtml = (d.tags || []).slice(0, 3).map(t => '<span class="pill">' + t.replace(/</g, '&lt;') + '</span>').join('');
         card.innerHTML = media +
@@ -308,7 +323,7 @@ export function renderH5OrderPage(params: {
         const plus = document.createElement('button');
         plus.className = 'step-btn add';
         plus.textContent = '+';
-        plus.disabled = blocked || (av && av.can_make !== null && qty >= av.can_make);
+        plus.disabled = IS_CLOSED || blocked || (av && av.can_make !== null && qty >= av.can_make);
         plus.onclick = () => updateQty(d.id, 1);
         stepper.appendChild(plus);
         list.appendChild(card);

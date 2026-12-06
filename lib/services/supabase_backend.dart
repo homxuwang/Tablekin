@@ -244,7 +244,14 @@ class SupabaseKitchenBackend implements KitchenBackend {
     required String name,
     String description = '',
     String? coverPath,
-    bool isPublic = true,
+    String? avatarPath,
+    String themeId = 'retro_bistro',
+    String story = '',
+    String chefBio = '',
+    String openStatus = 'open',
+    String bookingHours = '',
+    String menuStyle = 'list',
+    bool isPublic = false,
     bool linkIngredients = true,
     String nickname = '',
   }) async {
@@ -277,6 +284,14 @@ class SupabaseKitchenBackend implements KitchenBackend {
     bool? linkIngredients,
     String? coverPath,
     bool clearCover = false,
+    String? avatarPath,
+    bool clearAvatar = false,
+    String? themeId,
+    String? story,
+    String? chefBio,
+    String? openStatus,
+    String? bookingHours,
+    String? menuStyle,
   }) async {
     final uid = _requireUid();
     final payload = <String, dynamic>{
@@ -299,6 +314,17 @@ class SupabaseKitchenBackend implements KitchenBackend {
         .select();
     if ((rows as List).isEmpty) throw Exception('没有厨房被修改，可能你没有管理权限');
     return Kitchen.fromJson(Map<String, dynamic>.from(rows.first as Map), currentUserId: uid);
+  }
+
+  @override
+  Future<Kitchen> updateKitchenStatus(
+    int kitchenId, {
+    required String openStatus,
+    String? bookingHours,
+  }) async {
+    final k = await fetchKitchen(kitchenId);
+    if (k == null) throw Exception('kitchen_not_found');
+    return k.copyWith(openStatus: openStatus, bookingHours: bookingHours);
   }
 
   @override
@@ -556,6 +582,7 @@ class SupabaseKitchenBackend implements KitchenBackend {
     bool isPublic = true,
     bool isRecipePublic = true,
     bool isAvailable = true,
+    bool isSignature = false,
   }) async {
     final uid = _requireUid();
     final rows = await client
@@ -591,6 +618,7 @@ class SupabaseKitchenBackend implements KitchenBackend {
     bool? isPublic,
     bool? isRecipePublic,
     bool? isAvailable,
+    bool? isSignature,
   }) async {
     _requireUid();
     final payload = <String, dynamic>{};

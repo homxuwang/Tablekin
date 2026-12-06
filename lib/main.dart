@@ -41,11 +41,16 @@ class _TablekinAppState extends State<TablekinApp> {
   Widget build(BuildContext context) {
     return AppStateScope(
       state: _state,
-      child: MaterialApp(
-        title: '一桌人',
-        debugShowCheckedModeBanner: false,
-        theme: AppTheme.light,
-        home: const RootShell(),
+      child: AnimatedBuilder(
+        animation: _state,
+        builder: (context, _) => MaterialApp(
+          title: '一桌人',
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light,
+          darkTheme: AppTheme.dark,
+          themeMode: _state.themeMode,
+          home: const RootShell(),
+        ),
       ),
     );
   }

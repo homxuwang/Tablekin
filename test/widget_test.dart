@@ -6,8 +6,10 @@ import 'package:tablekin/config/app_config.dart';
 import 'package:tablekin/main.dart';
 import 'package:tablekin/models/models.dart';
 import 'package:tablekin/screens/auth_screen.dart';
+import 'package:tablekin/screens/menu_screen.dart';
 import 'package:tablekin/services/local_demo_backend.dart';
 import 'package:tablekin/state/app_state.dart';
+import 'package:tablekin/theme/app_theme.dart';
 import 'package:tablekin/utils/availability.dart';
 import 'package:tablekin/utils/meal_time.dart';
 
@@ -380,9 +382,40 @@ void main() {
       final avail = await backend.fetchKitchenAvailability(1);
       expect(avail.isNotEmpty, true);
     });
+
+    test('Phase 2 private bistro fields, status toggle, theme presets, and signature dishes', () async {
+      final backend = LocalDemoKitchenBackend();
+
+      final created = await backend.createKitchen(
+        name: '山谷小酒馆',
+        description: '周末营业',
+        themeId: 'olive_garden',
+        chefBio: '阿山 · 热爱炖汤',
+        story: '为喜欢的人，留一双筷子',
+        openStatus: 'reservation',
+        bookingHours: '周六 18:00 后',
+        menuStyle: 'card',
+      );
+      expect(created.themeId, 'olive_garden');
+      expect(created.openStatus, 'reservation');
+      expect(created.openStatusText, '接受预约');
+      expect(created.menuStyle, 'card');
+      expect(KitchenThemePreset.byId(created.themeId).name, '橄榄花园');
+
+      final closed = await backend.updateKitchenStatus(created.id, openStatus: 'closed');
+      expect(closed.isClosed, true);
+      expect(closed.openStatusText, '暂时打烊');
+
+      final sigDish = await backend.createDish(
+        kitchenId: created.id,
+        name: '慢炖牛尾汤',
+        isSignature: true,
+      );
+      expect(sigDish.isSignature, true);
+    });
   });
 
-  testWidgets('TablekinApp renders 3 iOS tabs and switches cleanly', (tester) async {
+  testWidgets('TablekinApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
     await state.init();
@@ -394,6 +427,7 @@ void main() {
     expect(find.text('点菜'), findsOneWidget);
     expect(find.text('下厨'), findsOneWidget);
     expect(find.text('点单'), findsOneWidget);
+    expect(find.text('我的'), findsOneWidget);
 
     await tester.tap(find.text('下厨'));
     await tester.pumpAndSettle();
@@ -402,6 +436,28 @@ void main() {
     await tester.tap(find.text('点单'));
     await tester.pumpAndSettle();
     expect(find.text('我点的'), findsOneWidget);
+
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    expect(find.text('主题模式'), findsOneWidget);
+
+    await state.setThemeMode(ThemeMode.dark);
+    await tester.pumpAndSettle();
+    expect(state.themeMode, ThemeMode.dark);
+
+    // MenuScreen renders retro bistro signature section & operating status badge
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const MenuScreen(kitchenId: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('主厨招牌推荐'), findsOneWidget);
+    expect(find.text('今日营业'), findsOneWidget);
   });
 
   testWidgets('v1 friends-only default flag & AuthScreen renders Apple, Google, and Email login', (tester) async {

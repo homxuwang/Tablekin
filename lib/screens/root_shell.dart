@@ -8,6 +8,7 @@ import 'auth_screen.dart';
 import 'chef_screen.dart';
 import 'home_screen.dart';
 import 'orders_screen.dart';
+import 'settings_screen.dart';
 
 class RootShell extends StatefulWidget {
   const RootShell({super.key});
@@ -55,15 +56,19 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     }
 
     final badge = state.totalOrdersBadge;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final barBg = (isDark ? AppColors.darkSurface : AppColors.surface).withValues(alpha: 0.92);
+    final barBorder = isDark ? AppColors.darkBorder : AppColors.border;
 
     return Scaffold(
       extendBody: true,
       body: IndexedStack(
-        index: state.tabIndex,
+        index: state.tabIndex.clamp(0, 3),
         children: const [
           HomeScreen(),
           ChefScreen(),
           OrdersScreen(),
+          SettingsScreen(embeddedInTab: true),
         ],
       ),
       bottomNavigationBar: ClipRect(
@@ -71,20 +76,20 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
           filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
           child: Container(
             decoration: BoxDecoration(
-              color: AppColors.surface.withValues(alpha: 0.88),
-              border: const Border(top: BorderSide(color: AppColors.border, width: 0.6)),
+              color: barBg,
+              border: Border(top: BorderSide(color: barBorder, width: 0.7)),
             ),
             child: SafeArea(
               top: false,
               child: SizedBox(
-                height: 56,
+                height: 58,
                 child: Row(
                   children: [
                     _tabItem(
                       context,
                       index: 0,
-                      icon: CupertinoIcons.square_grid_2x2,
-                      activeIcon: CupertinoIcons.square_grid_2x2_fill,
+                      icon: CupertinoIcons.compass,
+                      activeIcon: CupertinoIcons.compass_fill,
                       label: '点菜',
                       active: state.tabIndex == 0,
                     ),
@@ -105,6 +110,14 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
                       active: state.tabIndex == 2,
                       badge: badge,
                     ),
+                    _tabItem(
+                      context,
+                      index: 3,
+                      icon: CupertinoIcons.person,
+                      activeIcon: CupertinoIcons.person_fill,
+                      label: '我的',
+                      active: state.tabIndex == 3,
+                    ),
                   ],
                 ),
               ),
@@ -124,7 +137,9 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     required bool active,
     int badge = 0,
   }) {
-    final color = active ? AppColors.primary : AppColors.textMuted;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final activeColor = isDark ? const Color(0xFFD68255) : AppColors.primary;
+    final color = active ? activeColor : AppColors.textMuted;
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -168,7 +183,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
               label,
               style: TextStyle(
                 fontSize: 10.5,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                 color: color,
                 letterSpacing: 0.1,
               ),

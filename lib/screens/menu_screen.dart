@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/availability.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/share_card_sheet.dart';
 import 'cart_screen.dart';
 import 'dish_detail_screen.dart';
 import 'manage_screen.dart';
@@ -37,6 +38,8 @@ class _MenuScreenState extends State<MenuScreen> {
   int _activeCategoryId = 0;
   final Set<String> _pickedTags = {};
   final Set<int> _viewedDishIds = {};
+  String _menuStyle = 'list';
+  KitchenInviteLink? _activeGuestInvite;
   bool _loading = true;
   String? _error;
 
@@ -79,6 +82,13 @@ class _MenuScreenState extends State<MenuScreen> {
       }
       final tags = await backend.listKitchenTags(kitchenId: widget.kitchenId);
       final stats = await backend.fetchDishStats(kitchenId: widget.kitchenId);
+      KitchenInviteLink? activeGuestInvite;
+      if (kitchen?.isOwner == true) {
+        try {
+          final links = await backend.fetchKitchenInvites(widget.kitchenId);
+          activeGuestInvite = links.where((l) => l.isActive && l.isGuestInvite).firstOrNull;
+        } catch (_) {}
+      }
 
       final imagePaths = <String>[
         if (kitchen?.coverPath != null && kitchen!.coverPath!.isNotEmpty) kitchen.coverPath!,
@@ -91,6 +101,8 @@ class _MenuScreenState extends State<MenuScreen> {
       if (!mounted) return;
       setState(() {
         _kitchen = kitchen;
+        _menuStyle = kitchen?.menuStyle ?? _menuStyle;
+        _activeGuestInvite = activeGuestInvite;
         _categories = cats;
         _dishes = dishes;
         _ingredients = ings;
@@ -217,6 +229,9 @@ class _MenuScreenState extends State<MenuScreen> {
     final state = AppStateScope.of(context);
     final canManage = _kitchen?.canManage == true;
     final isOwner = _kitchen?.isOwner == true;
+    final isClosedForGuest = _kitchen?.isClosed == true && !canManage;
+    final preset = KitchenThemePreset.byId(_kitchen?.themeId ?? 'retro_bistro');
+    final signatureDishes = _dishes.where((d) => d.isSignature && d.isAvailable).toList();
     final cartCount = state.cartTotalCount(widget.kitchenId);
     final shown = _filteredDishes;
     final blockedCount = _dishes.where((d) => _availability[d.id]?.blocked == true).length;
@@ -224,11 +239,12 @@ class _MenuScreenState extends State<MenuScreen> {
     final shortCount = _dishes.where((d) => _availability[d.id]?.soldOut == true).length;
     final coverUrl = _kitchen?.coverPath != null ? _signedUrls[_kitchen!.coverPath!] : null;
     final hasCover = coverUrl != null && coverUrl.isNotEmpty;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return PopScope(
       onPopInvokedWithResult: (_, _) => _flushSeenDishes(),
       child: Scaffold(
-        backgroundColor: AppColors.surface,
+        backgroundColor: isDark ? AppColors.darkBackground : preset.paper,
         body: Stack(
           children: [
             RefreshIndicator(
@@ -238,9 +254,9 @@ class _MenuScreenState extends State<MenuScreen> {
                 slivers: [
                   SliverAppBar(
                     pinned: true,
-                    expandedHeight: hasCover ? 228 : 132,
-                    backgroundColor: AppColors.surface,
-                    foregroundColor: AppColors.textPrimary,
+                    expandedHeight: hasCover ? 256 : 196,
+                    backgroundColor: isDark ? AppColors.darkSurface : preset.paper,
+                    foregroundColor: isDark ? const Color(0xFFF4EDE2) : preset.ink,
                     leading: Padding(
                       padding: const EdgeInsets.all(8),
                       child: CircleIconButton(
@@ -254,8 +270,25 @@ class _MenuScreenState extends State<MenuScreen> {
                       ),
                     ),
                     actions: [
+                      if (_kitchen != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: CircleIconButton(
+                            icon: CupertinoIcons.share,
+                            bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.surfaceSoft,
+                            iconColor: hasCover ? Colors.white : AppColors.textPrimary,
+                            onTap: () => showMenuShareCardSheet(
+                              context,
+                              kitchen: _kitchen!,
+                              categories: _categories,
+                              dishes: _dishes,
+                              signedUrls: _signedUrls,
+                              activeGuestInvite: _activeGuestInvite,
+                            ),
+                          ),
+                        ),
                       Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
                         child: CircleIconButton(
                           icon: CupertinoIcons.chart_bar,
                           bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.surfaceSoft,
@@ -311,11 +344,11 @@ class _MenuScreenState extends State<MenuScreen> {
                                       begin: Alignment.topCenter,
                                       end: Alignment.bottomCenter,
                                       colors: [
-                                        Colors.black.withValues(alpha: 0.2),
-                                        Colors.transparent,
-                                        Colors.black.withValues(alpha: 0.62),
+                                        Colors.black.withValues(alpha: 0.25),
+                                        Colors.black.withValues(alpha: 0.08),
+                                        Colors.black.withValues(alpha: 0.74),
                                       ],
-                                      stops: const [0, 0.4, 1],
+                                      stops: const [0, 0.38, 1],
                                     ),
                                   ),
                                 ),
@@ -326,24 +359,42 @@ class _MenuScreenState extends State<MenuScreen> {
                                   child: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
+                                      if (_kitchen != null) ...[
+                                        OpenStatusBadge(status: _kitchen!.openStatus, onDark: true),
+                                        const SizedBox(height: 8),
+                                      ],
                                       Text(
                                         _kitchen?.name ?? '今日菜单',
                                         style: const TextStyle(
                                           color: Colors.white,
                                           fontSize: 25,
-                                          fontWeight: FontWeight.w700,
+                                          fontWeight: FontWeight.w800,
                                           letterSpacing: -0.5,
                                         ),
                                       ),
-                                      if ((_kitchen?.description ?? '').isNotEmpty) ...[
+                                      if ((_kitchen?.chefBio ?? '').isNotEmpty) ...[
                                         const SizedBox(height: 4),
                                         Text(
-                                          _kitchen!.description,
+                                          '主厨 · ${_kitchen!.chefBio}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: Colors.white.withValues(alpha: 0.92),
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ],
+                                      if ((_kitchen?.story ?? '').isNotEmpty || (_kitchen?.description ?? '').isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          (_kitchen?.story ?? '').isNotEmpty ? _kitchen!.story : _kitchen!.description,
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
                                           style: TextStyle(
-                                            color: Colors.white.withValues(alpha: 0.88),
-                                            fontSize: 13.5,
+                                            color: Colors.white.withValues(alpha: 0.86),
+                                            fontSize: 13,
+                                            height: 1.4,
                                           ),
                                         ),
                                       ],
@@ -352,44 +403,161 @@ class _MenuScreenState extends State<MenuScreen> {
                                 ),
                               ],
                             )
-                          : SafeArea(
-                              bottom: false,
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(20, 56, 20, 12),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      _kitchen?.name ?? '今日菜单',
-                                      style: const TextStyle(
-                                        fontSize: 25,
-                                        fontWeight: FontWeight.w700,
-                                        letterSpacing: -0.5,
-                                        color: AppColors.textPrimary,
-                                      ),
-                                    ),
-                                    if ((_kitchen?.description ?? '').isNotEmpty) ...[
-                                      const SizedBox(height: 4),
+                          : Container(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: isDark
+                                      ? [AppColors.darkSurface, AppColors.darkBackground]
+                                      : [preset.headerBg.withValues(alpha: 0.09), preset.paper],
+                                ),
+                              ),
+                              child: SafeArea(
+                                bottom: false,
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(20, 52, 20, 14),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (_kitchen != null) ...[
+                                        Row(
+                                          children: [
+                                            OpenStatusBadge(status: _kitchen!.openStatus),
+                                            if (_kitchen!.bookingHours.isNotEmpty) ...[
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  _kitchen!.bookingHours,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                        const SizedBox(height: 6),
+                                      ],
                                       Text(
-                                        _kitchen!.description,
+                                        _kitchen?.name ?? '今日菜单',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                                        style: TextStyle(
+                                          fontSize: 23,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.5,
+                                          color: isDark ? const Color(0xFFF4EDE2) : preset.ink,
+                                        ),
                                       ),
+                                      if ((_kitchen?.chefBio ?? '').isNotEmpty) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '主厨 · ${_kitchen!.chefBio}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: preset.accent,
+                                          ),
+                                        ),
+                                      ],
+                                      if ((_kitchen?.story ?? '').isNotEmpty || (_kitchen?.description ?? '').isNotEmpty) ...[
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          (_kitchen?.story ?? '').isNotEmpty ? _kitchen!.story : _kitchen!.description,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.35),
+                                        ),
+                                      ],
                                     ],
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
                     ),
                   ),
 
-                  // Horizontal category bar with per-category red dot
+                  // Bistro highlights: closed notice, signature dishes carousel, category bar & style switcher
                   SliverToBoxAdapter(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (isClosedForGuest)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                            child: AppCard(
+                              color: AppColors.accentSoft,
+                              border: Border.all(color: AppColors.accentBorder),
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                              child: const Row(
+                                children: [
+                                  Icon(CupertinoIcons.moon_stars, size: 16, color: AppColors.accent),
+                                  SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      '小馆目前暂时打烊，可以先逛逛菜单，营业后再来点餐。',
+                                      style: TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w500),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        if (_kitchen != null && hasCover && _kitchen!.bookingHours.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                            child: Row(
+                              children: [
+                                const Icon(CupertinoIcons.clock, size: 13, color: AppColors.textMuted),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    '营业/预约时段：${_kitchen!.bookingHours}',
+                                    style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (signatureDishes.isNotEmpty) ...[
+                          const Padding(
+                            padding: EdgeInsets.fromLTRB(20, 16, 20, 10),
+                            child: Row(
+                              children: [
+                                Icon(CupertinoIcons.star_fill, size: 14, color: AppColors.accent),
+                                SizedBox(width: 6),
+                                Text(
+                                  '主厨招牌推荐',
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          SizedBox(
+                            height: 156,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.symmetric(horizontal: 20),
+                              itemCount: signatureDishes.length,
+                              separatorBuilder: (_, _) => const SizedBox(width: 12),
+                              itemBuilder: (_, idx) => _buildSignatureCard(
+                                signatureDishes[idx],
+                                state,
+                                preset,
+                                isClosedForGuest: isClosedForGuest,
+                              ),
+                            ),
+                          ),
+                        ],
                         if (_error != null)
                           Padding(
                             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
@@ -423,22 +591,52 @@ class _MenuScreenState extends State<MenuScreen> {
                             ),
                           ),
                         const SizedBox(height: 14),
-                        SizedBox(
-                          height: 36,
-                          child: ListView(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            children: [
-                              _categoryTab(0, '全部', hasNew: _hasUnseenInCategory(state, 0, isOwner)),
-                              ..._categories.map(
-                                (c) => _categoryTab(
-                                  c.id,
-                                  c.name,
-                                  hasNew: _hasUnseenInCategory(state, c.id, isOwner),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SizedBox(
+                                height: 36,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  padding: const EdgeInsets.only(left: 20, right: 8),
+                                  children: [
+                                    _categoryTab(0, '全部', hasNew: _hasUnseenInCategory(state, 0, isOwner)),
+                                    ..._categories.map(
+                                      (c) => _categoryTab(
+                                        c.id,
+                                        c.name,
+                                        hasNew: _hasUnseenInCategory(state, c.id, isOwner),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
-                          ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(right: 16),
+                              child: GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _menuStyle = _menuStyle == 'list' ? 'card' : 'list');
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.surfaceSoft,
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: AppColors.border, width: 0.7),
+                                  ),
+                                  child: Icon(
+                                    _menuStyle == 'list'
+                                        ? CupertinoIcons.square_grid_2x2
+                                        : CupertinoIcons.list_bullet,
+                                    size: 16,
+                                    color: AppColors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                         if (_allTags.isNotEmpty) ...[
                           const SizedBox(height: 10),
@@ -510,8 +708,11 @@ class _MenuScreenState extends State<MenuScreen> {
                       padding: const EdgeInsets.fromLTRB(20, 4, 20, 120),
                       sliver: SliverList.separated(
                         itemCount: shown.length,
-                        separatorBuilder: (_, _) => const Divider(),
-                        itemBuilder: (_, idx) => _buildDishRow(shown[idx], canManage),
+                        separatorBuilder: (_, _) =>
+                            _menuStyle == 'card' ? const SizedBox(height: 14) : const Divider(),
+                        itemBuilder: (_, idx) => _menuStyle == 'card'
+                            ? _buildDishCard(shown[idx], isClosedForGuest: isClosedForGuest)
+                            : _buildDishRow(shown[idx], canManage, isClosedForGuest: isClosedForGuest),
                       ),
                     ),
                 ],
@@ -626,7 +827,226 @@ class _MenuScreenState extends State<MenuScreen> {
     );
   }
 
-  Widget _buildDishRow(Dish dish, bool isMember) {
+  Widget _buildSignatureCard(
+    Dish dish,
+    AppState state,
+    KitchenThemePreset preset, {
+    bool isClosedForGuest = false,
+  }) {
+    final avail = _availability[dish.id];
+    final soldOut = !dish.isAvailable || (avail?.blocked == true);
+    final count = state.dishCartCount(widget.kitchenId, dish.id);
+    final imageUrl = dish.coverImage != null ? _signedUrls[dish.coverImage!] : null;
+
+    return SizedBox(
+      width: 184,
+      child: AppCard(
+        padding: EdgeInsets.zero,
+        radius: 16,
+        onTap: () async {
+          final res = await pushCupertino(
+            context,
+            DishDetailScreen(dishId: dish.id, canEdit: _kitchen?.canManage == true),
+          );
+          if (res != null) _load();
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              height: 86,
+              width: double.infinity,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  AppImage(
+                    source: imageUrl,
+                    fit: BoxFit.cover,
+                    fallback: Container(
+                      color: preset.headerBg.withValues(alpha: 0.14),
+                      alignment: Alignment.center,
+                      child: Text(
+                        dish.initial,
+                        style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: preset.ink),
+                      ),
+                    ),
+                  ),
+                  const Positioned(left: 8, top: 8, child: SignatureBadge(label: '招牌')),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          dish.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),
+                        ),
+                        if (dish.description.isNotEmpty)
+                          Text(
+                            dish.description,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  if (!isClosedForGuest && !soldOut)
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        state.addToCart(widget.kitchenId, dish);
+                      },
+                      child: Container(
+                        width: 26,
+                        height: 26,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: count > 0 ? AppColors.accent : AppColors.primary,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          count > 0 ? '$count' : '+',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDishCard(Dish dish, {bool isClosedForGuest = false}) {
+    final state = AppStateScope.of(context);
+    final avail = _availability[dish.id];
+    final hasExpired = avail?.hasExpired == true;
+    final soldOut = !dish.isAvailable || (avail?.blocked == true);
+    final soldOutLabel = !dish.isAvailable
+        ? '暂不做'
+        : hasExpired
+            ? '过期'
+            : '缺料';
+    final count = state.dishCartCount(widget.kitchenId, dish.id);
+    final imageUrl = dish.coverImage != null ? _signedUrls[dish.coverImage!] : null;
+    final stat = _dishStats[dish.id];
+
+    return AppCard(
+      padding: EdgeInsets.zero,
+      radius: 18,
+      onTap: () async {
+        final res = await pushCupertino(
+          context,
+          DishDetailScreen(dishId: dish.id, canEdit: _kitchen?.canManage == true),
+        );
+        if (res != null) _load();
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 164,
+            width: double.infinity,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AppImage(
+                  source: imageUrl,
+                  fit: BoxFit.cover,
+                  fallback: Container(
+                    color: AppColors.surfaceSoft,
+                    alignment: Alignment.center,
+                    child: Text(
+                      dish.initial,
+                      style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
+                    ),
+                  ),
+                ),
+                if (dish.isSignature)
+                  const Positioned(left: 12, top: 12, child: SignatureBadge()),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        dish.name,
+                        style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    if (stat != null && stat.ratingCount > 0)
+                      Text(
+                        '★ ${stat.avgText}',
+                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.accent),
+                      ),
+                  ],
+                ),
+                if (dish.description.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    dish.description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          if (avail != null && avail.text.isNotEmpty)
+                            SmallTag(label: avail.text),
+                          ...dish.tags.take(3).map((t) => SmallTag(label: t)),
+                        ],
+                      ),
+                    ),
+                    if (!isClosedForGuest)
+                      InlineCartStepper(
+                        count: count,
+                        soldOut: soldOut,
+                        soldOutLabel: soldOutLabel,
+                        soldOutDanger: hasExpired,
+                        onAdd: () => state.addToCart(widget.kitchenId, dish),
+                        onRemove: () => state.decreaseFromCart(widget.kitchenId, dish.id),
+                        onSoldOutTap: () => _explainShortage(dish),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDishRow(Dish dish, bool isMember, {bool isClosedForGuest = false}) {
     final state = AppStateScope.of(context);
     final avail = _availability[dish.id];
     final hasExpired = avail?.hasExpired == true;
@@ -693,6 +1113,10 @@ class _MenuScreenState extends State<MenuScreen> {
                             ),
                           ),
                         ),
+                        if (dish.isSignature) ...[
+                          const SizedBox(width: 6),
+                          const SignatureBadge(label: '招牌'),
+                        ],
                         if (isNew) ...[
                           const SizedBox(width: 6),
                           const RedDotBadge(size: 6),
@@ -741,15 +1165,16 @@ class _MenuScreenState extends State<MenuScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        InlineCartStepper(
-                          count: count,
-                          soldOut: soldOut,
-                          soldOutLabel: soldOutLabel,
-                          soldOutDanger: hasExpired,
-                          onAdd: () => state.addToCart(widget.kitchenId, dish),
-                          onRemove: () => state.decreaseFromCart(widget.kitchenId, dish.id),
-                          onSoldOutTap: () => _explainShortage(dish),
-                        ),
+                        if (!isClosedForGuest)
+                          InlineCartStepper(
+                            count: count,
+                            soldOut: soldOut,
+                            soldOutLabel: soldOutLabel,
+                            soldOutDanger: hasExpired,
+                            onAdd: () => state.addToCart(widget.kitchenId, dish),
+                            onRemove: () => state.decreaseFromCart(widget.kitchenId, dish.id),
+                            onSoldOutTap: () => _explainShortage(dish),
+                          ),
                       ],
                     ),
                   ],

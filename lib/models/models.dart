@@ -16,6 +16,13 @@ class Kitchen {
   final String name;
   final String description;
   final String? coverPath;
+  final String? avatarPath;
+  final String themeId; // retro_bistro | warm_wood | olive_garden
+  final String story;
+  final String chefBio;
+  final String openStatus; // open | reservation | closed
+  final String bookingHours;
+  final String menuStyle; // list | card
   final bool isPublic;
   final bool linkIngredients;
   final DateTime createdAt;
@@ -32,6 +39,13 @@ class Kitchen {
     required this.name,
     this.description = '',
     this.coverPath,
+    this.avatarPath,
+    this.themeId = 'retro_bistro',
+    this.story = '',
+    this.chefBio = '',
+    this.openStatus = 'open',
+    this.bookingHours = '',
+    this.menuStyle = 'list',
     this.isPublic = true,
     this.linkIngredients = true,
     required this.createdAt,
@@ -40,6 +54,21 @@ class Kitchen {
     this.myNickname,
     this.isOwner = false,
   });
+
+  bool get isOpenNow => openStatus == 'open';
+  bool get isReservationOnly => openStatus == 'reservation';
+  bool get isClosed => openStatus == 'closed';
+
+  String get openStatusText {
+    switch (openStatus) {
+      case 'reservation':
+        return '接受预约';
+      case 'closed':
+        return '暂时打烊';
+      default:
+        return '今日营业';
+    }
+  }
 
   String get normalizedRole {
     if (isOwner || role == 'owner') return 'owner';
@@ -68,6 +97,14 @@ class Kitchen {
     String? description,
     String? coverPath,
     bool clearCover = false,
+    String? avatarPath,
+    bool clearAvatar = false,
+    String? themeId,
+    String? story,
+    String? chefBio,
+    String? openStatus,
+    String? bookingHours,
+    String? menuStyle,
     bool? isPublic,
     bool? linkIngredients,
     int? memberId,
@@ -81,6 +118,13 @@ class Kitchen {
       name: name ?? this.name,
       description: description ?? this.description,
       coverPath: clearCover ? null : (coverPath ?? this.coverPath),
+      avatarPath: clearAvatar ? null : (avatarPath ?? this.avatarPath),
+      themeId: themeId ?? this.themeId,
+      story: story ?? this.story,
+      chefBio: chefBio ?? this.chefBio,
+      openStatus: openStatus ?? this.openStatus,
+      bookingHours: bookingHours ?? this.bookingHours,
+      menuStyle: menuStyle ?? this.menuStyle,
       isPublic: isPublic ?? this.isPublic,
       linkIngredients: linkIngredients ?? this.linkIngredients,
       createdAt: createdAt,
@@ -105,6 +149,13 @@ class Kitchen {
       name: (json['name'] ?? '').toString(),
       description: (json['description'] ?? '').toString(),
       coverPath: json['cover_path']?.toString(),
+      avatarPath: json['avatar_path']?.toString(),
+      themeId: (json['theme_id'] ?? 'retro_bistro').toString(),
+      story: (json['story'] ?? '').toString(),
+      chefBio: (json['chef_bio'] ?? '').toString(),
+      openStatus: (json['open_status'] ?? 'open').toString(),
+      bookingHours: (json['booking_hours'] ?? '').toString(),
+      menuStyle: (json['menu_style'] ?? 'list').toString(),
       isPublic: json['is_public'] != false,
       linkIngredients: json['link_ingredients'] != false,
       createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ??
@@ -303,6 +354,7 @@ class Dish {
   final bool isPublic;
   final bool isRecipePublic;
   final bool isAvailable;
+  final bool isSignature;
   final int sortOrder;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -320,6 +372,7 @@ class Dish {
     this.isPublic = true,
     this.isRecipePublic = true,
     this.isAvailable = true,
+    this.isSignature = false,
     this.sortOrder = 0,
     this.createdAt,
     this.updatedAt,
@@ -347,6 +400,7 @@ class Dish {
     bool? isPublic,
     bool? isRecipePublic,
     bool? isAvailable,
+    bool? isSignature,
     int? sortOrder,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -364,6 +418,7 @@ class Dish {
       isPublic: isPublic ?? this.isPublic,
       isRecipePublic: isRecipePublic ?? this.isRecipePublic,
       isAvailable: isAvailable ?? this.isAvailable,
+      isSignature: isSignature ?? this.isSignature,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -398,6 +453,7 @@ class Dish {
       isPublic: json['is_public'] != false,
       isRecipePublic: json['is_recipe_public'] != false,
       isAvailable: json['is_available'] != false,
+      isSignature: json['is_signature'] == true || json['is_signature'] == 1,
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
       createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()),
       updatedAt: DateTime.tryParse((json['updated_at'] ?? '').toString()),

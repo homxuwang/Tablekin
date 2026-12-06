@@ -7,7 +7,10 @@ import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/onboarding_card.dart';
 import 'join_kitchen_screen.dart';
+import 'kitchen_form_screen.dart';
+import 'members_screen.dart';
 import 'menu_screen.dart';
 import 'order_detail_screen.dart';
 import 'search_screen.dart';
@@ -29,6 +32,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Set<int> _ownedKitchenIds = {};
   Map<String, String> _coverUrls = {};
   List<KitchenOrder> _ongoingOrders = [];
+  List<Kitchen> _allMyKitchens = [];
+  int _totalMyOrdersCount = 0;
   Kitchen? _lastKitchen;
 
   bool _loading = true;
@@ -98,6 +103,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
       if (!mounted) return;
       setState(() {
+        _allMyKitchens = myKitchens;
+        _totalMyOrdersCount = myOrders.length;
         _ownedKitchenIds = ownedIds;
         _visibleKitchens = displayList;
         _dishCounts = counts;
@@ -232,6 +239,46 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
 
+              // Skippable 4-step onboarding checklist for new bistro owners
+              if (!_loading && !state.onboardingDismissed) ...[
+                const SizedBox(height: 14),
+                Builder(
+                  builder: (context) {
+                    final myOwned = _allMyKitchens.where((k) => k.isOwner).toList();
+                    final hasOwnKitchen = myOwned.isNotEmpty;
+                    final hasDish = _kitchenDishes.values.any((list) => list.isNotEmpty);
+                    final hasFriend = _allMyKitchens.any((k) => !k.isOwner);
+                    final hasOrder = _totalMyOrdersCount > 0;
+                    return OnboardingGuideCard(
+                      progress: OnboardingProgress(
+                        hasOwnKitchen: hasOwnKitchen,
+                        hasDish: hasDish,
+                        hasFriend: hasFriend,
+                        hasOrder: hasOrder,
+                      ),
+                      onCreateKitchen: () async {
+                        final created = await pushCupertino(context, const KitchenFormScreen());
+                        if (created != null) _load();
+                      },
+                      onAddDish: () => state.setTab(1),
+                      onInviteFriend: () {
+                        if (myOwned.isNotEmpty) {
+                          pushCupertino(context, MembersScreen(kitchenId: myOwned.first.id));
+                        } else {
+                          pushCupertino(context, const JoinKitchenScreen());
+                        }
+                      },
+                      onPlaceOrder: () {
+                        if (_visibleKitchens.isNotEmpty) {
+                          pushCupertino(context, MenuScreen(kitchenId: _visibleKitchens.first.id));
+                        }
+                      },
+                      onDismiss: () => state.setOnboardingDismissed(true),
+                    );
+                  },
+                ),
+              ],
+
               // Ongoing orders
               if (_ongoingOrders.isNotEmpty) ...[
                 const SectionHeader(title: '进行中的点单'),
@@ -320,11 +367,21 @@ class _HomeScreenState extends State<HomeScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          KitchenCoverBanner(
-                            imageUrl: coverUrl,
-                            name: k.name,
-                            height: 146,
-                            borderRadius: const BorderRadius.vertical(top: Radius.circular(17.5)),
+                          Stack(
+                            children: [
+                              KitchenCoverBanner(
+                                imageUrl: coverUrl,
+                                name: k.name,
+                                height: 148,
+                                accentBg: KitchenThemePreset.byId(k.themeId).headerBg,
+                                borderRadius: const BorderRadius.vertical(top: Radius.circular(17.5)),
+                              ),
+                              Positioned(
+                                left: 12,
+                                top: 12,
+                                child: OpenStatusBadge(status: k.openStatus, onDark: true),
+                              ),
+                            ],
                           ),
                           Padding(
                             padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
@@ -339,7 +396,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                         k.name,
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
-                                          fontSize: 17,
+                                          fontSize: 17.5,
                                           fontWeight: FontWeight.w700,
                                           letterSpacing: -0.3,
                                         ),
@@ -360,7 +417,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     ],
                                     const Spacer(),
                                     if (rating != null && rating.ratingCount > 0) ...[
-                                      const Icon(CupertinoIcons.star_fill, size: 11.5, color: AppColors.textPrimary),
+                                      const Icon(CupertinoIcons.star_fill, size: 11.5, color: AppColors.accent),
                                       const SizedBox(width: 3),
                                       Text(
                                         rating.avgText,
@@ -384,17 +441,42 @@ class _HomeScreenState extends State<HomeScreen> {
                                     const Icon(CupertinoIcons.chevron_right, size: 14, color: AppColors.textMuted),
                                   ],
                                 ),
-                                if (k.description.isNotEmpty) ...[
+                                if (k.chefBio.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '主厨 · ${k.chefBio}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.accent,
+                                    ),
+                                  ),
+                                ],
+                                if (k.story.isNotEmpty || k.description.isNotEmpty) ...[
                                   const SizedBox(height: 5),
                                   Text(
-                                    k.description,
+                                    k.story.isNotEmpty ? k.story : k.description,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: 13.5,
                                       color: AppColors.textSecondary,
-                                      height: 1.4,
+                                      height: 1.45,
                                     ),
+                                  ),
+                                ],
+                                if ((_kitchenDishes[k.id] ?? const <Dish>[]).any((d) => d.isSignature)) ...[
+                                  const SizedBox(height: 10),
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 6,
+                                    children: (_kitchenDishes[k.id] ?? const <Dish>[])
+                                        .where((d) => d.isSignature)
+                                        .take(3)
+                                        .map((d) => SignatureBadge(label: d.name))
+                                        .toList(),
                                   ),
                                 ],
                               ],

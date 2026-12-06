@@ -42,7 +42,14 @@ abstract class KitchenBackend {
     required String name,
     String description = '',
     String? coverPath,
-    bool isPublic = true,
+    String? avatarPath,
+    String themeId = 'retro_bistro',
+    String story = '',
+    String chefBio = '',
+    String openStatus = 'open',
+    String bookingHours = '',
+    String menuStyle = 'list',
+    bool isPublic = false,
     bool linkIngredients = true,
     String nickname = '',
   });
@@ -54,6 +61,19 @@ abstract class KitchenBackend {
     bool? linkIngredients,
     String? coverPath,
     bool clearCover = false,
+    String? avatarPath,
+    bool clearAvatar = false,
+    String? themeId,
+    String? story,
+    String? chefBio,
+    String? openStatus,
+    String? bookingHours,
+    String? menuStyle,
+  });
+  Future<Kitchen> updateKitchenStatus(
+    int kitchenId, {
+    required String openStatus,
+    String? bookingHours,
   });
   Future<void> deleteKitchen(int kitchenId);
 
@@ -110,6 +130,7 @@ abstract class KitchenBackend {
     bool isPublic = true,
     bool isRecipePublic = true,
     bool isAvailable = true,
+    bool isSignature = false,
   });
   Future<Dish> updateDish(
     int dishId, {
@@ -123,6 +144,7 @@ abstract class KitchenBackend {
     bool? isPublic,
     bool? isRecipePublic,
     bool? isAvailable,
+    bool? isSignature,
   });
   Future<void> deleteDish(int dishId);
   Future<void> reorderKitchenItems(int kitchenId, String kind, List<int> ids, List<int> expectedIds);

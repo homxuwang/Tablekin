@@ -8,9 +8,12 @@ import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import 'auth_screen.dart';
+import 'stats_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  final bool embeddedInTab;
+
+  const SettingsScreen({super.key, this.embeddedInTab = false});
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -152,11 +155,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final showDevSection = kDebugMode || !state.isCloud;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('账号与设置')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
-        children: [
-          if (_error != null) InfoBanner(message: _error!),
+      appBar: widget.embeddedInTab
+          ? null
+          : AppBar(title: const Text('账号与设置')),
+      body: SafeArea(
+        top: widget.embeddedInTab,
+        bottom: false,
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(16, widget.embeddedInTab ? 14 : 8, 16, widget.embeddedInTab ? 110 : 40),
+          children: [
+            if (widget.embeddedInTab) ...[
+              const Padding(
+                padding: EdgeInsets.only(left: 4, bottom: 14),
+                child: Text(
+                  '我的',
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
+                ),
+              ),
+            ],
+            if (_error != null) InfoBanner(message: _error!),
           AppCard(
             child: Row(
               children: [
@@ -205,30 +222,92 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
 
-          const SectionHeader(title: '提示设置'),
+          const SectionHeader(title: '外观与体验'),
           AppCard(
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('菜单上新红点提示', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                      SizedBox(height: 3),
-                      Text(
-                        '其他厨房新增或更新菜品时，在列表和菜单中显示红点',
-                        style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                const Text('主题模式', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<ThemeMode>(
+                    backgroundColor: AppColors.surfaceSoft,
+                    thumbColor: AppColors.surface,
+                    groupValue: state.themeMode,
+                    children: const {
+                      ThemeMode.light: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('浅色纸感', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
-                    ],
+                      ThemeMode.dark: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('深色暖棕', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                      ThemeMode.system: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('跟随系统', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    },
+                    onValueChanged: (v) {
+                      if (v != null) state.setThemeMode(v);
+                    },
                   ),
                 ),
-                const SizedBox(width: 12),
-                CupertinoSwitch(
-                  value: state.showMenuUpdateBadges,
-                  activeTrackColor: AppColors.primary,
-                  onChanged: (v) => state.setShowMenuUpdateBadges(v),
+                const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('菜单上新红点提示', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                          SizedBox(height: 3),
+                          Text(
+                            '其他厨房新增或更新菜品时，在列表和菜单中显示红点',
+                            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    CupertinoSwitch(
+                      value: state.showMenuUpdateBadges,
+                      activeTrackColor: AppColors.olive,
+                      onChanged: (v) => state.setShowMenuUpdateBadges(v),
+                    ),
+                  ],
                 ),
+                if (state.onboardingDismissed) ...[
+                  const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider()),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      state.setOnboardingDismissed(false);
+                      showAppToast(context, '已恢复首页开店指南');
+                    },
+                    child: const Row(
+                      children: [
+                        Expanded(
+                          child: Text('重新显示新手开店指南', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
+                        ),
+                        Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
+                      ],
+                    ),
+                  ),
+                ],
               ],
+            ),
+          ),
+
+          const SectionHeader(title: '美食足迹'),
+          AppCard(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(CupertinoIcons.chart_bar_alt_fill, color: AppColors.accent, size: 20),
+              title: const Text('菜品评分与口碑统计', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+              trailing: const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
+              onTap: () => pushCupertino(context, const StatsScreen()),
             ),
           ),
 
@@ -350,6 +429,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ],
         ],
+      ),
       ),
     );
   }

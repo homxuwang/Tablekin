@@ -298,6 +298,13 @@ class CloudflareKitchenBackend implements KitchenBackend {
     required String name,
     String description = '',
     String? coverPath,
+    String? avatarPath,
+    String themeId = 'retro_bistro',
+    String story = '',
+    String chefBio = '',
+    String openStatus = 'open',
+    String bookingHours = '',
+    String menuStyle = 'list',
     bool isPublic = false,
     bool linkIngredients = true,
     String nickname = '',
@@ -306,6 +313,13 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'name': name.trim(),
       'description': description.trim(),
       'coverPath': coverPath,
+      'avatarPath': avatarPath,
+      'themeId': themeId,
+      'story': story.trim(),
+      'chefBio': chefBio.trim(),
+      'openStatus': openStatus,
+      'bookingHours': bookingHours.trim(),
+      'menuStyle': menuStyle,
       'isPublic': isPublic,
       'linkIngredients': linkIngredients,
       'nickname': nickname.trim(),
@@ -322,6 +336,14 @@ class CloudflareKitchenBackend implements KitchenBackend {
     bool? linkIngredients,
     String? coverPath,
     bool clearCover = false,
+    String? avatarPath,
+    bool clearAvatar = false,
+    String? themeId,
+    String? story,
+    String? chefBio,
+    String? openStatus,
+    String? bookingHours,
+    String? menuStyle,
   }) async {
     final data = await _request('PATCH', '/api/kitchens/$kitchenId', body: {
       'name': name.trim(),
@@ -329,6 +351,26 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'isPublic': isPublic,
       if (linkIngredients != null) 'linkIngredients': linkIngredients,
       if (clearCover) 'clearCover': true else if (coverPath != null) 'coverPath': coverPath,
+      if (clearAvatar) 'clearAvatar': true else if (avatarPath != null) 'avatarPath': avatarPath,
+      if (themeId != null) 'themeId': themeId,
+      if (story != null) 'story': story.trim(),
+      if (chefBio != null) 'chefBio': chefBio.trim(),
+      if (openStatus != null) 'openStatus': openStatus,
+      if (bookingHours != null) 'bookingHours': bookingHours.trim(),
+      if (menuStyle != null) 'menuStyle': menuStyle,
+    });
+    return _parseKitchen(Map<String, dynamic>.from(data['kitchen'] as Map));
+  }
+
+  @override
+  Future<Kitchen> updateKitchenStatus(
+    int kitchenId, {
+    required String openStatus,
+    String? bookingHours,
+  }) async {
+    final data = await _request('PATCH', '/api/kitchens/$kitchenId/status', body: {
+      'openStatus': openStatus,
+      if (bookingHours != null) 'bookingHours': bookingHours.trim(),
     });
     return _parseKitchen(Map<String, dynamic>.from(data['kitchen'] as Map));
   }
@@ -551,6 +593,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
     bool isPublic = true,
     bool isRecipePublic = true,
     bool isAvailable = true,
+    bool isSignature = false,
   }) async {
     final data = await _request('POST', '/api/kitchens/$kitchenId/dishes', body: {
       'categoryId': categoryId,
@@ -562,6 +605,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'isPublic': isPublic,
       'isRecipePublic': isRecipePublic,
       'isAvailable': isAvailable,
+      'isSignature': isSignature,
     });
     return Dish.fromJson(Map<String, dynamic>.from(data['dish'] as Map));
   }
@@ -579,6 +623,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
     bool? isPublic,
     bool? isRecipePublic,
     bool? isAvailable,
+    bool? isSignature,
   }) async {
     final data = await _request('PATCH', '/api/dishes/$dishId', body: {
       if (clearCategory) 'clearCategory': true else if (categoryId != null) 'categoryId': categoryId,
@@ -590,6 +635,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
       if (isPublic != null) 'isPublic': isPublic,
       if (isRecipePublic != null) 'isRecipePublic': isRecipePublic,
       if (isAvailable != null) 'isAvailable': isAvailable,
+      if (isSignature != null) 'isSignature': isSignature,
     });
     return Dish.fromJson(Map<String, dynamic>.from(data['dish'] as Map));
   }

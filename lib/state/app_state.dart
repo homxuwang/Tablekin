@@ -14,6 +14,8 @@ class AppState extends ChangeNotifier {
   static const _kLastKitchenId = 'tablekin_last_kitchen_id';
   static const _kShowUpdateBadges = 'tablekin_show_update_badges';
   static const _kSeenDishIds = 'tablekin_seen_dish_ids';
+  static const _kThemeMode = 'tablekin_theme_mode';
+  static const _kOnboardingDismissed = 'tablekin_onboarding_dismissed';
 
   final LocalDemoKitchenBackend _demoBackend = LocalDemoKitchenBackend();
   KitchenBackend _backend;
@@ -30,6 +32,8 @@ class AppState extends ChangeNotifier {
   String dinerName = '';
   int? lastKitchenId;
   bool showMenuUpdateBadges = true;
+  ThemeMode themeMode = ThemeMode.light;
+  bool onboardingDismissed = false;
   final Set<int> _seenDishIds = {};
 
   // Live summary counts for badges
@@ -54,6 +58,13 @@ class AppState extends ChangeNotifier {
     dinerName = prefs.getString(_kDinerName) ?? '';
     lastKitchenId = prefs.getInt(_kLastKitchenId);
     showMenuUpdateBadges = prefs.getBool(_kShowUpdateBadges) ?? true;
+    onboardingDismissed = prefs.getBool(_kOnboardingDismissed) ?? false;
+    final rawTheme = prefs.getString(_kThemeMode) ?? 'light';
+    themeMode = rawTheme == 'dark'
+        ? ThemeMode.dark
+        : rawTheme == 'system'
+            ? ThemeMode.system
+            : ThemeMode.light;
     final seenRaw = prefs.getStringList(_kSeenDishIds) ?? const <String>[];
     _seenDishIds
       ..clear()
@@ -255,6 +266,27 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kShowUpdateBadges, enabled);
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (themeMode == mode) return;
+    themeMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    final raw = mode == ThemeMode.dark
+        ? 'dark'
+        : mode == ThemeMode.system
+            ? 'system'
+            : 'light';
+    await prefs.setString(_kThemeMode, raw);
+  }
+
+  Future<void> setOnboardingDismissed(bool dismissed) async {
+    if (onboardingDismissed == dismissed) return;
+    onboardingDismissed = dismissed;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kOnboardingDismissed, dismissed);
   }
 
   Future<void> markDishesSeen(Iterable<int> dishIds) async {

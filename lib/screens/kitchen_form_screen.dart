@@ -21,11 +21,17 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _descCtrl;
   late final TextEditingController _nickCtrl;
+  late final TextEditingController _chefBioCtrl;
+  late final TextEditingController _storyCtrl;
+  late final TextEditingController _bookingHoursCtrl;
 
   String? _coverPath;
   String? _coverPreviewUrl;
   bool _coverCleared = false;
-  bool _isPublic = true;
+  String _themeId = 'retro_bistro';
+  String _openStatus = 'open';
+  String _menuStyle = 'list';
+  bool _isPublic = false;
   bool _linkIngredients = true;
   bool _saving = false;
   bool _uploadingCover = false;
@@ -39,6 +45,12 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
     _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
     _descCtrl = TextEditingController(text: widget.existing?.description ?? '');
     _nickCtrl = TextEditingController(text: widget.existing?.myNickname ?? '');
+    _chefBioCtrl = TextEditingController(text: widget.existing?.chefBio ?? '');
+    _storyCtrl = TextEditingController(text: widget.existing?.story ?? '');
+    _bookingHoursCtrl = TextEditingController(text: widget.existing?.bookingHours ?? '');
+    _themeId = widget.existing?.themeId ?? 'retro_bistro';
+    _openStatus = widget.existing?.openStatus ?? 'open';
+    _menuStyle = widget.existing?.menuStyle ?? 'list';
     _isPublic = widget.existing?.isPublic ?? AppConfig.enablePublicKitchens;
     _linkIngredients = widget.existing?.linkIngredients ?? true;
     _coverPath = widget.existing?.coverPath;
@@ -64,6 +76,9 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
     _nameCtrl.dispose();
     _descCtrl.dispose();
     _nickCtrl.dispose();
+    _chefBioCtrl.dispose();
+    _storyCtrl.dispose();
+    _bookingHoursCtrl.dispose();
     super.dispose();
   }
 
@@ -131,22 +146,34 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
           linkIngredients: _linkIngredients,
           coverPath: _coverCleared ? null : _coverPath,
           clearCover: _coverCleared,
+          themeId: _themeId,
+          story: _storyCtrl.text.trim(),
+          chefBio: _chefBioCtrl.text.trim(),
+          openStatus: _openStatus,
+          bookingHours: _bookingHoursCtrl.text.trim(),
+          menuStyle: _menuStyle,
         );
         if (!mounted) return;
-        showAppToast(context, '厨房资料已更新');
+        showAppToast(context, '小馆资料已更新');
         Navigator.of(context).pop(updated);
       } else {
         final created = await state.backend.createKitchen(
           name: name,
           description: _descCtrl.text.trim(),
           coverPath: _coverPath,
+          themeId: _themeId,
+          story: _storyCtrl.text.trim(),
+          chefBio: _chefBioCtrl.text.trim(),
+          openStatus: _openStatus,
+          bookingHours: _bookingHoursCtrl.text.trim(),
+          menuStyle: _menuStyle,
           isPublic: _isPublic,
           linkIngredients: _linkIngredients,
           nickname: _nickCtrl.text.trim(),
         );
         await state.refreshBadges();
         if (!mounted) return;
-        showAppToast(context, '已创建「${created.name}」');
+        showAppToast(context, '已开张「${created.name}」');
         Navigator.of(context).pop(created);
       }
     } catch (e) {
@@ -294,6 +321,151 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                     ),
                   ),
                 ],
+              ],
+            ),
+          ),
+
+          const SectionHeader(title: '小馆个性与营业状态（选填）'),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('营业状态', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<String>(
+                    backgroundColor: AppColors.surfaceSoft,
+                    thumbColor: AppColors.surface,
+                    groupValue: _openStatus,
+                    children: const {
+                      'open': Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('今日营业', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                      'reservation': Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('接受预约', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                      'closed': Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('暂时打烊', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    },
+                    onValueChanged: (v) {
+                      if (v != null) setState(() => _openStatus = v);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _chefBioCtrl,
+                  maxLength: 120,
+                  decoration: const InputDecoration(
+                    labelText: '主厨介绍（选填）',
+                    hintText: '例如：周末爱炖肉的私房主厨',
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _storyCtrl,
+                  maxLines: 3,
+                  maxLength: 300,
+                  decoration: const InputDecoration(
+                    labelText: '店铺故事（选填）',
+                    hintText: '写一句属于你们餐桌的故事',
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _bookingHoursCtrl,
+                  maxLength: 80,
+                  decoration: const InputDecoration(
+                    labelText: '可预约时间（选填）',
+                    hintText: '例如：周五晚 · 周末全天',
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text('小馆风格氛围', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Row(
+                  children: KitchenThemePreset.all.map((preset) {
+                    final active = _themeId == preset.id;
+                    return Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => _themeId = preset.id),
+                        child: Container(
+                          margin: EdgeInsets.only(right: preset == KitchenThemePreset.all.last ? 0 : 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: preset.paper,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: active ? preset.headerBg : AppColors.border,
+                              width: active ? 1.8 : 0.8,
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Container(
+                                    width: 14,
+                                    height: 14,
+                                    decoration: BoxDecoration(color: preset.headerBg, shape: BoxShape.circle),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Container(
+                                    width: 14,
+                                    height: 14,
+                                    decoration: BoxDecoration(color: preset.accent, shape: BoxShape.circle),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                preset.name,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                                  color: preset.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 14),
+                const Text('默认菜单展示样式', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<String>(
+                    backgroundColor: AppColors.surfaceSoft,
+                    thumbColor: AppColors.surface,
+                    groupValue: _menuStyle,
+                    children: const {
+                      'list': Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('精致菜单列表', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                      'card': Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('大图画册卡片', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    },
+                    onValueChanged: (v) {
+                      if (v != null) setState(() => _menuStyle = v);
+                    },
+                  ),
+                ),
               ],
             ),
           ),

@@ -179,11 +179,12 @@ class AppCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final BorderSide side = border != null
         ? border!.top
-        : const BorderSide(color: AppColors.border, width: 0.7);
+        : BorderSide(color: isDark ? AppColors.darkBorder : AppColors.border, width: 0.75);
     final card = Material(
-      color: color ?? AppColors.surface,
+      color: color ?? (isDark ? AppColors.darkSurface : AppColors.surface),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(radius),
         side: side,
@@ -289,12 +290,13 @@ class StatusPill extends StatelessWidget {
   }
 }
 
-/// Editorial kitchen cover image with serene monochrome fallback when no photo is uploaded.
+/// Editorial kitchen cover image with warm retro-bistro fallback when no photo is uploaded.
 class KitchenCoverBanner extends StatelessWidget {
   final String? imageUrl;
   final String name;
   final double height;
   final BorderRadius? borderRadius;
+  final Color? accentBg;
 
   const KitchenCoverBanner({
     super.key,
@@ -302,11 +304,14 @@ class KitchenCoverBanner extends StatelessWidget {
     required this.name,
     this.height = 148,
     this.borderRadius,
+    this.accentBg,
   });
 
   @override
   Widget build(BuildContext context) {
     final initial = name.trim().isEmpty ? '厨' : name.trim().substring(0, 1);
+    final gradStart = accentBg != null ? accentBg!.withValues(alpha: 0.14) : const Color(0xFFF1E8D8);
+    final gradEnd = accentBg != null ? accentBg!.withValues(alpha: 0.24) : const Color(0xFFE3D5BF);
     final content = SizedBox(
       width: double.infinity,
       height: height,
@@ -316,11 +321,11 @@ class KitchenCoverBanner extends StatelessWidget {
         height: height,
         fit: BoxFit.cover,
         fallback: Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xFFF2F2F7), Color(0xFFE5E5EA)],
+              colors: [gradStart, gradEnd],
             ),
           ),
           child: Stack(
@@ -1070,4 +1075,96 @@ Future<DishRating?> showDishRatingSheet(
       );
     },
   );
+}
+
+/// Retro-bistro operating status pill: 今日营业 / 接受预约 / 暂时打烊.
+class OpenStatusBadge extends StatelessWidget {
+  final String status; // open | reservation | closed
+  final bool onDark;
+
+  const OpenStatusBadge({super.key, required this.status, this.onDark = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final String label;
+    final Color dotColor;
+    final Color bg;
+    final Color fg;
+
+    switch (status) {
+      case 'reservation':
+        label = '接受预约';
+        dotColor = AppColors.amber;
+        bg = onDark ? Colors.black.withValues(alpha: 0.45) : AppColors.amberSoft;
+        fg = onDark ? const Color(0xFFFCE7C3) : AppColors.amber;
+      case 'closed':
+        label = '暂时打烊';
+        dotColor = AppColors.textMuted;
+        bg = onDark ? Colors.black.withValues(alpha: 0.45) : AppColors.mutedBg;
+        fg = onDark ? Colors.white70 : AppColors.textSecondary;
+      default:
+        label = '今日营业';
+        dotColor = AppColors.olive;
+        bg = onDark ? Colors.black.withValues(alpha: 0.45) : AppColors.oliveSoft;
+        fg = onDark ? const Color(0xFFD9EBD2) : AppColors.olive;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(999),
+        border: onDark ? null : Border.all(color: fg.withValues(alpha: 0.22), width: 0.7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: onDark ? fg : dotColor, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: fg),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Signature dish / chef's recommendation pill.
+class SignatureBadge extends StatelessWidget {
+  final String label;
+
+  const SignatureBadge({super.key, this.label = '主厨招牌'});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.accentSoft,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.accentBorder, width: 0.7),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(CupertinoIcons.star_fill, size: 10.5, color: AppColors.accent),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: AppColors.accent,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

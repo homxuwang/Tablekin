@@ -96,6 +96,25 @@ function resolvePublicOrigin(env: AppEnv, reqUrl: string): string {
   }
 }
 
+const VALID_THEMES = new Set(['retro_bistro', 'warm_wood', 'olive_garden']);
+const VALID_OPEN_STATUSES = new Set(['open', 'reservation', 'closed']);
+const VALID_MENU_STYLES = new Set(['list', 'card']);
+
+function normalizeThemeId(raw: unknown): string {
+  const s = String(raw ?? 'retro_bistro').trim();
+  return VALID_THEMES.has(s) ? s : 'retro_bistro';
+}
+
+function normalizeOpenStatus(raw: unknown): string {
+  const s = String(raw ?? 'open').trim();
+  return VALID_OPEN_STATUSES.has(s) ? s : 'open';
+}
+
+function normalizeMenuStyle(raw: unknown): string {
+  const s = String(raw ?? 'list').trim();
+  return VALID_MENU_STYLES.has(s) ? s : 'list';
+}
+
 function mapKitchenRow(row: Record<string, unknown>) {
   const role = row.role != null ? normalizeRole(row.role) : null;
   return {
@@ -104,6 +123,13 @@ function mapKitchenRow(row: Record<string, unknown>) {
     name: String(row.name ?? ''),
     description: String(row.description ?? ''),
     cover_path: row.cover_path ? String(row.cover_path) : null,
+    avatar_path: row.avatar_path ? String(row.avatar_path) : null,
+    theme_id: normalizeThemeId(row.theme_id),
+    story: String(row.story ?? ''),
+    chef_bio: String(row.chef_bio ?? ''),
+    open_status: normalizeOpenStatus(row.open_status),
+    booking_hours: String(row.booking_hours ?? ''),
+    menu_style: normalizeMenuStyle(row.menu_style),
     is_public: Number(row.is_public ?? 0) !== 0,
     link_ingredients: Number(row.link_ingredients ?? 1) !== 0,
     created_at: String(row.created_at ?? nowIso()),
@@ -153,6 +179,7 @@ function mapDishRow(row: Record<string, unknown>, options?: { includePrivateReci
     is_public: Number(row.is_public ?? 1) !== 0,
     is_recipe_public: isRecipePublic,
     is_available: Number(row.is_available ?? 1) !== 0,
+    is_signature: Number(row.is_signature ?? 0) !== 0,
     sort_order: Number(row.sort_order ?? 0),
     created_at: row.created_at ? String(row.created_at) : null,
     updated_at: row.updated_at ? String(row.updated_at) : null,
@@ -547,10 +574,19 @@ async function handleInviteLanding(c: {
   }
 
   const kitchen = await c.env.DB.prepare(
-    'SELECT id, name, description, cover_path FROM kitchens WHERE id = ?',
+    'SELECT id, name, description, cover_path, story, chef_bio, open_status, booking_hours FROM kitchens WHERE id = ?',
   )
     .bind(resolved.invite.kitchenId)
-    .first<{ id: number; name: string; description: string; cover_path: string | null }>();
+    .first<{
+      id: number;
+      name: string;
+      description: string;
+      cover_path: string | null;
+      story: string;
+      chef_bio: string;
+      open_status: string;
+      booking_hours: string;
+    }>();
   if (!kitchen) {
     return c.html(renderH5ErrorPage('厨房不存在', '该厨房可能已被主人删除。'), 404);
   }
@@ -577,6 +613,10 @@ async function handleInviteLanding(c: {
       inviteCode: resolved.invite.code,
       kitchenName: kitchen.name,
       kitchenDescription: kitchen.description,
+      story: kitchen.story ?? '',
+      chefBio: kitchen.chef_bio ?? '',
+      openStatus: normalizeOpenStatus(kitchen.open_status),
+      bookingHours: kitchen.booking_hours ?? '',
       coverUrl,
     }),
   );
@@ -714,7 +754,7 @@ app.use('/h5/api/*', async (c, next) => {
 app.get('/h5/api/menu', async (c) => {
   const kitchenId = c.get('h5KitchenId')!;
   const kitchen = await c.env.DB.prepare(
-    'SELECT id, name, description, cover_path, link_ingredients FROM kitchens WHERE id = ?',
+    'SELECT id, name, description, cover_path, story, chef_bio, open_status, booking_hours, theme_id, menu_style, link_ingredients FROM kitchens WHERE id = ?',
   )
     .bind(kitchenId)
     .first<{
@@ -722,6 +762,12 @@ app.get('/h5/api/menu', async (c) => {
       name: string;
       description: string;
       cover_path: string | null;
+      story: string;
+      chef_bio: string;
+      open_status: string;
+      booking_hours: string;
+      theme_id: string;
+      menu_style: string;
       link_ingredients: number;
     }>();
   if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
@@ -732,7 +778,7 @@ app.get('/h5/api/menu', async (c) => {
     .bind(kitchenId)
     .all<Record<string, unknown>>();
   const dishes = await c.env.DB.prepare(
-    'SELECT * FROM dishes WHERE kitchen_id = ? AND is_public = 1 ORDER BY sort_order ASC, id ASC',
+    'SELECT * FROM dishes WHERE kitchen_id = ? AND is_public = 1 ORDER BY is_signature DESC, sort_order ASC, id ASC',
   )
     .bind(kitchenId)
     .all<Record<string, unknown>>();
@@ -760,6 +806,12 @@ app.get('/h5/api/menu', async (c) => {
       id: kitchen.id,
       name: kitchen.name,
       description: kitchen.description,
+      story: kitchen.story ?? '',
+      chef_bio: kitchen.chef_bio ?? '',
+      open_status: normalizeOpenStatus(kitchen.open_status),
+      booking_hours: kitchen.booking_hours ?? '',
+      theme_id: normalizeThemeId(kitchen.theme_id),
+      menu_style: normalizeMenuStyle(kitchen.menu_style),
       cover_url: kitchen.cover_path
         ? kitchen.cover_path.startsWith('http')
           ? kitchen.cover_path
@@ -1473,6 +1525,13 @@ app.post('/api/kitchens', async (c) => {
     name?: string;
     description?: string;
     coverPath?: string | null;
+    avatarPath?: string | null;
+    themeId?: string;
+    story?: string;
+    chefBio?: string;
+    openStatus?: string;
+    bookingHours?: string;
+    menuStyle?: string;
     isPublic?: boolean;
     linkIngredients?: boolean;
     nickname?: string;
@@ -1484,18 +1543,29 @@ app.post('/api/kitchens', async (c) => {
   // New kitchens default to private (is_public = 0) unless public mode is explicitly enabled and requested
   const isPublic = isPublicEnabled(c.env) ? (body.isPublic ?? false) : false;
   const linkIngredients = body.linkIngredients ?? true;
+  const themeId = normalizeThemeId(body.themeId);
+  const openStatus = normalizeOpenStatus(body.openStatus);
+  const menuStyle = normalizeMenuStyle(body.menuStyle);
   const now = nowIso();
   const nick = (body.nickname ?? '').trim() || c.get('userName') || '主厨';
 
   const insertRes = await c.env.DB.prepare(
-    `INSERT INTO kitchens (owner_id, name, description, cover_path, is_public, link_ingredients, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO kitchens
+     (owner_id, name, description, cover_path, avatar_path, theme_id, story, chef_bio, open_status, booking_hours, menu_style, is_public, link_ingredients, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       uid,
       name,
       (body.description ?? '').trim(),
       body.coverPath && body.coverPath.trim() ? body.coverPath.trim() : null,
+      body.avatarPath && body.avatarPath.trim() ? body.avatarPath.trim() : null,
+      themeId,
+      (body.story ?? '').trim().slice(0, 300),
+      (body.chefBio ?? '').trim().slice(0, 120),
+      openStatus,
+      (body.bookingHours ?? '').trim().slice(0, 80),
+      menuStyle,
       isPublic ? 1 : 0,
       linkIngredients ? 1 : 0,
       now,
@@ -1546,6 +1616,14 @@ app.patch('/api/kitchens/:id', async (c) => {
     linkIngredients?: boolean;
     coverPath?: string | null;
     clearCover?: boolean;
+    avatarPath?: string | null;
+    clearAvatar?: boolean;
+    themeId?: string;
+    story?: string;
+    chefBio?: string;
+    openStatus?: string;
+    bookingHours?: string;
+    menuStyle?: string;
   }>();
 
   const name = (body.name ?? String(existing.name)).trim();
@@ -1568,13 +1646,78 @@ app.patch('/api/kitchens/:id', async (c) => {
   } else if (body.coverPath !== undefined) {
     coverPath = body.coverPath && body.coverPath.trim() ? body.coverPath.trim() : null;
   }
+  let avatarPath = existing.avatar_path ? String(existing.avatar_path) : null;
+  if (body.clearAvatar) {
+    avatarPath = null;
+  } else if (body.avatarPath !== undefined) {
+    avatarPath = body.avatarPath && body.avatarPath.trim() ? body.avatarPath.trim() : null;
+  }
+  const themeId = body.themeId !== undefined ? normalizeThemeId(body.themeId) : normalizeThemeId(existing.theme_id);
+  const story = body.story !== undefined ? body.story.trim().slice(0, 300) : String(existing.story ?? '');
+  const chefBio = body.chefBio !== undefined ? body.chefBio.trim().slice(0, 120) : String(existing.chef_bio ?? '');
+  const openStatus =
+    body.openStatus !== undefined ? normalizeOpenStatus(body.openStatus) : normalizeOpenStatus(existing.open_status);
+  const bookingHours =
+    body.bookingHours !== undefined ? body.bookingHours.trim().slice(0, 80) : String(existing.booking_hours ?? '');
+  const menuStyle =
+    body.menuStyle !== undefined ? normalizeMenuStyle(body.menuStyle) : normalizeMenuStyle(existing.menu_style);
 
   await c.env.DB.prepare(
-    `UPDATE kitchens SET name = ?, description = ?, is_public = ?, link_ingredients = ?, cover_path = ?
+    `UPDATE kitchens
+     SET name = ?, description = ?, is_public = ?, link_ingredients = ?,
+         cover_path = ?, avatar_path = ?, theme_id = ?, story = ?, chef_bio = ?,
+         open_status = ?, booking_hours = ?, menu_style = ?
      WHERE id = ?`,
   )
-    .bind(name, description, isPublic ? 1 : 0, linkIngredients ? 1 : 0, coverPath, id)
+    .bind(
+      name,
+      description,
+      isPublic ? 1 : 0,
+      linkIngredients ? 1 : 0,
+      coverPath,
+      avatarPath,
+      themeId,
+      story,
+      chefBio,
+      openStatus,
+      bookingHours,
+      menuStyle,
+      id,
+    )
     .run();
+
+  const row = await c.env.DB.prepare(
+    `SELECT k.*, m.id AS member_id, m.role AS role, m.nickname AS my_nickname
+     FROM kitchens k
+     LEFT JOIN kitchen_members m ON m.kitchen_id = k.id AND m.user_id = ?
+     WHERE k.id = ?`,
+  )
+    .bind(uid, id)
+    .first<Record<string, unknown>>();
+  return c.json({ kitchen: mapKitchenRow(row!) });
+});
+
+// Quick operating-status toggle for owner & chef
+app.patch('/api/kitchens/:id/status', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{ openStatus?: string; bookingHours?: string }>();
+  if (!body.openStatus || !VALID_OPEN_STATUSES.has(body.openStatus.trim())) {
+    return c.json({ error: 'invalid_open_status' }, 400);
+  }
+  const openStatus = body.openStatus.trim();
+  if (body.bookingHours !== undefined) {
+    await c.env.DB.prepare('UPDATE kitchens SET open_status = ?, booking_hours = ? WHERE id = ?')
+      .bind(openStatus, body.bookingHours.trim().slice(0, 80), id)
+      .run();
+  } else {
+    await c.env.DB.prepare('UPDATE kitchens SET open_status = ? WHERE id = ?')
+      .bind(openStatus, id)
+      .run();
+  }
 
   const row = await c.env.DB.prepare(
     `SELECT k.*, m.id AS member_id, m.role AS role, m.nickname AS my_nickname
@@ -2226,6 +2369,7 @@ app.post('/api/kitchens/:id/dishes', async (c) => {
     isPublic?: boolean;
     isRecipePublic?: boolean;
     isAvailable?: boolean;
+    isSignature?: boolean;
   }>();
   const name = (body.name ?? '').trim();
   if (!name) return c.json({ error: 'dish_name_required' }, 400);
@@ -2240,8 +2384,8 @@ app.post('/api/kitchens/:id/dishes', async (c) => {
   const res = await c.env.DB.prepare(
     `INSERT INTO dishes
      (kitchen_id, category_id, owner_id, name, description, recipe, image_path, image_paths, tags,
-      is_public, is_recipe_public, is_available, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      is_public, is_recipe_public, is_available, is_signature, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       kitchenId,
@@ -2256,6 +2400,7 @@ app.post('/api/kitchens/:id/dishes', async (c) => {
       (body.isPublic ?? true) ? 1 : 0,
       (body.isRecipePublic ?? true) ? 1 : 0,
       (body.isAvailable ?? true) ? 1 : 0,
+      body.isSignature ? 1 : 0,
       Number(countRow?.cnt ?? 0) + 1,
       now,
       now,
@@ -2289,6 +2434,7 @@ app.patch('/api/dishes/:id', async (c) => {
     isPublic?: boolean;
     isRecipePublic?: boolean;
     isAvailable?: boolean;
+    isSignature?: boolean;
   }>();
 
   const categoryId = body.clearCategory
@@ -2303,7 +2449,7 @@ app.patch('/api/dishes/:id', async (c) => {
     `UPDATE dishes SET
       category_id = ?, name = ?, description = ?, recipe = ?,
       image_path = ?, image_paths = ?, tags = ?,
-      is_public = ?, is_recipe_public = ?, is_available = ?, updated_at = ?
+      is_public = ?, is_recipe_public = ?, is_available = ?, is_signature = ?, updated_at = ?
      WHERE id = ?`,
   )
     .bind(
@@ -2317,6 +2463,7 @@ app.patch('/api/dishes/:id', async (c) => {
       body.isPublic !== undefined ? (body.isPublic ? 1 : 0) : Number(existing.is_public),
       body.isRecipePublic !== undefined ? (body.isRecipePublic ? 1 : 0) : Number(existing.is_recipe_public),
       body.isAvailable !== undefined ? (body.isAvailable ? 1 : 0) : Number(existing.is_available),
+      body.isSignature !== undefined ? (body.isSignature ? 1 : 0) : Number(existing.is_signature ?? 0),
       nowIso(),
       id,
     )
@@ -2798,10 +2945,13 @@ async function createOrderInternal(
   });
   if (schedErr) return { ok: false, error: schedErr, status: 400 };
 
-  const kitchen = await env.DB.prepare('SELECT id, owner_id, name FROM kitchens WHERE id = ?')
+  const kitchen = await env.DB.prepare('SELECT id, owner_id, name, open_status FROM kitchens WHERE id = ?')
     .bind(params.kitchenId)
-    .first<{ id: number; owner_id: string; name: string }>();
+    .first<{ id: number; owner_id: string; name: string; open_status: string }>();
   if (!kitchen) return { ok: false, error: 'kitchen_not_found', status: 404 };
+  if (!params.isManager && normalizeOpenStatus(kitchen.open_status) === 'closed') {
+    return { ok: false, error: 'kitchen_closed', status: 400 };
+  }
 
   // Server-authoritative dish validation (belonging to kitchen, available, visible to diner)
   const dishIds = Array.from(new Set(cleanItems.map((i) => Number(i.dishId))));

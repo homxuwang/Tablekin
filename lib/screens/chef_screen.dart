@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/share_card_sheet.dart';
 import 'join_kitchen_screen.dart';
 import 'kitchen_form_screen.dart';
 import 'manage_screen.dart';
@@ -128,6 +129,76 @@ class _ChefScreenState extends State<ChefScreen> {
       if (mounted) showAppToast(context, friendlyError(e), isError: true);
     } finally {
       if (mounted) setState(() => _uploadingKitchenId = null);
+    }
+  }
+
+  Future<void> _quickChangeStatus(Kitchen kitchen) async {
+    final picked = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text('切换「${kitchen.name}」营业状态'),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'open'),
+            child: const Text('今日营业（随时欢迎来点菜）'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'reservation'),
+            child: const Text('接受预约（提前约好时间做）'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'closed'),
+            child: const Text('暂时打烊（休息一下，仅浏览菜单）'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+      ),
+    );
+    if (picked == null || picked == kitchen.openStatus || !mounted) return;
+    try {
+      await AppStateScope.read(context).backend.updateKitchenStatus(
+            kitchen.id,
+            openStatus: picked,
+          );
+      await _load();
+      if (mounted) {
+        final label = picked == 'closed' ? '暂时打烊' : (picked == 'reservation' ? '接受预约' : '今日营业');
+        showAppToast(context, '已切换为「$label」');
+      }
+    } catch (e) {
+      if (mounted) showAppToast(context, friendlyError(e), isError: true);
+    }
+  }
+
+  Future<void> _openShareCard(Kitchen kitchen) async {
+    try {
+      final backend = AppStateScope.read(context).backend;
+      final cats = await backend.fetchCategories(kitchen.id, publicOnly: !kitchen.canManage);
+      final dishes = await backend.fetchDishes(kitchen.id, publicOnly: !kitchen.canManage);
+      KitchenInviteLink? guestInvite;
+      if (kitchen.isOwner) {
+        final links = await backend.fetchKitchenInvites(kitchen.id);
+        guestInvite = links.where((l) => l.isActive && l.isGuestInvite).firstOrNull;
+      }
+      final imgPaths = <String>[
+        if (kitchen.coverPath != null && kitchen.coverPath!.isNotEmpty) kitchen.coverPath!,
+        ...dishes.map((d) => d.coverImage).whereType<String>(),
+      ];
+      final signed = imgPaths.isNotEmpty ? await backend.signImageUrls(imgPaths) : <String, String>{};
+      if (!mounted) return;
+      await showMenuShareCardSheet(
+        context,
+        kitchen: kitchen,
+        categories: cats,
+        dishes: dishes,
+        signedUrls: signed,
+        activeGuestInvite: guestInvite,
+      );
+    } catch (e) {
+      if (mounted) showAppToast(context, friendlyError(e), isError: true);
     }
   }
 
@@ -281,7 +352,16 @@ class _ChefScreenState extends State<ChefScreen> {
                                   imageUrl: coverUrl,
                                   name: k.name,
                                   height: 146,
+                                  accentBg: KitchenThemePreset.byId(k.themeId).headerBg,
                                   borderRadius: const BorderRadius.vertical(top: Radius.circular(17.5)),
+                                ),
+                              ),
+                              Positioned(
+                                left: 12,
+                                top: 12,
+                                child: GestureDetector(
+                                  onTap: k.canManage ? () => _quickChangeStatus(k) : null,
+                                  child: OpenStatusBadge(status: k.openStatus, onDark: true),
                                 ),
                               ),
                               if (k.isOwner)
@@ -376,15 +456,11 @@ class _ChefScreenState extends State<ChefScreen> {
                                     },
                                   ),
                                 ),
-                                if (k.isOwner)
                                   Expanded(
                                     child: _actionTab(
                                       CupertinoIcons.share,
-                                      '邀请',
-                                      onTap: () async {
-                                        await pushCupertino(context, MembersScreen(kitchenId: k.id));
-                                        _load();
-                                      },
+                                      '分享卡',
+                                      onTap: () => _openShareCard(k),
                                     ),
                                   ),
                               ],
