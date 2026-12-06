@@ -77,12 +77,12 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '输入好友分享的邀请码',
+                  '输入邀请码',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  '加入后就能成为厨房共有人，一起管理菜品、库存和接单，也能随时浏览私密菜单。',
+                  '加入后可一起管理菜单和食材，并查看私密菜品。',
                   style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.5),
                 ),
                 const SizedBox(height: 16),
@@ -107,8 +107,8 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
                 if (isDemo) ...[
                   const SizedBox(height: 10),
                   const Text(
-                    '提示：体验模式可试输 MING2026（阿明的小灶）或 RAIN6666（小雨家周末饭局）',
-                    style: TextStyle(fontSize: 12, color: AppColors.primary),
+                    '示例邀请码：MING2026 / RAIN6666',
+                    style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
                 ],
                 const SizedBox(height: 18),

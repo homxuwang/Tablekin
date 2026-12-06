@@ -1,8 +1,12 @@
+import 'dart:convert';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import '../models/models.dart';
+import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/error_messages.dart';
 
 void showAppToast(BuildContext context, String message, {bool isError = false}) {
   if (!context.mounted) return;
@@ -13,8 +17,8 @@ void showAppToast(BuildContext context, String message, {bool isError = false}) 
         children: [
           Icon(
             isError ? CupertinoIcons.exclamationmark_circle_fill : CupertinoIcons.checkmark_circle_fill,
-            color: isError ? const Color(0xFFFCA5A5) : const Color(0xFF86EFAC),
-            size: 18,
+            color: isError ? AppColors.danger : Colors.white,
+            size: 17,
           ),
           const SizedBox(width: 8),
           Expanded(child: Text(message)),
@@ -31,12 +35,137 @@ Future<T?> pushCupertino<T>(BuildContext context, Widget page) {
   );
 }
 
+/// Result of the native iOS cover image action sheet.
+class PickedCoverResult {
+  final Uint8List? bytes;
+  final String? filename;
+  final bool removed;
+
+  const PickedCoverResult({this.bytes, this.filename, this.removed = false});
+}
+
+/// Shows a native iOS ActionSheet to pick a custom kitchen cover from Photo Library or Camera.
+Future<PickedCoverResult?> pickKitchenCoverSheet(
+  BuildContext context, {
+  bool hasExisting = false,
+}) async {
+  final action = await showCupertinoModalPopup<String>(
+    context: context,
+    builder: (ctx) => CupertinoActionSheet(
+      title: const Text('设置厨房封面'),
+      actions: [
+        CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx, 'gallery'),
+          child: const Text('从相册选择'),
+        ),
+        CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx, 'camera'),
+          child: const Text('拍摄照片'),
+        ),
+        if (hasExisting)
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.pop(ctx, 'remove'),
+            child: const Text('移除当前封面'),
+          ),
+      ],
+      cancelButton: CupertinoActionSheetAction(
+        isDefaultAction: true,
+        onPressed: () => Navigator.pop(ctx),
+        child: const Text('取消'),
+      ),
+    ),
+  );
+
+  if (action == null) return null;
+  if (action == 'remove') return const PickedCoverResult(removed: true);
+
+  final picker = ImagePicker();
+  final picked = await picker.pickImage(
+    source: action == 'camera' ? ImageSource.camera : ImageSource.gallery,
+    maxWidth: 1600,
+    imageQuality: 82,
+  );
+  if (picked == null) return null;
+  final bytes = await picked.readAsBytes();
+  return PickedCoverResult(bytes: bytes, filename: picked.name);
+}
+
+/// Unified image renderer supporting both remote HTTPS URLs and local base64 data URIs.
+class AppImage extends StatelessWidget {
+  final String? source;
+  final double? width;
+  final double? height;
+  final BoxFit fit;
+  final Widget fallback;
+
+  const AppImage({
+    super.key,
+    required this.source,
+    this.width,
+    this.height,
+    this.fit = BoxFit.cover,
+    required this.fallback,
+  });
+
+  static final Map<String, Uint8List> _memoryCache = <String, Uint8List>{};
+
+  static Uint8List? _decodeDataUri(String uri) {
+    final cached = _memoryCache[uri];
+    if (cached != null) return cached;
+    final comma = uri.indexOf(',');
+    if (comma < 0) return null;
+    try {
+      final bytes = base64Decode(uri.substring(comma + 1));
+      if (_memoryCache.length > 48) {
+        _memoryCache.remove(_memoryCache.keys.first);
+      }
+      _memoryCache[uri] = bytes;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final src = source;
+    if (src == null || src.isEmpty) return fallback;
+
+    if (src.startsWith('data:image/')) {
+      final bytes = _decodeDataUri(src);
+      if (bytes == null) return fallback;
+      return Image.memory(
+        bytes,
+        width: width,
+        height: height,
+        fit: fit,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    }
+
+    if (src.startsWith('http://') || src.startsWith('https://')) {
+      return Image.network(
+        src,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    }
+
+    return fallback;
+  }
+}
+
 class AppCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final VoidCallback? onTap;
   final Color? color;
   final Border? border;
+  final double radius;
 
   const AppCard({
     super.key,
@@ -45,35 +174,35 @@ class AppCard extends StatelessWidget {
     this.onTap,
     this.color,
     this.border,
+    this.radius = 16,
   });
 
   @override
   Widget build(BuildContext context) {
-    final container = Container(
-      decoration: BoxDecoration(
-        color: color ?? AppColors.surface,
-        borderRadius: BorderRadius.circular(18),
-        border: border ?? Border.all(color: AppColors.border, width: 0.8),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.025),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+    final BorderSide side = border != null
+        ? border!.top
+        : const BorderSide(color: AppColors.border, width: 0.7);
+    final card = Material(
+      color: color ?? AppColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: side,
       ),
-      padding: padding,
-      child: child,
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: padding,
+        child: child,
+      ),
     );
 
-    if (onTap == null) return container;
+    if (onTap == null) return card;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         HapticFeedback.selectionClick();
         onTap!();
       },
-      child: container,
+      child: card,
     );
   }
 }
@@ -87,7 +216,7 @@ class SectionHeader extends StatelessWidget {
     super.key,
     required this.title,
     this.trailing,
-    this.padding = const EdgeInsets.fromLTRB(4, 18, 4, 10),
+    this.padding = const EdgeInsets.fromLTRB(2, 24, 2, 10),
   });
 
   @override
@@ -100,10 +229,10 @@ class SectionHeader extends StatelessWidget {
             child: Text(
               title,
               style: const TextStyle(
-                fontSize: 14,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
                 color: AppColors.textSecondary,
-                letterSpacing: 0.1,
+                letterSpacing: 0.2,
               ),
             ),
           ),
@@ -121,85 +250,178 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    late Color bg;
-    late Color fg;
-    switch (status.tone) {
-      case OrderTone.wait:
-        bg = AppColors.waitBg;
-        fg = AppColors.waitText;
-        break;
-      case OrderTone.ack:
-        bg = AppColors.ackBg;
-        fg = AppColors.ackText;
-        break;
-      case OrderTone.doing:
-        bg = AppColors.doingBg;
-        fg = AppColors.doingText;
-        break;
-      case OrderTone.done:
-        bg = AppColors.doneBg;
-        fg = AppColors.doneText;
-        break;
-      case OrderTone.off:
-        bg = AppColors.mutedBg;
-        fg = AppColors.textSecondary;
-        break;
-    }
+    final bool highlight = status.tone == OrderTone.wait || status.tone == OrderTone.doing;
+    final Color dotColor = switch (status.tone) {
+      OrderTone.wait || OrderTone.doing => AppColors.accent,
+      OrderTone.ack || OrderTone.done => AppColors.textPrimary,
+      OrderTone.off => AppColors.textMuted,
+    };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: bg,
+        color: highlight ? AppColors.accentSoft : AppColors.surfaceSoft,
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text(
-        status.text,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w600,
-          color: fg,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: dotColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            status.text,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: highlight ? AppColors.accent : AppColors.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
+/// Editorial kitchen cover image with serene monochrome fallback when no photo is uploaded.
+class KitchenCoverBanner extends StatelessWidget {
+  final String? imageUrl;
+  final String name;
+  final double height;
+  final BorderRadius? borderRadius;
+
+  const KitchenCoverBanner({
+    super.key,
+    required this.imageUrl,
+    required this.name,
+    this.height = 148,
+    this.borderRadius,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = name.trim().isEmpty ? '厨' : name.trim().substring(0, 1);
+    final content = SizedBox(
+      width: double.infinity,
+      height: height,
+      child: AppImage(
+        source: imageUrl,
+        width: double.infinity,
+        height: height,
+        fit: BoxFit.cover,
+        fallback: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFF2F2F7), Color(0xFFE5E5EA)],
+            ),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -12,
+                bottom: -22,
+                child: Text(
+                  initial,
+                  style: TextStyle(
+                    fontSize: height * 0.85,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary.withValues(alpha: 0.045),
+                    height: 1,
+                  ),
+                ),
+              ),
+              Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: AppColors.surface.withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(13),
+                        border: Border.all(color: AppColors.border, width: 0.7),
+                      ),
+                      child: Text(
+                        initial,
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (borderRadius == null) return content;
+    return ClipRRect(borderRadius: borderRadius!, child: content);
+  }
+}
+
 class KitchenAvatar extends StatelessWidget {
   final String initial;
+  final String? imageUrl;
   final double size;
   final bool warm;
 
   const KitchenAvatar({
     super.key,
     required this.initial,
-    this.size = 46,
-    this.warm = true,
+    this.imageUrl,
+    this.size = 44,
+    this.warm = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(size * 0.28);
+    if (imageUrl != null && imageUrl!.isNotEmpty) {
+      return ClipRRect(
+        borderRadius: radius,
+        child: AppImage(
+          source: imageUrl,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          fallback: _fallback(radius),
+        ),
+      );
+    }
+    return _fallback(radius);
+  }
+
+  Widget _fallback(BorderRadius radius) {
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        gradient: warm
-            ? const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFFF58A3C), Color(0xFFE86A17)],
-              )
-            : const LinearGradient(
-                colors: [Color(0xFFECE8E1), Color(0xFFE2DDD4)],
-              ),
-        borderRadius: BorderRadius.circular(size * 0.3),
+        color: warm ? AppColors.primary : AppColors.surfaceSoft,
+        borderRadius: radius,
+        border: warm ? null : Border.all(color: AppColors.border, width: 0.7),
       ),
       child: Text(
         initial,
         style: TextStyle(
-          color: warm ? Colors.white : AppColors.textSecondary,
-          fontSize: size * 0.42,
-          fontWeight: FontWeight.w700,
+          color: warm ? Colors.white : AppColors.textPrimary,
+          fontSize: size * 0.4,
+          fontWeight: FontWeight.w600,
         ),
       ),
     );
@@ -216,46 +438,35 @@ class DishCover extends StatelessWidget {
     super.key,
     this.imageUrl,
     required this.initial,
-    this.size = 76,
-    this.radius = 14,
+    this.size = 78,
+    this.radius = 12,
   });
 
   @override
   Widget build(BuildContext context) {
-    if (imageUrl != null && imageUrl!.startsWith('http')) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
-        child: Image.network(
-          imageUrl!,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: AppImage(
+        source: imageUrl,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        fallback: Container(
           width: size,
           height: size,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _placeholder(),
-        ),
-      );
-    }
-    return _placeholder();
-  }
-
-  Widget _placeholder() {
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFFFFF3E8), Color(0xFFFDE4CE)],
-        ),
-        borderRadius: BorderRadius.circular(radius),
-      ),
-      child: Text(
-        initial,
-        style: TextStyle(
-          color: AppColors.primary,
-          fontSize: size * 0.36,
-          fontWeight: FontWeight.w700,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.surfaceSoft,
+            borderRadius: BorderRadius.circular(radius),
+          ),
+          child: Text(
+            initial,
+            style: TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: size * 0.34,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
       ),
     );
@@ -265,6 +476,8 @@ class DishCover extends StatelessWidget {
 class InlineCartStepper extends StatelessWidget {
   final int count;
   final bool soldOut;
+  final String soldOutLabel;
+  final bool soldOutDanger;
   final VoidCallback onAdd;
   final VoidCallback onRemove;
   final VoidCallback? onSoldOutTap;
@@ -273,6 +486,8 @@ class InlineCartStepper extends StatelessWidget {
     super.key,
     required this.count,
     required this.soldOut,
+    this.soldOutLabel = '缺料',
+    this.soldOutDanger = false,
     required this.onAdd,
     required this.onRemove,
     this.onSoldOutTap,
@@ -284,17 +499,17 @@ class InlineCartStepper extends StatelessWidget {
       return GestureDetector(
         onTap: onSoldOutTap,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: AppColors.mutedBg,
+            color: soldOutDanger ? AppColors.dangerBg : AppColors.surfaceSoft,
             borderRadius: BorderRadius.circular(999),
           ),
-          child: const Text(
-            '缺料',
+          child: Text(
+            soldOutLabel,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textMuted,
+              fontWeight: FontWeight.w500,
+              color: soldOutDanger ? AppColors.danger : AppColors.textMuted,
             ),
           ),
         ),
@@ -308,13 +523,13 @@ class InlineCartStepper extends StatelessWidget {
           onAdd();
         },
         child: Container(
-          width: 30,
-          height: 30,
+          width: 28,
+          height: 28,
           decoration: const BoxDecoration(
             color: AppColors.primary,
             shape: BoxShape.circle,
           ),
-          child: const Icon(CupertinoIcons.plus, color: Colors.white, size: 16),
+          child: const Icon(CupertinoIcons.plus, color: Colors.white, size: 15),
         ),
       );
     }
@@ -328,14 +543,14 @@ class InlineCartStepper extends StatelessWidget {
             onRemove();
           },
           child: Container(
-            width: 28,
-            height: 28,
+            width: 27,
+            height: 27,
             decoration: BoxDecoration(
               color: AppColors.surface,
               shape: BoxShape.circle,
-              border: Border.all(color: AppColors.primaryBorder, width: 1.2),
+              border: Border.all(color: AppColors.border, width: 1),
             ),
-            child: const Icon(CupertinoIcons.minus, color: AppColors.primary, size: 14),
+            child: const Icon(CupertinoIcons.minus, color: AppColors.textPrimary, size: 13),
           ),
         ),
         Padding(
@@ -343,8 +558,8 @@ class InlineCartStepper extends StatelessWidget {
           child: Text(
             '$count',
             style: const TextStyle(
-              fontSize: 15,
-              fontWeight: FontWeight.w700,
+              fontSize: 14.5,
+              fontWeight: FontWeight.w600,
               color: AppColors.textPrimary,
             ),
           ),
@@ -355,13 +570,13 @@ class InlineCartStepper extends StatelessWidget {
             onAdd();
           },
           child: Container(
-            width: 28,
-            height: 28,
+            width: 27,
+            height: 27,
             decoration: const BoxDecoration(
               color: AppColors.primary,
               shape: BoxShape.circle,
             ),
-            child: const Icon(CupertinoIcons.plus, color: Colors.white, size: 14),
+            child: const Icon(CupertinoIcons.plus, color: Colors.white, size: 13),
           ),
         ),
       ],
@@ -395,22 +610,22 @@ class PrimaryPillButton extends StatelessWidget {
             },
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 150),
-        opacity: disabled ? 0.5 : 1,
+        opacity: disabled ? 0.45 : 1,
         child: Container(
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
           decoration: BoxDecoration(
             color: AppColors.primary,
-            borderRadius: BorderRadius.circular(999),
+            borderRadius: BorderRadius.circular(14),
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (loading) ...[
-                const CupertinoActivityIndicator(color: Colors.white, radius: 9),
+                const CupertinoActivityIndicator(color: Colors.white, radius: 8.5),
                 const SizedBox(width: 8),
               ] else if (icon != null) ...[
-                Icon(icon, color: Colors.white, size: 18),
+                Icon(icon, color: Colors.white, size: 17),
                 const SizedBox(width: 6),
               ],
               Text(
@@ -419,6 +634,7 @@ class PrimaryPillButton extends StatelessWidget {
                   color: Colors.white,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
+                  letterSpacing: -0.1,
                 ),
               ),
             ],
@@ -445,8 +661,8 @@ class GhostPillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = danger ? AppColors.danger : AppColors.primary;
-    final border = danger ? AppColors.dangerBorder : AppColors.primaryBorder;
+    final color = danger ? AppColors.danger : AppColors.textPrimary;
+    final border = danger ? AppColors.dangerBorder : AppColors.border;
     return GestureDetector(
       onTap: onPressed == null
           ? null
@@ -456,28 +672,70 @@ class GhostPillButton extends StatelessWidget {
             },
       child: Container(
         width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 20),
+        padding: const EdgeInsets.symmetric(vertical: 13.5, horizontal: 20),
         decoration: BoxDecoration(
           color: AppColors.surface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: border, width: 1.1),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: border, width: 0.9),
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             if (icon != null) ...[
-              Icon(icon, color: color, size: 17),
+              Icon(icon, color: color, size: 16),
               const SizedBox(width: 6),
             ],
             Text(
               label,
               style: TextStyle(
                 color: color,
-                fontSize: 15,
+                fontSize: 14.5,
                 fontWeight: FontWeight.w600,
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class CircleIconButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool active;
+  final Color? bg;
+  final Color? iconColor;
+
+  const CircleIconButton({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.active = false,
+    this.bg,
+    this.iconColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Container(
+        width: 36,
+        height: 36,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: bg ?? (active ? AppColors.primary : AppColors.surface),
+          shape: BoxShape.circle,
+          border: active || bg != null ? null : Border.all(color: AppColors.border, width: 0.8),
+        ),
+        child: Icon(
+          icon,
+          size: 17,
+          color: iconColor ?? (active ? Colors.white : AppColors.textPrimary),
         ),
       ),
     );
@@ -501,25 +759,25 @@ class EmptyStateView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+      padding: const EdgeInsets.symmetric(vertical: 52, horizontal: 28),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 56,
-            height: 56,
+            width: 52,
+            height: 52,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight,
-              borderRadius: BorderRadius.circular(18),
+              color: AppColors.surfaceSoft,
+              borderRadius: BorderRadius.circular(16),
             ),
-            child: Icon(icon, color: AppColors.primary, size: 28),
+            child: Icon(icon, color: AppColors.textSecondary, size: 24),
           ),
           const SizedBox(height: 14),
           Text(
             title,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 16,
+              fontSize: 15.5,
               fontWeight: FontWeight.w600,
               color: AppColors.textPrimary,
             ),
@@ -530,7 +788,7 @@ class EmptyStateView extends StatelessWidget {
               subtitle!,
               textAlign: TextAlign.center,
               style: const TextStyle(
-                fontSize: 14,
+                fontSize: 13.5,
                 color: AppColors.textSecondary,
                 height: 1.5,
               ),
@@ -567,18 +825,18 @@ class InfoBanner extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(
-          color: isError ? AppColors.dangerBg : AppColors.waitBg,
-          borderRadius: BorderRadius.circular(14),
+          color: isError ? AppColors.dangerBg : AppColors.surfaceSoft,
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isError ? AppColors.dangerBorder : AppColors.primaryBorder,
+            color: isError ? AppColors.dangerBorder : AppColors.border,
           ),
         ),
         child: Row(
           children: [
             Icon(
-              isError ? CupertinoIcons.exclamationmark_triangle_fill : CupertinoIcons.info_circle_fill,
+              isError ? CupertinoIcons.exclamationmark_circle : CupertinoIcons.info,
               size: 16,
-              color: isError ? AppColors.danger : AppColors.waitText,
+              color: isError ? AppColors.danger : AppColors.textSecondary,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -586,7 +844,7 @@ class InfoBanner extends StatelessWidget {
                 message,
                 style: TextStyle(
                   fontSize: 13,
-                  color: isError ? AppColors.danger : AppColors.waitText,
+                  color: isError ? AppColors.danger : AppColors.textPrimary,
                   height: 1.4,
                 ),
               ),
@@ -610,17 +868,206 @@ class SmallTag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: bg ?? AppColors.primaryLight,
+        color: bg ?? AppColors.surfaceSoft,
         borderRadius: BorderRadius.circular(6),
       ),
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 11.5,
           fontWeight: FontWeight.w500,
-          color: fg ?? AppColors.primary,
+          color: fg ?? AppColors.textSecondary,
         ),
       ),
     );
   }
+}
+
+/// Minimal iOS system-red dot indicating an unseen new/updated dish or category.
+class RedDotBadge extends StatelessWidget {
+  final double size;
+
+  const RedDotBadge({super.key, this.size = 7});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: const BoxDecoration(
+        color: AppColors.danger,
+        shape: BoxShape.circle,
+      ),
+    );
+  }
+}
+
+/// Monochrome 1-5 star bar (interactive when [onChanged] is provided).
+class StarRatingBar extends StatelessWidget {
+  final int score;
+  final double size;
+  final ValueChanged<int>? onChanged;
+
+  const StarRatingBar({
+    super.key,
+    required this.score,
+    this.size = 16,
+    this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: List.generate(5, (i) {
+        final value = i + 1;
+        final filled = value <= score;
+        final icon = Icon(
+          filled ? CupertinoIcons.star_fill : CupertinoIcons.star,
+          size: size,
+          color: filled ? AppColors.textPrimary : AppColors.primaryBorder,
+        );
+        if (onChanged == null) {
+          return Padding(
+            padding: EdgeInsets.only(right: i < 4 ? 2 : 0),
+            child: icon,
+          );
+        }
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onChanged!(value);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 4),
+            child: icon,
+          ),
+        );
+      }),
+    );
+  }
+}
+
+/// Native iOS bottom sheet for rating a dish (1-5 stars + optional short comment).
+Future<DishRating?> showDishRatingSheet(
+  BuildContext context, {
+  required int kitchenId,
+  required int dishId,
+  required String dishName,
+  int? orderId,
+  DishRating? existing,
+}) async {
+  int score = existing?.score ?? 5;
+  final commentCtrl = TextEditingController(text: existing?.comment ?? '');
+  bool saving = false;
+  String? err;
+
+  return showModalBottomSheet<DishRating>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    ),
+    builder: (ctx) {
+      return StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              14,
+              20,
+              MediaQuery.of(ctx).viewInsets.bottom + 26,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  '给「$dishName」打分',
+                  style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 16),
+                if (err != null) InfoBanner(message: err!),
+                Center(
+                  child: Column(
+                    children: [
+                      StarRatingBar(
+                        score: score,
+                        size: 32,
+                        onChanged: (v) => setSheetState(() => score = v),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '$score 星',
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: commentCtrl,
+                  maxLines: 2,
+                  maxLength: 100,
+                  decoration: const InputDecoration(
+                    labelText: '评价（选填）',
+                    hintText: '写一句口味反馈',
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 18),
+                PrimaryPillButton(
+                  label: existing != null ? '更新评分' : '提交评分',
+                  loading: saving,
+                  onPressed: () async {
+                    setSheetState(() {
+                      saving = true;
+                      err = null;
+                    });
+                    try {
+                      final state = AppStateScope.read(context);
+                      final rater = state.dinerName.isNotEmpty
+                          ? state.dinerName
+                          : (state.currentUser?.displayName ?? '朋友');
+                      final saved = await state.backend.submitDishRating(
+                        kitchenId: kitchenId,
+                        dishId: dishId,
+                        orderId: orderId,
+                        score: score,
+                        comment: commentCtrl.text.trim(),
+                        raterName: rater,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx, saved);
+                    } catch (e) {
+                      setSheetState(() {
+                        saving = false;
+                        err = friendlyError(e);
+                      });
+                    }
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    },
+  );
 }

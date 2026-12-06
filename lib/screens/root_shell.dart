@@ -1,15 +1,44 @@
+import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import 'auth_screen.dart';
 import 'chef_screen.dart';
 import 'home_screen.dart';
 import 'orders_screen.dart';
-import 'settings_screen.dart';
 
-class RootShell extends StatelessWidget {
+class RootShell extends StatefulWidget {
   const RootShell({super.key});
+
+  @override
+  State<RootShell> createState() => _RootShellState();
+}
+
+class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed && mounted) {
+      final state = AppStateScope.read(context);
+      if (state.isCloud && state.isSignedIn) {
+        state.bumpDataVersion();
+        state.refreshBadges();
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -17,18 +46,18 @@ class RootShell extends StatelessWidget {
 
     if (!state.initialized) {
       return const Scaffold(
-        body: Center(child: CupertinoActivityIndicator(radius: 14)),
+        body: Center(child: CupertinoActivityIndicator(radius: 13)),
       );
     }
 
-    // If user switched to Supabase cloud but hasn't signed in yet, show Settings/Auth directly
     if (state.isCloud && !state.isSignedIn) {
-      return const SettingsScreen();
+      return const AuthScreen();
     }
 
     final badge = state.totalOrdersBadge;
 
     return Scaffold(
+      extendBody: true,
       body: IndexedStack(
         index: state.tabIndex,
         children: const [
@@ -37,43 +66,48 @@ class RootShell extends StatelessWidget {
           OrdersScreen(),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Color(0xFAFFFFFF),
-          border: Border(top: BorderSide(color: AppColors.border, width: 0.7)),
-        ),
-        child: SafeArea(
-          top: false,
-          child: SizedBox(
-            height: 58,
-            child: Row(
-              children: [
-                _tabItem(
-                  context,
-                  index: 0,
-                  icon: CupertinoIcons.book,
-                  activeIcon: CupertinoIcons.book_fill,
-                  label: '点菜',
-                  active: state.tabIndex == 0,
+      bottomNavigationBar: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            decoration: BoxDecoration(
+              color: AppColors.surface.withValues(alpha: 0.88),
+              border: const Border(top: BorderSide(color: AppColors.border, width: 0.6)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: SizedBox(
+                height: 56,
+                child: Row(
+                  children: [
+                    _tabItem(
+                      context,
+                      index: 0,
+                      icon: CupertinoIcons.square_grid_2x2,
+                      activeIcon: CupertinoIcons.square_grid_2x2_fill,
+                      label: '点菜',
+                      active: state.tabIndex == 0,
+                    ),
+                    _tabItem(
+                      context,
+                      index: 1,
+                      icon: CupertinoIcons.flame,
+                      activeIcon: CupertinoIcons.flame_fill,
+                      label: '下厨',
+                      active: state.tabIndex == 1,
+                    ),
+                    _tabItem(
+                      context,
+                      index: 2,
+                      icon: CupertinoIcons.tray,
+                      activeIcon: CupertinoIcons.tray_fill,
+                      label: '点单',
+                      active: state.tabIndex == 2,
+                      badge: badge,
+                    ),
+                  ],
                 ),
-                _tabItem(
-                  context,
-                  index: 1,
-                  icon: CupertinoIcons.flame,
-                  activeIcon: CupertinoIcons.flame_fill,
-                  label: '下厨',
-                  active: state.tabIndex == 1,
-                ),
-                _tabItem(
-                  context,
-                  index: 2,
-                  icon: CupertinoIcons.doc_text,
-                  activeIcon: CupertinoIcons.doc_text_fill,
-                  label: '订单',
-                  active: state.tabIndex == 2,
-                  badge: badge,
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -104,16 +138,16 @@ class RootShell extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                Icon(active ? activeIcon : icon, color: color, size: 23),
+                Icon(active ? activeIcon : icon, color: color, size: 22),
                 if (badge > 0)
                   Positioned(
-                    right: -10,
+                    right: -11,
                     top: -4,
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                       constraints: const BoxConstraints(minWidth: 16),
                       decoration: BoxDecoration(
-                        color: AppColors.danger,
+                        color: AppColors.accent,
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Text(
@@ -133,9 +167,10 @@ class RootShell extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 10.5,
                 fontWeight: active ? FontWeight.w600 : FontWeight.w500,
                 color: color,
+                letterSpacing: 0.1,
               ),
             ),
           ],

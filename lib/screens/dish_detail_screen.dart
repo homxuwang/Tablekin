@@ -4,6 +4,7 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
+import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
 import 'dish_form_screen.dart';
 import 'menu_screen.dart';
@@ -24,6 +25,7 @@ class DishDetailScreen extends StatefulWidget {
 
 class _DishDetailScreenState extends State<DishDetailScreen> {
   Dish? _dish;
+  List<DishRating> _ratings = [];
   Map<String, String> _signedUrls = {};
   bool _loading = true;
   String? _error;
@@ -42,6 +44,7 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
     try {
       final backend = AppStateScope.read(context).backend;
       final dish = await backend.fetchDish(widget.dishId);
+      final ratings = await backend.fetchDishRatings(dishId: widget.dishId);
       Map<String, String> urls = {};
       if (dish != null && dish.allImages.isNotEmpty) {
         urls = await backend.signImageUrls(dish.allImages);
@@ -49,6 +52,7 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
       if (!mounted) return;
       setState(() {
         _dish = dish;
+        _ratings = ratings;
         _signedUrls = urls;
       });
     } catch (e) {
@@ -58,10 +62,30 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
     }
   }
 
+  Future<void> _openRating(Dish dish, DishRating? myExisting) async {
+    final saved = await showDishRatingSheet(
+      context,
+      kitchenId: dish.kitchenId,
+      dishId: dish.id,
+      dishName: dish.name,
+      existing: myExisting,
+    );
+    if (saved != null && mounted) {
+      showAppToast(context, myExisting != null ? '评分已更新' : '已提交评分');
+      _load();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final state = AppStateScope.of(context);
     final dish = _dish;
     final recipeVisible = widget.canEdit || (dish?.isRecipePublic == true);
+    final myUid = state.currentUser?.id;
+    final myRating = _ratings.where((r) => r.userId == myUid && r.orderId == null).firstOrNull;
+    final avgScore = _ratings.isEmpty
+        ? 0.0
+        : _ratings.fold<int>(0, (s, r) => s + r.score) / _ratings.length;
 
     return Scaffold(
       appBar: AppBar(
@@ -82,46 +106,65 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                   _load();
                 }
               },
-              child: const Text('编辑', style: TextStyle(fontWeight: FontWeight.w600)),
+              child: const Text('编辑', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
             ),
         ],
       ),
       body: _loading
           ? const Center(child: CupertinoActivityIndicator())
           : _error != null
-              ? Center(child: InfoBanner(message: _error!))
+              ? Center(child: Padding(padding: const EdgeInsets.all(20), child: InfoBanner(message: _error!)))
               : dish == null
                   ? const EmptyStateView(icon: CupertinoIcons.exclamationmark_circle, title: '找不到这道菜')
                   : ListView(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 44),
                       children: [
-                        // Hero image or warm culinary banner
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(18),
                           child: SizedBox(
-                            height: 220,
+                            height: 224,
                             child: dish.allImages.isNotEmpty
                                 ? PageView.builder(
                                     itemCount: dish.allImages.length,
                                     itemBuilder: (_, idx) {
                                       final url = _signedUrls[dish.allImages[idx]];
-                                      if (url != null && url.startsWith('http')) {
-                                        return Image.network(url, fit: BoxFit.cover);
-                                      }
-                                      return _heroFallback(dish.name);
+                                      return AppImage(
+                                        source: url,
+                                        fit: BoxFit.cover,
+                                        fallback: _heroFallback(dish.name),
+                                      );
                                     },
                                   )
                                 : _heroFallback(dish.name),
                           ),
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 16),
                         AppCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                dish.name,
-                                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      dish.name,
+                                      style: const TextStyle(
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.4,
+                                      ),
+                                    ),
+                                  ),
+                                  if (_ratings.isNotEmpty) ...[
+                                    const Icon(CupertinoIcons.star_fill, size: 14, color: AppColors.textPrimary),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      avgScore.toStringAsFixed(1),
+                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
+                                ],
                               ),
                               if (dish.description.isNotEmpty) ...[
                                 const SizedBox(height: 6),
@@ -135,31 +178,14 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                                 ),
                               ],
                               const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  SmallTag(
-                                    label: dish.isPublic ? '菜单公开' : '仅成员可见',
-                                    bg: AppColors.mutedBg,
-                                    fg: AppColors.textSecondary,
-                                  ),
-                                  SmallTag(
-                                    label: dish.isAvailable ? '今日可点' : '已下架',
-                                    bg: dish.isAvailable ? AppColors.doingBg : AppColors.dangerBg,
-                                    fg: dish.isAvailable ? AppColors.doingText : AppColors.danger,
-                                  ),
-                                  SmallTag(
-                                    label: dish.isRecipePublic ? '菜谱公开' : '菜谱私密',
-                                    bg: AppColors.mutedBg,
-                                    fg: AppColors.textSecondary,
-                                  ),
-                                ],
+                              Text(
+                                '${dish.isPublic ? '公开菜单' : '仅成员可见'} · ${dish.isAvailable ? '今日可点' : '暂不做'} · ${dish.isRecipePublic ? '菜谱公开' : '菜谱私密'}',
+                                style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                               ),
                               if (dish.tags.isNotEmpty) ...[
-                                const SizedBox(height: 10),
+                                const SizedBox(height: 12),
                                 Wrap(
-                                  spacing: 8,
+                                  spacing: 6,
                                   runSpacing: 6,
                                   children: dish.tags.map((t) => SmallTag(label: '# $t')).toList(),
                                 ),
@@ -172,14 +198,43 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                           child: dish.recipe.isNotEmpty && recipeVisible
                               ? Text(
                                   dish.recipe,
-                                  style: const TextStyle(fontSize: 15, height: 1.7, color: AppColors.textPrimary),
+                                  style: const TextStyle(fontSize: 15, height: 1.75, color: AppColors.textPrimary),
                                 )
                               : Text(
-                                  dish.recipe.isNotEmpty ? '这道菜的菜谱暂未公开' : '大厨还没有写菜谱步骤',
+                                  dish.recipe.isNotEmpty ? '这道菜的菜谱暂未公开' : '还没有写菜谱步骤',
                                   style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
                                 ),
                         ),
-                        const SizedBox(height: 20),
+                        SectionHeader(
+                          title: _ratings.isNotEmpty ? '评分与评价 · ${_ratings.length}' : '评分与评价',
+                          trailing: GestureDetector(
+                            onTap: () => _openRating(dish, myRating),
+                            child: Text(
+                              myRating != null ? '修改评分' : '写评分',
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        AppCard(
+                          child: _ratings.isEmpty
+                              ? const Text(
+                                  '还没有评分',
+                                  style: TextStyle(fontSize: 14, color: AppColors.textMuted),
+                                )
+                              : Column(
+                                  children: [
+                                    for (var i = 0; i < _ratings.length; i++) ...[
+                                      if (i > 0) const Divider(height: 20),
+                                      _buildRatingRow(_ratings[i]),
+                                    ],
+                                  ],
+                                ),
+                        ),
+                        const SizedBox(height: 22),
                         if (widget.canEdit)
                           PrimaryPillButton(
                             label: '编辑这道菜',
@@ -206,6 +261,33 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
     );
   }
 
+  Widget _buildRatingRow(DishRating r) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(r.raterName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            const SizedBox(width: 8),
+            StarRatingBar(score: r.score, size: 13),
+            const Spacer(),
+            Text(
+              formatMonthDay(r.createdAt),
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          ],
+        ),
+        if (r.comment.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(
+            r.comment,
+            style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.4),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _heroFallback(String name) {
     return Container(
       alignment: Alignment.center,
@@ -213,15 +295,16 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [Color(0xFFFFF1E2), Color(0xFFFAD7B6)],
+          colors: [Color(0xFFF2F2F7), Color(0xFFE5E5EA)],
         ),
       ),
       child: Text(
         name,
         style: const TextStyle(
-          fontSize: 26,
-          fontWeight: FontWeight.w700,
-          color: AppColors.primary,
+          fontSize: 22,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.3,
+          color: AppColors.textSecondary,
         ),
       ),
     );

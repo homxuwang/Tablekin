@@ -1,5 +1,8 @@
+import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_config.dart';
 import '../models/models.dart';
 import '../utils/availability.dart';
 import '../utils/meal_time.dart';
@@ -30,11 +33,62 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   final List<KitchenOrder> _orders = [];
   final List<ShortageAlert> _shortages = [];
   final List<AppNotification> _notifications = [];
+  final List<DishRating> _ratings = [];
   final Map<String, Uint8List> _uploadedImages = {};
+  final Map<String, String> _uploadedDataUris = {};
+  bool _coversLoaded = false;
   void Function()? _onChanged;
+
+  static const _kDemoCoversKey = 'tablekin_demo_kitchen_covers_v1';
 
   LocalDemoKitchenBackend() {
     _seed();
+  }
+
+  Future<void> _ensurePersistedCoversLoaded() async {
+    if (_coversLoaded) return;
+    _coversLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kDemoCoversKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      for (final entry in decoded.entries) {
+        final kId = int.tryParse(entry.key.toString());
+        final dataUri = entry.value?.toString();
+        if (kId == null || dataUri == null || dataUri.isEmpty) continue;
+        final path = 'demo-cover://persisted-$kId';
+        _uploadedDataUris[path] = dataUri;
+        final idx = _kitchens.indexWhere((k) => k.id == kId);
+        if (idx >= 0) {
+          _kitchens[idx] = _kitchens[idx].copyWith(coverPath: path);
+        }
+      }
+    } catch (_) {
+      // Safe fallback in headless unit tests without SharedPreferences binding.
+    }
+  }
+
+  Future<void> _persistKitchenCover(int kitchenId, String? coverPath) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kDemoCoversKey);
+      final map = raw != null && raw.isNotEmpty
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+      if (coverPath == null || coverPath.isEmpty) {
+        map.remove('$kitchenId');
+      } else {
+        final uri = _uploadedDataUris[coverPath] ?? (coverPath.startsWith('data:image/') ? coverPath : null);
+        if (uri != null) {
+          map['$kitchenId'] = uri;
+        }
+      }
+      await prefs.setString(_kDemoCoversKey, jsonEncode(map));
+    } catch (_) {
+      // Ignore in headless unit tests.
+    }
   }
 
   void _notify() => _onChanged?.call();
@@ -48,7 +102,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         id: 1,
         ownerId: _meId,
         name: '我的私房小厨',
-        description: '拿手家常菜，朋友来家里吃饭提前点单！',
+        description: '家常菜，来吃饭前提前点一下',
         isPublic: true,
         createdAt: now.subtract(const Duration(days: 14)),
       ),
@@ -56,7 +110,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         id: 2,
         ownerId: _friendMingId,
         name: '阿明的小灶',
-        description: '川湘风味 + 深夜下酒菜，提前半小时点单',
+        description: '川湘家常菜和下酒小菜',
         isPublic: true,
         createdAt: now.subtract(const Duration(days: 9)),
       ),
@@ -64,7 +118,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         id: 3,
         ownerId: _friendYuId,
         name: '小雨家周末饭局',
-        description: '清淡暖胃、烘焙甜品与煲汤，周末开火',
+        description: '煲汤和面食为主，周末做饭',
         isPublic: true,
         createdAt: now.subtract(const Duration(days: 5)),
       ),
@@ -92,7 +146,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         kitchenId: 1,
         userId: _meId,
         role: 'owner',
-        nickname: '大厨本人',
+        nickname: '我',
         createdAt: now.subtract(const Duration(days: 14)),
       ),
       KitchenMember(
@@ -119,6 +173,23 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         nickname: '小雨',
         createdAt: now.subtract(const Duration(days: 5)),
       ),
+      // In friends-only v1 mode, user already joined two friends' kitchens via invite code
+      KitchenMember(
+        id: 5,
+        kitchenId: 2,
+        userId: _meId,
+        role: 'member',
+        nickname: '我',
+        createdAt: now.subtract(const Duration(days: 4)),
+      ),
+      KitchenMember(
+        id: 6,
+        kitchenId: 3,
+        userId: _meId,
+        role: 'member',
+        nickname: '我',
+        createdAt: now.subtract(const Duration(days: 3)),
+      ),
     ]);
 
     _categories.addAll([
@@ -133,104 +204,152 @@ class LocalDemoKitchenBackend implements KitchenBackend {
 
     _ingredients.addAll([
       const Ingredient(id: 100, kitchenId: 1, name: '猪肋排', unit: '克', stock: 800, alertThreshold: 400, sortOrder: 1),
-      const Ingredient(id: 101, kitchenId: 1, name: '番茄', unit: '个', stock: 6, alertThreshold: 2, sortOrder: 2),
-      const Ingredient(id: 102, kitchenId: 1, name: '鸡蛋', unit: '个', stock: 12, alertThreshold: 4, sortOrder: 3),
-      const Ingredient(id: 103, kitchenId: 1, name: '嫩豆腐', unit: '盒', stock: 1, alertThreshold: 2, sortOrder: 4),
+      Ingredient(
+        id: 101,
+        kitchenId: 1,
+        name: '番茄',
+        unit: '个',
+        stock: 6,
+        alertThreshold: 2,
+        expiresAt: now.add(const Duration(days: 1)),
+        sortOrder: 2,
+      ),
+      Ingredient(
+        id: 102,
+        kitchenId: 1,
+        name: '鸡蛋',
+        unit: '个',
+        stock: 12,
+        alertThreshold: 4,
+        expiresAt: now.add(const Duration(days: 10)),
+        sortOrder: 3,
+      ),
+      Ingredient(
+        id: 103,
+        kitchenId: 1,
+        name: '嫩豆腐',
+        unit: '盒',
+        stock: 1,
+        alertThreshold: 2,
+        expiresAt: now.subtract(const Duration(days: 1)),
+        sortOrder: 4,
+      ),
       const Ingredient(id: 104, kitchenId: 1, name: '鲜虾', unit: '克', stock: 0, alertThreshold: 200, sortOrder: 5),
       const Ingredient(id: 200, kitchenId: 2, name: '牛里脊', unit: '克', stock: 600, alertThreshold: 250, sortOrder: 1),
-      const Ingredient(id: 201, kitchenId: 2, name: '鸡腿肉', unit: '克', stock: 900, alertThreshold: 300, sortOrder: 2),
+      Ingredient(
+        id: 201,
+        kitchenId: 2,
+        name: '鸡腿肉',
+        unit: '克',
+        stock: 900,
+        alertThreshold: 300,
+        expiresAt: now.add(const Duration(days: 2)),
+        sortOrder: 2,
+      ),
     ]);
 
+    final oldDishTime = now.subtract(const Duration(days: 12));
     _dishes.addAll([
-      const Dish(
+      Dish(
         id: 101,
         kitchenId: 1,
         categoryId: 10,
         name: '秘制红烧排骨',
-        description: '色泽红亮、软烂脱骨，配米饭能吃两碗',
+        description: '偏甜口，炖得比较烂',
         recipe: '1. 肋排冷水下锅焯水，加姜片料酒去腥。\n2. 冰糖小火炒糖色，下排骨翻炒上色。\n3. 加生抽、老抽、八角桂皮与热水没过排骨，小火焖 45 分钟大火收汁。',
-        tags: ['硬菜', '下饭', '不辣'],
+        tags: const ['硬菜', '下饭', '不辣'],
         sortOrder: 1,
+        createdAt: oldDishTime,
       ),
-      const Dish(
+      Dish(
         id: 102,
         kitchenId: 1,
         categoryId: 11,
         name: '番茄炒蛋',
-        description: '酸甜多汁，经典国民家常菜',
+        description: '微甜，带汤汁',
         recipe: '1. 鸡蛋加少许盐打散，滑炒至蓬松盛出。\n2. 番茄去皮切块炒出沙，加半勺白糖提鲜。\n3. 倒回鸡蛋翻匀撒葱花出锅。',
-        tags: ['快手', '不辣', '家常'],
+        tags: const ['快手', '不辣', '家常'],
         sortOrder: 2,
+        createdAt: oldDishTime,
       ),
-      const Dish(
+      Dish(
         id: 103,
         kitchenId: 1,
         categoryId: 11,
         name: '蒜蓉粉丝蒸虾',
-        description: '蒜香浓郁，虾肉 Q 弹（目前缺鲜虾，可点击提醒补货）',
+        description: '蒜蓉粉丝打底，目前家里缺鲜虾',
         recipe: '1. 鲜虾开背去虾线，粉丝温水泡软铺盘底。\n2. 铺上炒香的金银蒜蓉酱，大火蒸 6 分钟。\n3. 淋蒸鱼豉油，泼热油激香。',
-        tags: ['海鲜', '宴客', '不辣'],
+        tags: const ['海鲜', '宴客', '不辣'],
         sortOrder: 3,
+        createdAt: oldDishTime,
       ),
-      const Dish(
+      Dish(
         id: 104,
         kitchenId: 1,
         categoryId: 12,
         name: '虾皮紫菜豆腐汤',
-        description: '清淡解腻，5 分钟搞定',
+        description: '清淡快手汤',
         recipe: '1. 嫩豆腐切小块，水开下豆腐与虾皮煮 3 分钟。\n2. 放入紫菜、少许盐和白胡椒粉，淋几滴香油。',
-        tags: ['清淡', '汤羹', '快手'],
+        tags: const ['清淡', '汤羹', '快手'],
         sortOrder: 4,
+        createdAt: oldDishTime,
       ),
-      const Dish(
+      Dish(
         id: 201,
         kitchenId: 2,
         categoryId: 20,
         name: '水煮牛肉',
-        description: '麻辣鲜嫩，花椒香气扑鼻',
+        description: '麻辣口，配豆芽和油麦菜',
         recipe: '牛里脊逆纹切片上浆，豆瓣酱炒香煮底菜，滑入牛肉片后泼热油激香蒜末干辣椒。',
-        tags: ['川菜', '微辣', '下饭'],
+        tags: const ['川菜', '微辣', '下饭'],
         sortOrder: 1,
+        createdAt: oldDishTime,
       ),
-      const Dish(
+      Dish(
         id: 202,
         kitchenId: 2,
         categoryId: 20,
         name: '歌乐山辣子鸡',
-        description: '外酥里嫩，追剧喝酒绝配',
+        description: '干香微辣',
         recipe: '鸡腿肉切丁腌制复炸至酥脆，干辣椒花椒小火煸香后下鸡丁翻炒撒白芝麻。',
-        tags: ['川菜', '重辣', '下酒'],
+        tags: const ['川菜', '重辣', '下酒'],
         sortOrder: 2,
+        createdAt: now.subtract(const Duration(minutes: 15)),
+        updatedAt: now.subtract(const Duration(minutes: 15)),
       ),
-      const Dish(
+      Dish(
         id: 203,
         kitchenId: 2,
         categoryId: 21,
         name: '拍黄瓜拌木耳',
-        description: '酸辣爽口，解腻必备',
+        description: '酸辣凉拌菜',
         recipe: '黄瓜拍裂切段，焯水木耳沥干，加蒜末、陈醋、生抽、辣椒油拌匀。',
-        tags: ['凉菜', '快手', '爽口'],
+        tags: const ['凉菜', '快手', '爽口'],
         sortOrder: 3,
+        createdAt: oldDishTime,
       ),
-      const Dish(
+      Dish(
         id: 301,
         kitchenId: 3,
         categoryId: 30,
         name: '莲藕排骨老火汤',
-        description: '粉糯香甜，文火慢炖两小时',
+        description: '粉藕排骨慢炖两小时',
         recipe: '洪湖粉藕滚刀切块，与焯水排骨、姜片慢炖 2 小时，出锅前加盐调味。',
-        tags: ['汤羹', '清淡', '滋补'],
+        tags: const ['汤羹', '清淡', '滋补'],
         sortOrder: 1,
+        createdAt: oldDishTime,
       ),
-      const Dish(
+      Dish(
         id: 302,
         kitchenId: 3,
         categoryId: 31,
         name: '葱油拌面',
-        description: '小葱慢熬焦香，拌面一口满足',
+        description: '熬葱油拌手擀面',
         recipe: '小葱切段小火熬至焦黄，加生抽老抽白糖调汁，浇在煮好的手擀面上。',
-        tags: ['主食', '快手', '不辣'],
+        tags: const ['主食', '快手', '不辣'],
         sortOrder: 2,
+        createdAt: now.subtract(const Duration(minutes: 25)),
+        updatedAt: now.subtract(const Duration(minutes: 25)),
       ),
     ]);
 
@@ -260,7 +379,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         mode: 'delta',
         change: 6,
         balance: 6,
-        reason: '补货入库',
+        reason: '买菜添置',
         createdAt: now.subtract(const Duration(hours: 5)),
       ),
     ]);
@@ -276,7 +395,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         dinerId: _friendMingId,
         dinerName: '阿明',
         status: 'pending',
-        note: '排骨少放点糖，米饭来两碗！',
+        note: '排骨少放点糖，多焖点米饭',
         orderDate: today,
         mealTimeType: 'point',
         mealTimeStart: '18:30',
@@ -313,6 +432,95 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         ],
       ),
     );
+
+    // Completed sample order I placed yesterday so user can try rating right away
+    final yesterday = todayDateString(now.subtract(const Duration(days: 1)));
+    _orders.add(
+      KitchenOrder(
+        id: 503,
+        kitchenId: 3,
+        ownerId: _friendYuId,
+        dinerId: _meId,
+        dinerName: '我',
+        status: 'done',
+        note: '汤多盛一碗',
+        orderDate: yesterday,
+        mealTimeType: 'point',
+        mealTimeStart: '18:30',
+        ackedAt: now.subtract(const Duration(days: 1, hours: 2)),
+        decidedAt: now.subtract(const Duration(days: 1, hours: 1, minutes: 50)),
+        doneAt: now.subtract(const Duration(days: 1, hours: 1)),
+        createdAt: now.subtract(const Duration(days: 1, hours: 2, minutes: 10)),
+        kitchenName: '小雨家周末饭局',
+        items: const [
+          OrderItem(id: 5, orderId: 503, dishId: 301, dishName: '莲藕排骨老火汤', quantity: 1),
+          OrderItem(id: 6, orderId: 503, dishId: 302, dishName: '葱油拌面', quantity: 1),
+        ],
+      ),
+    );
+
+    _ratings.addAll([
+      DishRating(
+        id: 901,
+        kitchenId: 1,
+        dishId: 101,
+        userId: _friendMingId,
+        raterName: '阿明',
+        score: 5,
+        comment: '炖得很烂，甜度刚好',
+        createdAt: now.subtract(const Duration(days: 3)),
+      ),
+      DishRating(
+        id: 902,
+        kitchenId: 1,
+        dishId: 101,
+        userId: _friendYuId,
+        raterName: '小雨',
+        score: 5,
+        comment: '配米饭很下饭',
+        createdAt: now.subtract(const Duration(days: 2)),
+      ),
+      DishRating(
+        id: 903,
+        kitchenId: 1,
+        dishId: 102,
+        userId: _friendMingId,
+        raterName: '阿明',
+        score: 4,
+        comment: '鸡蛋挺嫩',
+        createdAt: now.subtract(const Duration(days: 2)),
+      ),
+      DishRating(
+        id: 904,
+        kitchenId: 2,
+        dishId: 201,
+        userId: _meId,
+        raterName: '我',
+        score: 5,
+        comment: '牛肉不老，麻味够',
+        createdAt: now.subtract(const Duration(days: 4)),
+      ),
+      DishRating(
+        id: 905,
+        kitchenId: 2,
+        dishId: 203,
+        userId: _friendYuId,
+        raterName: '小雨',
+        score: 4,
+        comment: '清爽解腻',
+        createdAt: now.subtract(const Duration(days: 3)),
+      ),
+      DishRating(
+        id: 906,
+        kitchenId: 3,
+        dishId: 301,
+        userId: _friendMingId,
+        raterName: '阿明',
+        score: 5,
+        comment: '莲藕很粉',
+        createdAt: now.subtract(const Duration(days: 1)),
+      ),
+    ]);
 
     _notifications.add(
       AppNotification(
@@ -355,7 +563,45 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<AppUser> signInWithApple({
+    required String identityToken,
+    String? displayName,
+    String? email,
+  }) async {
+    _user = AppUser(
+      id: _meId,
+      email: (email ?? '').trim().isNotEmpty ? email!.trim() : 'apple@tablekin.app',
+      displayName: (displayName ?? '').trim().isNotEmpty ? displayName!.trim() : '我',
+    );
+    return _user;
+  }
+
+  @override
+  Future<AppUser> signInWithGoogle({
+    required String idToken,
+    String? displayName,
+    String? email,
+  }) async {
+    _user = AppUser(
+      id: _meId,
+      email: (email ?? '').trim().isNotEmpty ? email!.trim() : 'google@tablekin.app',
+      displayName: (displayName ?? '').trim().isNotEmpty ? displayName!.trim() : '我',
+    );
+    return _user;
+  }
+
+  @override
   Future<void> signOut() async {}
+
+  @override
+  Future<void> deleteAccount() async {
+    _kitchens.removeWhere((k) => k.ownerId == _user.id);
+    _members.removeWhere((m) => m.userId == _user.id);
+    _orders.removeWhere((o) => o.dinerId == _user.id || o.ownerId == _user.id);
+    _ratings.removeWhere((r) => r.userId == _user.id);
+    _notifications.clear();
+    _notify();
+  }
 
   @override
   void subscribeLiveUpdates(void Function() onChanged) {
@@ -369,6 +615,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
 
   @override
   Future<List<Kitchen>> fetchMyKitchens() async {
+    await _ensurePersistedCoversLoaded();
     final myRows = _members.where((m) => m.userId == _user.id).toList();
     final result = <Kitchen>[];
     for (final m in myRows) {
@@ -389,6 +636,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
 
   @override
   Future<Kitchen?> fetchKitchen(int kitchenId) async {
+    await _ensurePersistedCoversLoaded();
     final k = _kitchens.where((e) => e.id == kitchenId).firstOrNull;
     if (k == null) return null;
     final m = _members.where((e) => e.kitchenId == kitchenId && e.userId == _user.id).firstOrNull;
@@ -402,12 +650,14 @@ class LocalDemoKitchenBackend implements KitchenBackend {
 
   @override
   Future<List<Kitchen>> searchKitchens({String keyword = ''}) async {
+    await _ensurePersistedCoversLoaded();
     final kw = keyword.trim().toLowerCase();
     final myKitchenIds = _members.where((m) => m.userId == _user.id).map((m) => m.kitchenId).toSet();
     return _kitchens.where((k) {
-      final visible = k.isPublic || myKitchenIds.contains(k.id);
+      final isMember = myKitchenIds.contains(k.id);
+      final visible = AppConfig.enablePublicKitchens ? (k.isPublic || isMember) : isMember;
       if (!visible) return false;
-      if (kw.isEmpty) return k.isPublic;
+      if (kw.isEmpty) return AppConfig.enablePublicKitchens ? k.isPublic : isMember;
       return k.name.toLowerCase().contains(kw) || k.description.toLowerCase().contains(kw);
     }).toList();
   }
@@ -427,19 +677,24 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   Future<Kitchen> createKitchen({
     required String name,
     String description = '',
+    String? coverPath,
     bool isPublic = true,
+    bool linkIngredients = true,
     String nickname = '',
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) throw Exception('kitchen_name_required');
     final id = _nextId();
     final now = DateTime.now();
+    final cleanCover = (coverPath != null && coverPath.isNotEmpty) ? coverPath : null;
     final kitchen = Kitchen(
       id: id,
       ownerId: _user.id,
       name: trimmed,
       description: description.trim(),
+      coverPath: cleanCover,
       isPublic: isPublic,
+      linkIngredients: linkIngredients,
       createdAt: now,
       role: 'owner',
       myNickname: nickname.trim().isEmpty ? '主厨' : nickname.trim(),
@@ -462,6 +717,9 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       inviteCode: _randomCode(),
       createdAt: now,
     );
+    if (cleanCover != null) {
+      await _persistKitchenCover(id, cleanCover);
+    }
     _notify();
     return kitchen.copyWith(memberId: memberId);
   }
@@ -472,6 +730,9 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     required String name,
     required String description,
     required bool isPublic,
+    bool? linkIngredients,
+    String? coverPath,
+    bool clearCover = false,
   }) async {
     final idx = _kitchens.indexWhere((k) => k.id == kitchenId);
     if (idx < 0) throw Exception('kitchen_not_found');
@@ -479,10 +740,22 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       name: name.trim(),
       description: description.trim(),
       isPublic: isPublic,
+      linkIngredients: linkIngredients,
+      coverPath: coverPath,
+      clearCover: clearCover,
     );
     _kitchens[idx] = updated;
+    if (clearCover || coverPath != null) {
+      await _persistKitchenCover(kitchenId, updated.coverPath);
+    }
     _notify();
-    return updated;
+    final m = _members.where((e) => e.kitchenId == kitchenId && e.userId == _user.id).firstOrNull;
+    return updated.copyWith(
+      memberId: m?.id,
+      role: m?.role,
+      myNickname: m?.nickname,
+      isOwner: m?.role == 'owner' || updated.ownerId == _user.id,
+    );
   }
 
   @override
@@ -671,8 +944,10 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }) async {
     final kw = keyword.trim().toLowerCase();
     if (kw.isEmpty && tags.isEmpty) return [];
+    final myKitchenIds = _members.where((m) => m.userId == _user.id).map((m) => m.kitchenId).toSet();
     return _dishes.where((d) {
       if (kitchenId != null && d.kitchenId != kitchenId) return false;
+      if (!AppConfig.enablePublicKitchens && !myKitchenIds.contains(d.kitchenId)) return false;
       if (kw.isNotEmpty &&
           !d.name.toLowerCase().contains(kw) &&
           !d.description.toLowerCase().contains(kw)) {
@@ -730,6 +1005,8 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       isRecipePublic: isRecipePublic,
       isAvailable: isAvailable,
       sortOrder: _dishes.where((d) => d.kitchenId == kitchenId).length + 1,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
     );
     _dishes.add(dish);
     _notify();
@@ -764,6 +1041,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       isPublic: isPublic,
       isRecipePublic: isRecipePublic,
       isAvailable: isAvailable,
+      updatedAt: DateTime.now(),
     );
     _dishes[idx] = updated;
     _notify();
@@ -793,16 +1071,38 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     _notify();
   }
 
-  @override
-  Future<String> uploadDishImage(Uint8List bytes, String filename) async {
-    final path = 'demo-image://${_nextId()}-$filename';
+  String _storeLocalImage(Uint8List bytes, String filename, String prefix) {
+    final ext = filename.contains('.') ? filename.split('.').last.toLowerCase() : 'jpg';
+    final mime = ext == 'png' ? 'image/png' : (ext == 'webp' ? 'image/webp' : 'image/jpeg');
+    final path = '$prefix://${_nextId()}-$filename';
     _uploadedImages[path] = bytes;
+    _uploadedDataUris[path] = 'data:$mime;base64,${base64Encode(bytes)}';
     return path;
   }
 
   @override
+  Future<String> uploadDishImage(Uint8List bytes, String filename) async {
+    return _storeLocalImage(bytes, filename, 'demo-image');
+  }
+
+  @override
+  Future<String> uploadKitchenCover(Uint8List bytes, String filename) async {
+    return _storeLocalImage(bytes, filename, 'demo-cover');
+  }
+
+  @override
   Future<Map<String, String>> signImageUrls(List<String> paths) async {
-    return {for (final p in paths) if (p.startsWith('http')) p: p};
+    await _ensurePersistedCoversLoaded();
+    final map = <String, String>{};
+    for (final p in paths) {
+      if (p.isEmpty) continue;
+      if (p.startsWith('http') || p.startsWith('data:image/')) {
+        map[p] = p;
+      } else if (_uploadedDataUris.containsKey(p)) {
+        map[p] = _uploadedDataUris[p]!;
+      }
+    }
+    return map;
   }
 
   @override
@@ -819,6 +1119,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     required String unit,
     required double initialStock,
     double alertThreshold = 0,
+    DateTime? expiresAt,
   }) async {
     final ing = Ingredient(
       id: _nextId(),
@@ -827,6 +1128,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       unit: unit.trim().isEmpty ? '份' : unit.trim(),
       stock: initialStock,
       alertThreshold: alertThreshold,
+      expiresAt: expiresAt,
       sortOrder: _ingredients.where((i) => i.kitchenId == kitchenId).length + 1,
     );
     _ingredients.add(ing);
@@ -839,7 +1141,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
           mode: 'recount',
           change: initialStock,
           balance: initialStock,
-          reason: '新建食材初始库存',
+          reason: '初始记录',
           createdAt: DateTime.now(),
         ),
       );
@@ -854,6 +1156,8 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     required String name,
     required String unit,
     required double alertThreshold,
+    DateTime? expiresAt,
+    bool clearExpiresAt = false,
   }) async {
     final idx = _ingredients.indexWhere((i) => i.id == ingredientId);
     if (idx < 0) throw Exception('ingredient_not_found');
@@ -861,6 +1165,8 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       name: name.trim(),
       unit: unit.trim(),
       alertThreshold: alertThreshold,
+      expiresAt: expiresAt,
+      clearExpiresAt: clearExpiresAt,
     );
     _ingredients[idx] = updated;
     _notify();
@@ -910,7 +1216,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         mode: mode,
         change: change,
         balance: after,
-        reason: reason.trim().isEmpty ? (mode == 'delta' ? '手动入库' : '库存盘点') : reason.trim(),
+        reason: reason.trim().isEmpty ? (mode == 'delta' ? '买菜添置' : '核对余量') : reason.trim(),
         createdAt: DateTime.now(),
       ),
     );
@@ -1039,49 +1345,60 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     final order = _orders[idx];
     if (order.status != 'pending') throw Exception('order_not_pending');
 
-    final wanted = <int, int>{};
-    for (final item in order.items) {
-      if (item.dishId != null) {
-        wanted[item.dishId!] = (wanted[item.dishId!] ?? 0) + item.quantity;
-      }
-    }
-    final kitchenDishes = _dishes.where((d) => d.kitchenId == order.kitchenId).toList();
-    final kitchenIngredients = _ingredients.where((i) => i.kitchenId == order.kitchenId).toList();
-    final kitchenRecipes = _recipes.where((r) => r.kitchenId == order.kitchenId).toList();
+    final kitchen = _kitchens.where((k) => k.id == order.kitchenId).firstOrNull;
+    final linkIngredients = kitchen?.linkIngredients ?? true;
 
-    final check = checkOrderAvailability(kitchenDishes, kitchenIngredients, kitchenRecipes, wanted);
-    if (!check.ok) {
-      return AcceptOrderResult(ok: false, problems: check.problems);
-    }
+    if (linkIngredients) {
+      final wanted = <int, int>{};
+      for (final item in order.items) {
+        if (item.dishId != null) {
+          wanted[item.dishId!] = (wanted[item.dishId!] ?? 0) + item.quantity;
+        }
+      }
+      final kitchenDishes = _dishes.where((d) => d.kitchenId == order.kitchenId).toList();
+      final kitchenIngredients = _ingredients.where((i) => i.kitchenId == order.kitchenId).toList();
+      final kitchenRecipes = _recipes.where((r) => r.kitchenId == order.kitchenId).toList();
 
-    // Deduct stock atomically
-    final deductByIng = <int, double>{};
-    for (final r in kitchenRecipes) {
-      final qty = wanted[r.dishId] ?? 0;
-      if (qty > 0) {
-        deductByIng[r.ingredientId] = (deductByIng[r.ingredientId] ?? 0) + r.amount * qty;
+      final check = checkOrderAvailability(
+        kitchenDishes,
+        kitchenIngredients,
+        kitchenRecipes,
+        wanted,
+        linkIngredients: true,
+      );
+      if (!check.ok) {
+        return AcceptOrderResult(ok: false, problems: check.problems);
       }
+
+      // Deduct stock atomically
+      final deductByIng = <int, double>{};
+      for (final r in kitchenRecipes) {
+        final qty = wanted[r.dishId] ?? 0;
+        if (qty > 0) {
+          deductByIng[r.ingredientId] = (deductByIng[r.ingredientId] ?? 0) + r.amount * qty;
+        }
+      }
+      deductByIng.forEach((ingId, amount) {
+        final iIdx = _ingredients.indexWhere((i) => i.id == ingId);
+        if (iIdx >= 0) {
+          final ing = _ingredients[iIdx];
+          final after = round1(ing.stock - amount);
+          _ingredients[iIdx] = ing.copyWith(stock: after);
+          _stockLogs.insert(
+            0,
+            StockLog(
+              id: _nextId(),
+              ingredientId: ingId,
+              mode: 'order',
+              change: -round1(amount),
+              balance: after,
+              reason: '做菜用掉（${order.dinerName}点的）',
+              createdAt: DateTime.now(),
+            ),
+          );
+        }
+      });
     }
-    deductByIng.forEach((ingId, amount) {
-      final iIdx = _ingredients.indexWhere((i) => i.id == ingId);
-      if (iIdx >= 0) {
-        final ing = _ingredients[iIdx];
-        final after = round1(ing.stock - amount);
-        _ingredients[iIdx] = ing.copyWith(stock: after);
-        _stockLogs.insert(
-          0,
-          StockLog(
-            id: _nextId(),
-            ingredientId: ingId,
-            mode: 'order',
-            change: -round1(amount),
-            balance: after,
-            reason: '接单扣减（#${order.id}）',
-            createdAt: DateTime.now(),
-          ),
-        );
-      }
-    });
 
     final now = DateTime.now();
     _orders[idx] = order.copyWith(
@@ -1214,6 +1531,136 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<DishRating> submitDishRating({
+    required int kitchenId,
+    required int dishId,
+    int? orderId,
+    required int score,
+    String comment = '',
+    String raterName = '',
+  }) async {
+    final clamped = score.clamp(1, 5);
+    final name = raterName.trim().isNotEmpty ? raterName.trim() : _user.displayName;
+    final idx = _ratings.indexWhere(
+      (r) => r.userId == _user.id && r.dishId == dishId && r.orderId == orderId,
+    );
+    final rating = DishRating(
+      id: idx >= 0 ? _ratings[idx].id : _nextId(),
+      kitchenId: kitchenId,
+      dishId: dishId,
+      orderId: orderId,
+      userId: _user.id,
+      raterName: name,
+      score: clamped,
+      comment: comment.trim(),
+      createdAt: DateTime.now(),
+    );
+    if (idx >= 0) {
+      _ratings[idx] = rating;
+    } else {
+      _ratings.insert(0, rating);
+    }
+    _notify();
+    return rating;
+  }
+
+  @override
+  Future<List<DishRating>> fetchDishRatings({
+    int? kitchenId,
+    int? dishId,
+    int? orderId,
+  }) async {
+    final rows = _ratings.where((r) {
+      if (kitchenId != null && r.kitchenId != kitchenId) return false;
+      if (dishId != null && r.dishId != dishId) return false;
+      if (orderId != null && r.orderId != orderId) return false;
+      return true;
+    }).toList();
+    rows.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return rows;
+  }
+
+  @override
+  Future<List<DishStats>> fetchDishStats({int? kitchenId}) async {
+    final kitchenById = {for (final k in _kitchens) k.id: k};
+    final myKitchenIds = _members.where((m) => m.userId == _user.id).map((m) => m.kitchenId).toSet();
+    final targetDishes = _dishes.where((d) {
+      if (kitchenId != null) return d.kitchenId == kitchenId;
+      if (!AppConfig.enablePublicKitchens) return myKitchenIds.contains(d.kitchenId);
+      final k = kitchenById[d.kitchenId];
+      return k != null && ((k.isPublic && d.isPublic) || myKitchenIds.contains(d.kitchenId));
+    }).toList();
+
+    final orderCounts = <int, int>{};
+    for (final o in _orders) {
+      if (o.status == 'cancelled' || o.status == 'rejected') continue;
+      for (final item in o.items) {
+        if (item.dishId != null) {
+          orderCounts[item.dishId!] = (orderCounts[item.dishId!] ?? 0) + item.quantity;
+        }
+      }
+    }
+
+    final list = targetDishes.map((d) {
+      final dishRatings = _ratings.where((r) => r.dishId == d.id).toList();
+      final avg = dishRatings.isEmpty
+          ? 0.0
+          : dishRatings.fold<int>(0, (s, r) => s + r.score) / dishRatings.length;
+      return DishStats(
+        dishId: d.id,
+        kitchenId: d.kitchenId,
+        dishName: d.name,
+        kitchenName: kitchenById[d.kitchenId]?.name ?? '',
+        avgScore: avg,
+        ratingCount: dishRatings.length,
+        orderCount: orderCounts[d.id] ?? 0,
+      );
+    }).toList();
+
+    list.sort((a, b) {
+      final scoreCmp = b.avgScore.compareTo(a.avgScore);
+      if (scoreCmp != 0) return scoreCmp;
+      final countCmp = b.ratingCount.compareTo(a.ratingCount);
+      if (countCmp != 0) return countCmp;
+      return b.orderCount.compareTo(a.orderCount);
+    });
+    return list;
+  }
+
+  @override
+  Future<List<KitchenRatingSummary>> fetchAllKitchenStats() async {
+    final myKitchenIds = _members.where((m) => m.userId == _user.id).map((m) => m.kitchenId).toSet();
+    final visible = _kitchens
+        .where((k) => AppConfig.enablePublicKitchens ? (k.isPublic || myKitchenIds.contains(k.id)) : myKitchenIds.contains(k.id))
+        .toList();
+    final list = visible.map((k) {
+      final kRatings = _ratings.where((r) => r.kitchenId == k.id).toList();
+      final avg = kRatings.isEmpty
+          ? 0.0
+          : kRatings.fold<int>(0, (s, r) => s + r.score) / kRatings.length;
+      final kOrders = _orders
+          .where((o) => o.kitchenId == k.id && o.status != 'cancelled' && o.status != 'rejected')
+          .length;
+      final kDishes = _dishes.where((d) => d.kitchenId == k.id && d.isPublic).length;
+      return KitchenRatingSummary(
+        kitchenId: k.id,
+        kitchenName: k.name,
+        avgScore: avg,
+        ratingCount: kRatings.length,
+        totalOrders: kOrders,
+        dishCount: kDishes,
+      );
+    }).toList();
+
+    list.sort((a, b) {
+      final scoreCmp = b.avgScore.compareTo(a.avgScore);
+      if (scoreCmp != 0) return scoreCmp;
+      return b.ratingCount.compareTo(a.ratingCount);
+    });
+    return list;
+  }
+
+  @override
   Future<KitchenOrder?> simulateFriendOrder() async {
     final myKitchens = await fetchMyKitchens();
     if (myKitchens.isEmpty) return null;
@@ -1223,7 +1670,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     if (available.isEmpty) return null;
 
     final friends = ['小雨', '阿明', '老陈', '林琳'];
-    final notes = ['少盐少油，谢谢大厨！', '多加一份米饭～', '微辣，不吃香菜', '辛苦啦，带了饮料过来'];
+    final notes = ['少放盐', '多焖点米饭', '微辣，不放香菜', '带了饮料过来'];
     final rand = Random();
     final picked = available.take(min(2, available.length)).toList();
     final friend = friends[rand.nextInt(friends.length)];

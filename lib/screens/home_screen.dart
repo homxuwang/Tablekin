@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../config/app_config.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -11,6 +12,7 @@ import 'menu_screen.dart';
 import 'order_detail_screen.dart';
 import 'search_screen.dart';
 import 'settings_screen.dart';
+import 'stats_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -20,11 +22,14 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  List<Kitchen> _publicKitchens = [];
+  List<Kitchen> _visibleKitchens = [];
   Map<int, int> _dishCounts = {};
+  Map<int, List<Dish>> _kitchenDishes = {};
+  Map<int, KitchenRatingSummary> _kitchenRatings = {};
+  Set<int> _ownedKitchenIds = {};
+  Map<String, String> _coverUrls = {};
   List<KitchenOrder> _ongoingOrders = [];
   Kitchen? _lastKitchen;
-  int _mineCount = 0;
 
   bool _loading = true;
   String? _error;
@@ -53,24 +58,52 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final backend = state.backend;
       final myKitchens = await backend.fetchMyKitchens();
+      final ownedIds = myKitchens.where((k) => k.isOwner).map((k) => k.id).toSet();
       final myIds = myKitchens.map((k) => k.id).toSet();
-      final allPublic = await backend.searchKitchens();
-      final others = allPublic.where((k) => !myIds.contains(k.id)).toList();
-      final displayList = others.isNotEmpty ? others : allPublic;
+
+      late final List<Kitchen> displayList;
+      if (AppConfig.enablePublicKitchens) {
+        final allPublic = await backend.searchKitchens();
+        final others = allPublic.where((k) => !ownedIds.contains(k.id)).toList();
+        displayList = others.isNotEmpty ? others : allPublic;
+      } else {
+        // 初版仅展示朋友间共享的厨房（我加入的亲友厨房优先；若暂未加入则展示我自己的厨房）
+        final friends = myKitchens.where((k) => !k.isOwner).toList();
+        displayList = friends.isNotEmpty ? friends : myKitchens;
+      }
+
       final counts = await backend.countPublicDishes(displayList.map((k) => k.id).toList());
       final myOrders = await backend.fetchMyOrders();
       final ongoing = myOrders.where((o) => o.isOngoing).toList();
+      final allStats = await backend.fetchAllKitchenStats();
+
+      final dishMap = <int, List<Dish>>{};
+      for (final k in displayList) {
+        dishMap[k.id] = await backend.fetchDishes(k.id, publicOnly: !myIds.contains(k.id));
+      }
 
       Kitchen? last;
       if (state.lastKitchenId != null) {
         last = await backend.fetchKitchen(state.lastKitchenId!);
       }
 
+      final coverPaths = <String>[
+        for (final k in displayList)
+          if (k.coverPath != null && k.coverPath!.isNotEmpty) k.coverPath!,
+        if (last?.coverPath != null && last!.coverPath!.isNotEmpty) last.coverPath!,
+      ];
+      final signed = coverPaths.isNotEmpty
+          ? await backend.signImageUrls(coverPaths)
+          : <String, String>{};
+
       if (!mounted) return;
       setState(() {
-        _mineCount = myKitchens.length;
-        _publicKitchens = displayList;
+        _ownedKitchenIds = ownedIds;
+        _visibleKitchens = displayList;
         _dishCounts = counts;
+        _kitchenDishes = dishMap;
+        _kitchenRatings = {for (final s in allStats) s.kitchenId: s};
+        _coverUrls = signed;
         _ongoingOrders = ongoing;
         _lastKitchen = last;
       });
@@ -81,6 +114,12 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  int _unseenCount(AppState state, Kitchen kitchen) {
+    final dishes = _kitchenDishes[kitchen.id] ?? const <Dish>[];
+    final isOwn = _ownedKitchenIds.contains(kitchen.id);
+    return dishes.where((d) => state.isDishUnseen(d, isOwnKitchen: isOwn)).length;
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
@@ -89,164 +128,105 @@ class _HomeScreenState extends State<HomeScreen> {
       body: SafeArea(
         bottom: false,
         child: RefreshIndicator(
+          color: AppColors.primary,
           onRefresh: () async {
             await _load();
             await state.refreshBadges();
           },
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
             children: [
-              // Warm iOS hero header
               Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          '今天想吃点什么',
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.5,
-                            color: AppColors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _mineCount > 0 ? '挑一家朋友厨房点菜，或去「下厨」管自己的菜单' : '挑一家厨房，点几道菜让 TA 做',
-                          style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
-                        ),
-                      ],
+                  const Expanded(
+                    child: Text(
+                      '今天想吃点什么',
+                      style: TextStyle(
+                        fontSize: 26,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.6,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 8),
-                  GestureDetector(
+                  CircleIconButton(
+                    icon: CupertinoIcons.chart_bar,
+                    onTap: () => pushCupertino(context, const StatsScreen()),
+                  ),
+                  const SizedBox(width: 8),
+                  CircleIconButton(
+                    icon: CupertinoIcons.ticket,
+                    onTap: () => pushCupertino(context, const JoinKitchenScreen()),
+                  ),
+                  const SizedBox(width: 8),
+                  CircleIconButton(
+                    icon: state.isCloud ? CupertinoIcons.cloud : CupertinoIcons.person,
                     onTap: () => pushCupertino(context, const SettingsScreen()),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: state.isCloud ? AppColors.doingBg : AppColors.primaryLight,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(
-                          color: state.isCloud ? AppColors.doingText.withValues(alpha: 0.3) : AppColors.primaryBorder,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            state.isCloud ? CupertinoIcons.cloud_fill : CupertinoIcons.sparkles,
-                            size: 14,
-                            color: state.isCloud ? AppColors.doingText : AppColors.primary,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            state.isCloud ? '云端' : '体验版',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: state.isCloud ? AppColors.doingText : AppColors.primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
                   ),
                 ],
               ),
 
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
 
-              // Quick search bar + join code button
-              Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => pushCupertino(context, const SearchScreen()),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                        decoration: BoxDecoration(
-                          color: AppColors.surface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(CupertinoIcons.search, size: 17, color: AppColors.textMuted),
-                            SizedBox(width: 8),
-                            Text(
-                              '搜菜名、标签或朋友的厨房…',
-                              style: TextStyle(fontSize: 14.5, color: AppColors.textMuted),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
+              // Borderless quiet search field
+              GestureDetector(
+                onTap: () => pushCupertino(context, const SearchScreen()),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: AppColors.surfaceSoft,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () => pushCupertino(context, const JoinKitchenScreen()),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
-                      decoration: BoxDecoration(
-                        color: AppColors.primaryLight,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.primaryBorder),
+                  child: const Row(
+                    children: [
+                      Icon(CupertinoIcons.search, size: 16, color: AppColors.textMuted),
+                      SizedBox(width: 8),
+                      Text(
+                        '搜索菜品、标签或厨房',
+                        style: TextStyle(fontSize: 14, color: AppColors.textMuted),
                       ),
-                      child: const Row(
-                        children: [
-                          Icon(CupertinoIcons.ticket, size: 17, color: AppColors.primary),
-                          SizedBox(width: 4),
-                          Text(
-                            '输码',
-                            style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.primary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
 
               if (_error != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 InfoBanner(message: _error!),
               ],
 
-              // Resume last kitchen
+              // Subtle resume bar
               if (_lastKitchen != null) ...[
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 AppCard(
-                  color: AppColors.primaryLight,
-                  border: Border.all(color: AppColors.primaryBorder),
-                  padding: const EdgeInsets.all(13),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   onTap: () => pushCupertino(context, MenuScreen(kitchenId: _lastKitchen!.id)),
                   child: Row(
                     children: [
-                      KitchenAvatar(initial: _lastKitchen!.initial, size: 40),
+                      KitchenAvatar(
+                        initial: _lastKitchen!.initial,
+                        imageUrl: _lastKitchen!.coverPath != null ? _coverUrls[_lastKitchen!.coverPath!] : null,
+                        size: 38,
+                      ),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('上次点菜的地方', style: TextStyle(fontSize: 11.5, color: AppColors.primary)),
+                            const Text(
+                              '上次点过',
+                              style: TextStyle(fontSize: 11.5, color: AppColors.textMuted),
+                            ),
                             Text(
                               _lastKitchen!.name,
-                              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                             ),
                           ],
                         ),
                       ),
-                      const Text(
-                        '继续点菜 ›',
-                        style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.primary),
-                      ),
+                      const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
                     ],
                   ),
                 ),
@@ -259,7 +239,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   (o) => Padding(
                     padding: const EdgeInsets.only(bottom: 10),
                     child: AppCard(
-                      padding: const EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(15),
                       onTap: () => pushCupertino(context, OrderDetailScreen(orderId: o.id)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -269,7 +249,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               Expanded(
                                 child: Text(
                                   o.kitchenName.isEmpty ? '厨房' : o.kitchenName,
-                                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
                                 ),
                               ),
                               StatusPill(status: o.statusInfo),
@@ -280,12 +260,12 @@ class _HomeScreenState extends State<HomeScreen> {
                             '${o.dishesSummary} · 共 ${o.totalPortions} 份',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                            style: const TextStyle(fontSize: 13.5, color: AppColors.textPrimary),
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            '想吃：${mealScheduleText(orderDate: o.orderDate, mealTimeType: o.mealTimeType, start: o.mealTimeStart, end: o.mealTimeEnd)} · ${formatTimeHm(o.createdAt)} 下单',
-                            style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                            '${mealScheduleText(orderDate: o.orderDate, mealTimeType: o.mealTimeType, start: o.mealTimeStart, end: o.mealTimeEnd)} · ${formatTimeHm(o.createdAt)} 点单',
+                            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                           ),
                         ],
                       ),
@@ -294,72 +274,130 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
 
-              const SectionHeader(title: '今天开饭的厨房'),
+              SectionHeader(
+                title: AppConfig.enablePublicKitchens ? '今天开饭的厨房' : '亲友的厨房',
+              ),
               if (_loading)
                 const Padding(
-                  padding: EdgeInsets.all(36),
+                  padding: EdgeInsets.all(40),
                   child: Center(child: CupertinoActivityIndicator()),
                 )
-              else if (_publicKitchens.isEmpty)
+              else if (_visibleKitchens.isEmpty)
                 EmptyStateView(
                   icon: CupertinoIcons.flame,
-                  title: '还没有公开的厨房',
-                  subtitle: '可以自己开一个厨房，或者输入朋友的邀请码加入。',
-                  action: PrimaryPillButton(
-                    label: '去「下厨」开一个厨房',
-                    onPressed: () => state.setTab(1),
+                  title: AppConfig.enablePublicKitchens ? '还没有公开的厨房' : '还没有加入亲友的厨房',
+                  subtitle: '输入朋友发来的邀请码加入，或去「下厨」建一个自己的厨房。',
+                  action: Column(
+                    children: [
+                      PrimaryPillButton(
+                        label: '输入邀请码加入',
+                        icon: CupertinoIcons.ticket,
+                        onPressed: () async {
+                          await pushCupertino(context, const JoinKitchenScreen());
+                          _load();
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      GhostPillButton(
+                        label: '新建我的厨房',
+                        onPressed: () => state.setTab(1),
+                      ),
+                    ],
                   ),
                 )
               else
-                ..._publicKitchens.map((k) {
+                ..._visibleKitchens.map((k) {
                   final count = _dishCounts[k.id] ?? 0;
+                  final coverUrl = k.coverPath != null ? _coverUrls[k.coverPath!] : null;
+                  final unseen = _unseenCount(state, k);
+                  final rating = _kitchenRatings[k.id];
                   return Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.only(bottom: 16),
                     child: AppCard(
-                      padding: const EdgeInsets.all(14),
+                      padding: EdgeInsets.zero,
+                      radius: 18,
                       onTap: () => pushCupertino(context, MenuScreen(kitchenId: k.id)),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          KitchenAvatar(initial: k.initial, size: 50),
-                          const SizedBox(width: 13),
-                          Expanded(
+                          KitchenCoverBanner(
+                            imageUrl: coverUrl,
+                            name: k.name,
+                            height: 146,
+                            borderRadius: const BorderRadius.vertical(top: Radius.circular(17.5)),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  k.name,
-                                  style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        k.name,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.3,
+                                        ),
+                                      ),
+                                    ),
+                                    if (unseen > 0) ...[
+                                      const SizedBox(width: 7),
+                                      const RedDotBadge(size: 7),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        '上新 $unseen',
+                                        style: const TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.danger,
+                                        ),
+                                      ),
+                                    ],
+                                    const Spacer(),
+                                    if (rating != null && rating.ratingCount > 0) ...[
+                                      const Icon(CupertinoIcons.star_fill, size: 11.5, color: AppColors.textPrimary),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        rating.avgText,
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                    ],
+                                    Text(
+                                      count > 0 ? '$count 道菜' : '还没添菜',
+                                      style: const TextStyle(
+                                        fontSize: 12.5,
+                                        color: AppColors.textMuted,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(CupertinoIcons.chevron_right, size: 14, color: AppColors.textMuted),
+                                  ],
                                 ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  k.description.isEmpty ? '这个厨房还没有写简介' : k.description,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.35),
-                                ),
-                                const SizedBox(height: 8),
-                                SmallTag(
-                                  label: count > 0 ? '$count 道在售菜品' : '暂无在售菜品',
-                                  bg: count > 0 ? AppColors.primaryLight : AppColors.mutedBg,
-                                  fg: count > 0 ? AppColors.primary : AppColors.textMuted,
-                                ),
+                                if (k.description.isNotEmpty) ...[
+                                  const SizedBox(height: 5),
+                                  Text(
+                                    k.description,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      color: AppColors.textSecondary,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
                               ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            decoration: BoxDecoration(
-                              color: AppColors.primaryLight,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              count > 0 ? '去点菜' : '看看',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.primary,
-                              ),
                             ),
                           ),
                         ],

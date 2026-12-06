@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../config/app_config.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -31,6 +32,7 @@ class _SearchScreenState extends State<SearchScreen> {
   List<TagCount> _allTags = [];
   List<Dish> _dishes = [];
   List<Kitchen> _kitchens = [];
+  Map<String, String> _signedUrls = {};
   bool _loading = false;
   bool _searched = false;
   String? _error;
@@ -94,17 +96,23 @@ class _SearchScreenState extends State<SearchScreen> {
           tags: _pickedTags.toList(),
           tagMode: _tagMode,
         );
+        final paths = rows.map((d) => d.coverImage).whereType<String>().toList();
+        final signed = paths.isNotEmpty ? await backend.signImageUrls(paths) : <String, String>{};
         if (mounted) {
           setState(() {
             _dishes = rows;
+            _signedUrls = signed;
             _searched = true;
           });
         }
       } else {
         final rows = await backend.searchKitchens(keyword: kw);
+        final paths = rows.map((k) => k.coverPath).whereType<String>().where((p) => p.isNotEmpty).toList();
+        final signed = paths.isNotEmpty ? await backend.signImageUrls(paths) : <String, String>{};
         if (mounted) {
           setState(() {
             _kitchens = rows;
+            _signedUrls = signed;
             _searched = true;
           });
         }
@@ -156,7 +164,10 @@ class _SearchScreenState extends State<SearchScreen> {
               children: [
                 _scopePill('本厨房${widget.kitchenName != null ? '「${widget.kitchenName}」' : ''}', 'current'),
                 const SizedBox(width: 8),
-                _scopePill('所有厨房', 'all'),
+                _scopePill(
+                  AppConfig.enablePublicKitchens ? '所有厨房' : '全部亲友厨房',
+                  'all',
+                ),
               ],
             ),
           ],
@@ -237,7 +248,12 @@ class _SearchScreenState extends State<SearchScreen> {
                     onTap: () => pushCupertino(context, DishDetailScreen(dishId: d.id)),
                     child: Row(
                       children: [
-                        DishCover(initial: d.initial, size: 54, radius: 12),
+                        DishCover(
+                          imageUrl: d.coverImage != null ? _signedUrls[d.coverImage!] : null,
+                          initial: d.initial,
+                          size: 56,
+                          radius: 12,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -279,7 +295,11 @@ class _SearchScreenState extends State<SearchScreen> {
                     onTap: () => pushCupertino(context, MenuScreen(kitchenId: k.id)),
                     child: Row(
                       children: [
-                        KitchenAvatar(initial: k.initial, size: 46),
+                        KitchenAvatar(
+                          initial: k.initial,
+                          imageUrl: k.coverPath != null ? _signedUrls[k.coverPath!] : null,
+                          size: 46,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(

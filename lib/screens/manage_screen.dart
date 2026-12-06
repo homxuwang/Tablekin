@@ -1,16 +1,18 @@
+import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import '../config/app_config.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
-import 'dish_form_screen.dart';
+import 'dishes_manage_screen.dart';
 import 'ingredients_screen.dart';
 import 'kitchen_form_screen.dart';
 import 'members_screen.dart';
 import 'menu_screen.dart';
+import 'stats_screen.dart';
 
 class ManageScreen extends StatefulWidget {
   final int kitchenId;
@@ -23,28 +25,21 @@ class ManageScreen extends StatefulWidget {
 
 class _ManageScreenState extends State<ManageScreen> {
   Kitchen? _kitchen;
+  String? _coverUrl;
   List<Category> _categories = [];
   List<Dish> _dishes = [];
   List<Ingredient> _ingredients = [];
   int _memberCount = 0;
   KitchenBadge _badge = const KitchenBadge();
 
-  final _newCatCtrl = TextEditingController();
-  bool _sortingCategories = false;
-  bool _sortingDishes = false;
   bool _loading = true;
+  bool _uploadingCover = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
-  }
-
-  @override
-  void dispose() {
-    _newCatCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> _load() async {
@@ -61,9 +56,16 @@ class _ManageScreenState extends State<ManageScreen> {
       final members = await backend.fetchMembers(widget.kitchenId);
       final badges = await backend.fetchKitchenBadges([widget.kitchenId]);
 
+      String? coverUrl;
+      if (kitchen?.coverPath != null && kitchen!.coverPath!.isNotEmpty) {
+        final signed = await backend.signImageUrls([kitchen.coverPath!]);
+        coverUrl = signed[kitchen.coverPath!];
+      }
+
       if (!mounted) return;
       setState(() {
         _kitchen = kitchen;
+        _coverUrl = coverUrl;
         _categories = cats;
         _dishes = dishes;
         _ingredients = ings;
@@ -77,80 +79,74 @@ class _ManageScreenState extends State<ManageScreen> {
     }
   }
 
-  Future<void> _addCategory() async {
-    final name = _newCatCtrl.text.trim();
-    if (name.isEmpty) return;
-    try {
-      await AppStateScope.read(context).backend.createCategory(widget.kitchenId, name);
-      _newCatCtrl.clear();
-      await _load();
-      if (mounted) showAppToast(context, '已添加分类「$name」');
-    } catch (e) {
-      if (mounted) showAppToast(context, friendlyError(e), isError: true);
-    }
-  }
-
-  Future<void> _toggleCategory(Category cat, bool value) async {
-    try {
-      await AppStateScope.read(context).backend.updateCategory(cat.id, isPublic: value);
-      await _load();
-    } catch (e) {
-      if (mounted) showAppToast(context, friendlyError(e), isError: true);
-    }
-  }
-
-  Future<void> _deleteCategory(Category cat) async {
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (ctx) => CupertinoAlertDialog(
-        title: Text('删除分类「${cat.name}」？'),
-        content: const Text('该分类下的菜品不会被删除，会变为「未分类」。'),
-        actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-          CupertinoDialogAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+  Future<void> _changeCover() async {
+    final kitchen = _kitchen;
+    if (kitchen == null || !kitchen.isOwner || _uploadingCover) return;
+    final picked = await pickKitchenCoverSheet(
+      context,
+      hasExisting: kitchen.coverPath != null && kitchen.coverPath!.isNotEmpty,
     );
-    if (ok != true || !mounted) return;
+    if (picked == null || !mounted) return;
+    setState(() => _uploadingCover = true);
     try {
-      await AppStateScope.read(context).backend.deleteCategory(cat.id);
+      final backend = AppStateScope.read(context).backend;
+      if (picked.removed) {
+        await backend.updateKitchen(
+          kitchen.id,
+          name: kitchen.name,
+          description: kitchen.description,
+          isPublic: kitchen.isPublic,
+          clearCover: true,
+        );
+        if (mounted) showAppToast(context, '已移除封面');
+      } else if (picked.bytes != null) {
+        final path = await backend.uploadKitchenCover(
+          picked.bytes!,
+          picked.filename ?? 'kitchen-cover.jpg',
+        );
+        await backend.updateKitchen(
+          kitchen.id,
+          name: kitchen.name,
+          description: kitchen.description,
+          isPublic: kitchen.isPublic,
+          coverPath: path,
+        );
+        if (mounted) showAppToast(context, '封面已更新');
+      }
       await _load();
     } catch (e) {
       if (mounted) showAppToast(context, friendlyError(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _uploadingCover = false);
     }
   }
 
-  Future<void> _saveCategoryOrder() async {
-    final ids = _categories.map((c) => c.id).toList();
+  Future<void> _toggleLinkIngredients(bool value) async {
+    final kitchen = _kitchen;
+    if (kitchen == null || !kitchen.isOwner) return;
+    setState(() => _kitchen = kitchen.copyWith(linkIngredients: value));
     try {
-      await AppStateScope.read(context)
-          .backend
-          .reorderKitchenItems(widget.kitchenId, 'categories', ids, ids);
-      if (mounted) {
-        setState(() => _sortingCategories = false);
-        showAppToast(context, '分类顺序已保存');
-      }
+      final updated = await AppStateScope.read(context).backend.updateKitchen(
+            kitchen.id,
+            name: kitchen.name,
+            description: kitchen.description,
+            isPublic: kitchen.isPublic,
+            linkIngredients: value,
+          );
+      if (!mounted) return;
+      setState(
+        () => _kitchen = updated.copyWith(
+          memberId: kitchen.memberId,
+          role: kitchen.role,
+          myNickname: kitchen.myNickname,
+          isOwner: kitchen.isOwner,
+        ),
+      );
+      showAppToast(context, value ? '已开启菜单与食材关联' : '已关闭菜单与食材关联');
     } catch (e) {
-      if (mounted) showAppToast(context, friendlyError(e), isError: true);
-    }
-  }
-
-  Future<void> _saveDishOrder() async {
-    final ids = _dishes.map((d) => d.id).toList();
-    try {
-      await AppStateScope.read(context)
-          .backend
-          .reorderKitchenItems(widget.kitchenId, 'dishes', ids, ids);
-      if (mounted) {
-        setState(() => _sortingDishes = false);
-        showAppToast(context, '菜品顺序已保存');
-      }
-    } catch (e) {
-      if (mounted) showAppToast(context, friendlyError(e), isError: true);
+      if (!mounted) return;
+      setState(() => _kitchen = kitchen);
+      showAppToast(context, friendlyError(e), isError: true);
     }
   }
 
@@ -158,47 +154,113 @@ class _ManageScreenState extends State<ManageScreen> {
   Widget build(BuildContext context) {
     final kitchen = _kitchen;
     final lowIngs = _ingredients.where((i) => i.isLow).toList();
+    final expiredIngs = _ingredients.where((i) => i.isExpired).toList();
+    final soonIngs = _ingredients.where((i) => i.isExpiringSoon).toList();
+    final hasIngWarn = expiredIngs.isNotEmpty || lowIngs.isNotEmpty || soonIngs.isNotEmpty;
+    final ingSubtitleParts = <String>[
+      '${_ingredients.length} 种食材',
+      if (expiredIngs.isNotEmpty) '${expiredIngs.length} 种已过期',
+      if (soonIngs.isNotEmpty) '${soonIngs.length} 种临期',
+      if (lowIngs.isNotEmpty) '${lowIngs.length} 种快用完',
+      if (!hasIngWarn) '余量充足',
+    ];
+    final hasTodo = _badge.pending > 0 || _badge.alerts > 0;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(kitchen?.name ?? '厨房管理'),
+        title: const Text('厨房管理'),
         actions: [
           CupertinoButton(
             padding: const EdgeInsets.symmetric(horizontal: 14),
             onPressed: () => pushCupertino(context, MenuScreen(kitchenId: widget.kitchenId)),
-            child: const Text('预览菜单', style: TextStyle(fontWeight: FontWeight.w600)),
+            child: const Text('预览', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
           ),
         ],
       ),
       body: _loading
           ? const Center(child: CupertinoActivityIndicator())
           : RefreshIndicator(
+              color: AppColors.primary,
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 44),
                 children: [
                   if (_error != null) InfoBanner(message: _error!),
 
-                  // Summary header card
+                  // Top kitchen cover & summary
                   AppCard(
-                    color: AppColors.primaryLight,
-                    border: Border.all(color: AppColors.primaryBorder),
-                    child: Row(
+                    padding: EdgeInsets.zero,
+                    radius: 18,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        KitchenAvatar(initial: kitchen?.initial ?? '厨', size: 48),
-                        const SizedBox(width: 12),
-                        Expanded(
+                        Stack(
+                          children: [
+                            KitchenCoverBanner(
+                              imageUrl: _coverUrl,
+                              name: kitchen?.name ?? '我的厨房',
+                              height: 144,
+                              borderRadius: const BorderRadius.vertical(top: Radius.circular(17.5)),
+                            ),
+                            if (kitchen?.isOwner == true)
+                              Positioned(
+                                right: 12,
+                                bottom: 10,
+                                child: GestureDetector(
+                                  onTap: _changeCover,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(999),
+                                    child: BackdropFilter(
+                                      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                                        color: Colors.black.withValues(alpha: 0.5),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (_uploadingCover)
+                                              const CupertinoActivityIndicator(color: Colors.white, radius: 7)
+                                            else
+                                              const Icon(CupertinoIcons.camera, color: Colors.white, size: 13),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              _coverUrl != null ? '更换封面' : '上传封面',
+                                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w500),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                kitchen?.name ?? '我的厨房',
-                                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      kitchen?.name ?? '我的厨房',
+                                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, letterSpacing: -0.3),
+                                    ),
+                                  ),
+                                  if (kitchen != null)
+                                    SmallTag(
+                                      label: AppConfig.enablePublicKitchens
+                                          ? kitchen.scopeText
+                                          : '亲友共享',
+                                    ),
+                                ],
                               ),
-                              const SizedBox(height: 3),
+                              const SizedBox(height: 4),
                               Text(
-                                '${_dishes.length} 道菜 · ${_ingredients.length} 种食材 · $_memberCount 位成员',
-                                style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                                '${_dishes.length} 道菜 · ${_categories.length} 个分类 · ${_ingredients.length} 种食材 · $_memberCount 位成员',
+                                style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                               ),
                             ],
                           ),
@@ -207,44 +269,114 @@ class _ManageScreenState extends State<ManageScreen> {
                     ),
                   ),
 
-                  const SectionHeader(title: '厨房运营'),
+                  if (hasTodo) ...[
+                    const SizedBox(height: 14),
+                    AppCard(
+                      padding: EdgeInsets.zero,
+                      child: _navRow(
+                        icon: CupertinoIcons.tray,
+                        title: '待回复点单与缺食材',
+                        subtitle: '${_badge.pending} 单待回复 · ${_badge.alerts} 条缺食材提醒',
+                        highlight: true,
+                        onTap: () {
+                          AppStateScope.read(context).setTab(2);
+                          Navigator.of(context).popUntil((r) => r.isFirst);
+                        },
+                      ),
+                    ),
+                  ],
+
+                  // Level-2 Group 1: Menu & Ingredients
+                  const SectionHeader(title: '菜品与食材'),
                   AppCard(
                     padding: EdgeInsets.zero,
                     child: Column(
                       children: [
                         _navRow(
-                          icon: CupertinoIcons.bell_fill,
-                          iconColor: AppColors.waitText,
-                          title: '待处理点单与缺料',
-                          subtitle: _badge.pending > 0 || _badge.alerts > 0
-                              ? '${_badge.pending} 单待接 · ${_badge.alerts} 条缺料提醒'
-                              : '全部处理完了',
-                          onTap: () {
-                            AppStateScope.read(context).setTab(2);
-                            Navigator.of(context).popUntil((r) => r.isFirst);
-                          },
-                        ),
-                        const Divider(indent: 56),
-                        _navRow(
-                          icon: CupertinoIcons.cube_box_fill,
-                          iconColor: AppColors.doingText,
-                          title: '食材仓库',
-                          subtitle: lowIngs.isNotEmpty
-                              ? '${_ingredients.length} 种食材 · ${lowIngs.length} 种该补货'
-                              : '${_ingredients.length} 种食材库存充足',
+                          icon: CupertinoIcons.book,
+                          title: '菜品与分类',
+                          subtitle: '${_dishes.length} 道菜 · ${_categories.length} 个分类 · 排序与编辑',
                           onTap: () async {
-                            await pushCupertino(context, IngredientsScreen(kitchenId: widget.kitchenId));
+                            await pushCupertino(
+                              context,
+                              DishesManageScreen(kitchenId: widget.kitchenId),
+                            );
                             _load();
                           },
                         ),
                         const Divider(indent: 56),
                         _navRow(
-                          icon: CupertinoIcons.person_2_fill,
-                          iconColor: AppColors.ackText,
-                          title: '成员与邀请码',
-                          subtitle: '共 $_memberCount 人 · 分享邀请码给好友',
+                          icon: CupertinoIcons.cube_box,
+                          title: '家里食材',
+                          subtitle: ingSubtitleParts.join(' · '),
+                          highlight: hasIngWarn,
                           onTap: () async {
-                            final res = await pushCupertino(context, MembersScreen(kitchenId: widget.kitchenId));
+                            await pushCupertino(
+                              context,
+                              IngredientsScreen(kitchenId: widget.kitchenId),
+                            );
+                            _load();
+                          },
+                        ),
+                        const Divider(indent: 56),
+                        ListTile(
+                          leading: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: AppColors.surfaceSoft,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(CupertinoIcons.link, color: AppColors.textPrimary, size: 17),
+                          ),
+                          title: const Text(
+                            '菜单与食材关联',
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                          ),
+                          subtitle: Text(
+                            (kitchen?.linkIngredients ?? true)
+                                ? '食材过期或不足时在菜单提示'
+                                : '已关闭，点菜不校验家里食材余量与保质期',
+                            style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                          ),
+                          trailing: CupertinoSwitch(
+                            value: kitchen?.linkIngredients ?? true,
+                            activeTrackColor: AppColors.primary,
+                            onChanged: kitchen?.isOwner == true ? _toggleLinkIngredients : null,
+                          ),
+                        ),
+                        const Divider(indent: 56),
+                        _navRow(
+                          icon: CupertinoIcons.chart_bar,
+                          title: '菜品与评分统计',
+                          subtitle: '查看本厨房星级均分与菜品点单排行',
+                          onTap: () => pushCupertino(
+                            context,
+                            StatsScreen(
+                              kitchenId: widget.kitchenId,
+                              kitchenName: kitchen?.name,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Level-2 Group 2: Privacy, Members & Profile
+                  const SectionHeader(title: '成员与资料'),
+                  AppCard(
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      children: [
+                        _navRow(
+                          icon: CupertinoIcons.person_2,
+                          title: '成员与邀请',
+                          subtitle: '共 $_memberCount 人 · 管理成员与邀请码',
+                          onTap: () async {
+                            final res = await pushCupertino(
+                              context,
+                              MembersScreen(kitchenId: widget.kitchenId),
+                            );
                             if (res == 'left' && context.mounted) {
                               Navigator.of(context).pop();
                             } else {
@@ -252,13 +384,14 @@ class _ManageScreenState extends State<ManageScreen> {
                             }
                           },
                         ),
-                        if (kitchen?.isOwner == true) ...[
-                          const Divider(indent: 56),
+                        const Divider(indent: 56),
+                        if (kitchen?.isOwner == true)
                           _navRow(
                             icon: CupertinoIcons.slider_horizontal_3,
-                            iconColor: AppColors.primary,
-                            title: '厨房资料与公开设置',
-                            subtitle: '${kitchen!.scopeText} · 修改名称或简介',
+                            title: '资料与可见性',
+                            subtitle: AppConfig.enablePublicKitchens
+                                ? '${kitchen!.scopeText} · 名称、简介、封面与公开/私密设置'
+                                : '亲友共享 · 名称、简介、封面与关联设置',
                             onTap: () async {
                               final res = await pushCupertino(
                                 context,
@@ -270,211 +403,26 @@ class _ManageScreenState extends State<ManageScreen> {
                                 _load();
                               }
                             },
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-
-                  SectionHeader(
-                    title: '菜品分类（${_categories.length}）',
-                    trailing: _categories.length > 1
-                        ? CupertinoButton(
-                            padding: EdgeInsets.zero,
-                            onPressed: () {
-                              if (_sortingCategories) {
-                                _saveCategoryOrder();
-                              } else {
-                                setState(() => _sortingCategories = true);
-                              }
-                            },
-                            child: Text(
-                              _sortingCategories ? '完成排序' : '拖动排序',
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-                            ),
-                          )
-                        : null,
-                  ),
-                  AppCard(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      children: [
-                        if (_categories.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 14),
-                            child: Text('还没有分类，先加一个「招牌菜」试试', style: TextStyle(color: AppColors.textMuted)),
-                          )
-                        else if (_sortingCategories)
-                          ReorderableListView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: _categories.length,
-                            onReorder: (oldIndex, newIndex) {
-                              HapticFeedback.lightImpact();
-                              setState(() {
-                                if (newIndex > oldIndex) newIndex -= 1;
-                                final item = _categories.removeAt(oldIndex);
-                                _categories.insert(newIndex, item);
-                              });
-                            },
-                            itemBuilder: (_, idx) {
-                              final c = _categories[idx];
-                              return ListTile(
-                                key: ValueKey('cat-${c.id}'),
-                                dense: true,
-                                leading: const Icon(CupertinoIcons.line_horizontal_3, color: AppColors.textMuted),
-                                title: Text(c.name, style: const TextStyle(fontWeight: FontWeight.w500)),
-                                trailing: Text('#${idx + 1}', style: const TextStyle(color: AppColors.textMuted)),
-                              );
-                            },
                           )
                         else
-                          ..._categories.map(
-                            (c) => Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(c.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                                  ),
-                                  CupertinoSwitch(
-                                    value: c.isPublic,
-                                    activeTrackColor: AppColors.primary,
-                                    onChanged: (v) => _toggleCategory(c, v),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  IconButton(
-                                    icon: const Icon(CupertinoIcons.trash, size: 18, color: AppColors.danger),
-                                    onPressed: () => _deleteCategory(c),
-                                  ),
-                                ],
+                          ListTile(
+                            leading: Container(
+                              width: 34,
+                              height: 34,
+                              decoration: BoxDecoration(
+                                color: AppColors.surfaceSoft,
+                                borderRadius: BorderRadius.circular(10),
                               ),
+                              child: const Icon(CupertinoIcons.lock, color: AppColors.textSecondary, size: 17),
+                            ),
+                            title: const Text('可见性', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                            subtitle: Text(
+                              '${kitchen?.scopeText ?? '公开厨房'} · 仅主厨可修改资料与可见性',
+                              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                             ),
                           ),
-                        const Divider(),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: _newCatCtrl,
-                                maxLength: 12,
-                                decoration: const InputDecoration(
-                                  hintText: '新分类名称，如「家常小炒」',
-                                  counterText: '',
-                                  isDense: true,
-                                ),
-                                onSubmitted: (_) => _addCategory(),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            CupertinoButton(
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                              color: AppColors.primary,
-                              onPressed: _addCategory,
-                              child: const Text('添加', style: TextStyle(color: Colors.white, fontSize: 14)),
-                            ),
-                          ],
-                        ),
                       ],
                     ),
-                  ),
-
-                  SectionHeader(
-                    title: '全部菜品（${_dishes.length}）',
-                    trailing: _dishes.length > 1
-                        ? CupertinoButton(
-                            padding: EdgeInsets.zero,
-                            onPressed: () {
-                              if (_sortingDishes) {
-                                _saveDishOrder();
-                              } else {
-                                setState(() => _sortingDishes = true);
-                              }
-                            },
-                            child: Text(
-                              _sortingDishes ? '完成排序' : '拖动排序',
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
-                            ),
-                          )
-                        : null,
-                  ),
-                  AppCard(
-                    padding: EdgeInsets.zero,
-                    child: _dishes.isEmpty
-                        ? const Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Center(
-                              child: Text('还没有菜品，点下方按钮新增第一道菜', style: TextStyle(color: AppColors.textMuted)),
-                            ),
-                          )
-                        : _sortingDishes
-                            ? ReorderableListView.builder(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                itemCount: _dishes.length,
-                                onReorder: (oldIndex, newIndex) {
-                                  HapticFeedback.lightImpact();
-                                  setState(() {
-                                    if (newIndex > oldIndex) newIndex -= 1;
-                                    final item = _dishes.removeAt(oldIndex);
-                                    _dishes.insert(newIndex, item);
-                                  });
-                                },
-                                itemBuilder: (_, idx) {
-                                  final d = _dishes[idx];
-                                  return ListTile(
-                                    key: ValueKey('dish-${d.id}'),
-                                    leading: const Icon(CupertinoIcons.line_horizontal_3, color: AppColors.textMuted),
-                                    title: Text(d.name, style: const TextStyle(fontWeight: FontWeight.w500)),
-                                    trailing: Text('#${idx + 1}', style: const TextStyle(color: AppColors.textMuted)),
-                                  );
-                                },
-                              )
-                            : Column(
-                                children: [
-                                  for (var i = 0; i < _dishes.length; i++) ...[
-                                    if (i > 0) const Divider(indent: 16),
-                                    ListTile(
-                                      title: Text(_dishes[i].name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                                      subtitle: Wrap(
-                                        spacing: 6,
-                                        children: [
-                                          Text(
-                                            _dishes[i].isPublic ? '公开' : '仅成员',
-                                            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                                          ),
-                                          if (!_dishes[i].isAvailable)
-                                            const Text(
-                                              '· 已下架',
-                                              style: TextStyle(fontSize: 12, color: AppColors.danger),
-                                            ),
-                                        ],
-                                      ),
-                                      trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
-                                      onTap: () async {
-                                        final res = await pushCupertino(
-                                          context,
-                                          DishFormScreen(kitchenId: widget.kitchenId, existing: _dishes[i]),
-                                        );
-                                        if (res != null) _load();
-                                      },
-                                    ),
-                                  ],
-                                ],
-                              ),
-                  ),
-
-                  const SizedBox(height: 20),
-                  PrimaryPillButton(
-                    label: '＋ 新增菜品',
-                    onPressed: () async {
-                      final res = await pushCupertino(
-                        context,
-                        DishFormScreen(kitchenId: widget.kitchenId),
-                      );
-                      if (res != null) _load();
-                    },
                   ),
                 ],
               ),
@@ -484,9 +432,9 @@ class _ManageScreenState extends State<ManageScreen> {
 
   Widget _navRow({
     required IconData icon,
-    required Color iconColor,
     required String title,
     required String subtitle,
+    bool highlight = false,
     required VoidCallback onTap,
   }) {
     return ListTile(
@@ -494,14 +442,21 @@ class _ManageScreenState extends State<ManageScreen> {
         width: 34,
         height: 34,
         decoration: BoxDecoration(
-          color: iconColor.withValues(alpha: 0.12),
+          color: AppColors.surfaceSoft,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Icon(icon, color: iconColor, size: 18),
+        child: Icon(icon, color: AppColors.textPrimary, size: 17),
       ),
-      title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-      subtitle: Text(subtitle, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-      trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
+      title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+      subtitle: Text(
+        subtitle,
+        style: TextStyle(
+          fontSize: 12.5,
+          color: highlight ? AppColors.textPrimary : AppColors.textSecondary,
+          fontWeight: highlight ? FontWeight.w500 : FontWeight.w400,
+        ),
+      ),
+      trailing: const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
       onTap: onTap,
     );
   }

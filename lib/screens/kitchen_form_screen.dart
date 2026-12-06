@@ -1,5 +1,7 @@
+import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import '../config/app_config.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -19,8 +21,14 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _descCtrl;
   late final TextEditingController _nickCtrl;
+
+  String? _coverPath;
+  String? _coverPreviewUrl;
+  bool _coverCleared = false;
   bool _isPublic = true;
+  bool _linkIngredients = true;
   bool _saving = false;
+  bool _uploadingCover = false;
   String? _error;
 
   bool get _isEdit => widget.existing != null;
@@ -31,7 +39,24 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
     _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
     _descCtrl = TextEditingController(text: widget.existing?.description ?? '');
     _nickCtrl = TextEditingController(text: widget.existing?.myNickname ?? '');
-    _isPublic = widget.existing?.isPublic ?? true;
+    _isPublic = widget.existing?.isPublic ?? AppConfig.enablePublicKitchens;
+    _linkIngredients = widget.existing?.linkIngredients ?? true;
+    _coverPath = widget.existing?.coverPath;
+
+    if (_coverPath != null && _coverPath!.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadExistingCover());
+    }
+  }
+
+  Future<void> _loadExistingCover() async {
+    final path = _coverPath;
+    if (path == null || path.isEmpty) return;
+    try {
+      final urls = await AppStateScope.read(context).backend.signImageUrls([path]);
+      if (mounted && urls[path] != null) {
+        setState(() => _coverPreviewUrl = urls[path]);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -40,6 +65,49 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
     _descCtrl.dispose();
     _nickCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickCover() async {
+    if (_uploadingCover) return;
+    final picked = await pickKitchenCoverSheet(
+      context,
+      hasExisting: _coverPath != null && _coverPath!.isNotEmpty,
+    );
+    if (picked == null || !mounted) return;
+
+    if (picked.removed) {
+      setState(() {
+        _coverPath = null;
+        _coverPreviewUrl = null;
+        _coverCleared = true;
+      });
+      return;
+    }
+
+    if (picked.bytes == null) return;
+    setState(() {
+      _uploadingCover = true;
+      _error = null;
+    });
+    try {
+      final backend = AppStateScope.read(context).backend;
+      final path = await backend.uploadKitchenCover(
+        picked.bytes!,
+        picked.filename ?? 'kitchen-cover.jpg',
+      );
+      final signed = await backend.signImageUrls([path]);
+      if (!mounted) return;
+      setState(() {
+        _coverPath = path;
+        _coverPreviewUrl = signed[path];
+        _coverCleared = false;
+      });
+      showAppToast(context, '封面图片已上传');
+    } catch (e) {
+      if (mounted) showAppToast(context, friendlyError(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _uploadingCover = false);
+    }
   }
 
   Future<void> _save() async {
@@ -60,6 +128,9 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
           name: name,
           description: _descCtrl.text.trim(),
           isPublic: _isPublic,
+          linkIngredients: _linkIngredients,
+          coverPath: _coverCleared ? null : _coverPath,
+          clearCover: _coverCleared,
         );
         if (!mounted) return;
         showAppToast(context, '厨房资料已更新');
@@ -68,12 +139,14 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
         final created = await state.backend.createKitchen(
           name: name,
           description: _descCtrl.text.trim(),
+          coverPath: _coverPath,
           isPublic: _isPublic,
+          linkIngredients: _linkIngredients,
           nickname: _nickCtrl.text.trim(),
         );
         await state.refreshBadges();
         if (!mounted) return;
-        showAppToast(context, '厨房「${created.name}」已开张');
+        showAppToast(context, '已创建「${created.name}」');
         Navigator.of(context).pop(created);
       }
     } catch (e) {
@@ -88,7 +161,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
         title: const Text('删除这个厨房？'),
-        content: Text('删除「${widget.existing!.name}」后，菜单、食材和订单记录将一并移除且无法恢复。'),
+        content: Text('删除「${widget.existing!.name}」后，菜单、食材和点单记录将一并移除且无法恢复。'),
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(ctx, false),
@@ -120,12 +193,70 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final hasCover = _coverPreviewUrl != null && _coverPreviewUrl!.isNotEmpty;
     return Scaffold(
-      appBar: AppBar(title: Text(_isEdit ? '厨房资料' : '新建厨房')),
+      appBar: AppBar(title: Text(_isEdit ? '资料与可见性' : '新建厨房')),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
         children: [
           if (_error != null) InfoBanner(message: _error!),
+
+          // Custom Kitchen Cover Photo Uploader
+          GestureDetector(
+            onTap: _pickCover,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Stack(
+                children: [
+                  KitchenCoverBanner(
+                    imageUrl: _coverPreviewUrl,
+                    name: _nameCtrl.text.trim().isEmpty ? '厨' : _nameCtrl.text.trim(),
+                    height: 176,
+                  ),
+                  Positioned.fill(
+                    child: Container(
+                      color: hasCover ? Colors.black.withValues(alpha: 0.16) : Colors.transparent,
+                    ),
+                  ),
+                  Positioned(
+                    right: 12,
+                    bottom: 12,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                          color: Colors.black.withValues(alpha: 0.56),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_uploadingCover)
+                                const CupertinoActivityIndicator(color: Colors.white, radius: 7)
+                              else
+                                const Icon(CupertinoIcons.photo, color: Colors.white, size: 14),
+                              const SizedBox(width: 6),
+                              Text(
+                                hasCover ? '更换封面' : '添加封面',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 16),
+
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -133,6 +264,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                 TextField(
                   controller: _nameCtrl,
                   maxLength: 30,
+                  onChanged: (_) => setState(() {}),
                   decoration: const InputDecoration(
                     labelText: '厨房名称',
                     hintText: '例如：老王家的小灶',
@@ -146,7 +278,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                   maxLength: 120,
                   decoration: const InputDecoration(
                     labelText: '简介（选填）',
-                    hintText: '一句话说说你们家擅长做什么菜、什么时候开饭',
+                    hintText: '简单介绍一下厨房',
                     counterText: '',
                   ),
                 ),
@@ -156,42 +288,95 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                     controller: _nickCtrl,
                     maxLength: 12,
                     decoration: const InputDecoration(
-                      labelText: '你的主厨称呼（选填）',
+                      labelText: '主厨称呼（选填）',
                       hintText: '例如：大厨、妈妈',
                       counterText: '',
                     ),
                   ),
                 ],
-                const SizedBox(height: 16),
+              ],
+            ),
+          ),
+
+          const SectionHeader(title: '设置'),
+          AppCard(
+            child: Column(
+              children: [
+                if (AppConfig.enablePublicKitchens) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('公开厨房', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                            const SizedBox(height: 3),
+                            Text(
+                              _isPublic ? '所有人都能在首页看到并点菜' : '私密厨房：仅厨房成员可见，凭邀请码加入',
+                              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      CupertinoSwitch(
+                        value: _isPublic,
+                        activeTrackColor: AppColors.primary,
+                        onChanged: (v) => setState(() => _isPublic = v),
+                      ),
+                    ],
+                  ),
+                ] else
+                  const Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('共享范围', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                            SizedBox(height: 3),
+                            Text(
+                              '仅亲友凭邀请码加入 · 公开厨房暂未开放',
+                              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                const Divider(height: 24),
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('公开厨房', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                          SizedBox(height: 2),
+                          const Text('菜单与食材关联', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                          const SizedBox(height: 3),
                           Text(
-                            '关闭后仅厨房成员可见，朋友需凭邀请码加入',
-                            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                            _linkIngredients
+                                ? '开启后，食材过期或不足时在菜单提示'
+                                : '关闭后，菜单不校验家里食材余量与保质期',
+                            style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                           ),
                         ],
                       ),
                     ),
+                    const SizedBox(width: 12),
                     CupertinoSwitch(
-                      value: _isPublic,
+                      value: _linkIngredients,
                       activeTrackColor: AppColors.primary,
-                      onChanged: (v) => setState(() => _isPublic = v),
+                      onChanged: (v) => setState(() => _linkIngredients = v),
                     ),
                   ],
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 22),
           PrimaryPillButton(
             label: _isEdit ? '保存修改' : '创建厨房',
-            loading: _saving,
+            loading: _saving || _uploadingCover,
             onPressed: _save,
           ),
           if (_isEdit && widget.existing!.isOwner) ...[

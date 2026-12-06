@@ -17,6 +17,7 @@ class Kitchen {
   final String description;
   final String? coverPath;
   final bool isPublic;
+  final bool linkIngredients;
   final DateTime createdAt;
 
   // Optional membership context when fetched via my kitchens
@@ -32,6 +33,7 @@ class Kitchen {
     this.description = '',
     this.coverPath,
     this.isPublic = true,
+    this.linkIngredients = true,
     required this.createdAt,
     this.memberId,
     this.role,
@@ -41,7 +43,7 @@ class Kitchen {
 
   String get initial => name.trim().isEmpty ? '厨' : name.trim().substring(0, 1);
 
-  String get roleText => isOwner ? '主厨' : '共有人';
+  String get roleText => isOwner ? '主厨' : '搭档';
 
   String get scopeText => isPublic ? '公开厨房' : '私密厨房';
 
@@ -49,7 +51,9 @@ class Kitchen {
     String? name,
     String? description,
     String? coverPath,
+    bool clearCover = false,
     bool? isPublic,
+    bool? linkIngredients,
     int? memberId,
     String? role,
     String? myNickname,
@@ -60,8 +64,9 @@ class Kitchen {
       ownerId: ownerId,
       name: name ?? this.name,
       description: description ?? this.description,
-      coverPath: coverPath ?? this.coverPath,
+      coverPath: clearCover ? null : (coverPath ?? this.coverPath),
       isPublic: isPublic ?? this.isPublic,
+      linkIngredients: linkIngredients ?? this.linkIngredients,
       createdAt: createdAt,
       memberId: memberId ?? this.memberId,
       role: role ?? this.role,
@@ -85,6 +90,7 @@ class Kitchen {
       description: (json['description'] ?? '').toString(),
       coverPath: json['cover_path']?.toString(),
       isPublic: json['is_public'] != false,
+      linkIngredients: json['link_ingredients'] != false,
       createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ??
           DateTime.now(),
       memberId: memberId,
@@ -203,6 +209,8 @@ class Dish {
   final bool isRecipePublic;
   final bool isAvailable;
   final int sortOrder;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
 
   const Dish({
     required this.id,
@@ -218,6 +226,8 @@ class Dish {
     this.isRecipePublic = true,
     this.isAvailable = true,
     this.sortOrder = 0,
+    this.createdAt,
+    this.updatedAt,
   });
 
   String get initial => name.trim().isEmpty ? '菜' : name.trim().substring(0, 1);
@@ -243,6 +253,8 @@ class Dish {
     bool? isRecipePublic,
     bool? isAvailable,
     int? sortOrder,
+    DateTime? createdAt,
+    DateTime? updatedAt,
   }) {
     return Dish(
       id: id,
@@ -258,6 +270,8 @@ class Dish {
       isRecipePublic: isRecipePublic ?? this.isRecipePublic,
       isAvailable: isAvailable ?? this.isAvailable,
       sortOrder: sortOrder ?? this.sortOrder,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -290,6 +304,8 @@ class Dish {
       isRecipePublic: json['is_recipe_public'] != false,
       isAvailable: json['is_available'] != false,
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()),
+      updatedAt: DateTime.tryParse((json['updated_at'] ?? '').toString()),
     );
   }
 }
@@ -308,6 +324,7 @@ class Ingredient {
   final String unit;
   final double stock;
   final double alertThreshold;
+  final DateTime? expiresAt;
   final int sortOrder;
 
   const Ingredient({
@@ -317,10 +334,48 @@ class Ingredient {
     required this.unit,
     required this.stock,
     this.alertThreshold = 0,
+    this.expiresAt,
     this.sortOrder = 0,
   });
 
   bool get isLow => alertThreshold > 0 && stock <= alertThreshold;
+
+  int? get daysUntilExpiry {
+    final exp = expiresAt;
+    if (exp == null) return null;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final target = DateTime(exp.year, exp.month, exp.day);
+    return target.difference(today).inDays;
+  }
+
+  bool get isExpired {
+    final d = daysUntilExpiry;
+    return d != null && d < 0;
+  }
+
+  bool get isExpiringSoon {
+    final d = daysUntilExpiry;
+    return d != null && d >= 0 && d <= 2;
+  }
+
+  String get expiryDateText {
+    final exp = expiresAt;
+    if (exp == null) return '';
+    final m = exp.month.toString().padLeft(2, '0');
+    final d = exp.day.toString().padLeft(2, '0');
+    return '${exp.year}-$m-$d';
+  }
+
+  String get expiryStatusText {
+    final d = daysUntilExpiry;
+    if (d == null) return '';
+    if (d < 0) return '已过期 ${-d} 天';
+    if (d == 0) return '今天过期';
+    if (d == 1) return '明天过期';
+    if (d == 2) return '后天过期';
+    return '$expiryDateText 到期';
+  }
 
   String get stockText => _formatNum(stock);
   String get alertText => _formatNum(alertThreshold);
@@ -330,6 +385,8 @@ class Ingredient {
     String? unit,
     double? stock,
     double? alertThreshold,
+    DateTime? expiresAt,
+    bool clearExpiresAt = false,
     int? sortOrder,
   }) {
     return Ingredient(
@@ -339,6 +396,7 @@ class Ingredient {
       unit: unit ?? this.unit,
       stock: stock ?? this.stock,
       alertThreshold: alertThreshold ?? this.alertThreshold,
+      expiresAt: clearExpiresAt ? null : (expiresAt ?? this.expiresAt),
       sortOrder: sortOrder ?? this.sortOrder,
     );
   }
@@ -351,6 +409,7 @@ class Ingredient {
       unit: (json['unit'] ?? '份').toString(),
       stock: (json['stock'] as num?)?.toDouble() ?? 0,
       alertThreshold: (json['alert_threshold'] as num?)?.toDouble() ?? 0,
+      expiresAt: DateTime.tryParse((json['expires_at'] ?? '').toString()),
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
     );
   }
@@ -412,7 +471,7 @@ class StockLog {
       mode: (json['mode'] ?? 'delta').toString(),
       change: (json['change'] as num?)?.toDouble() ?? 0,
       balance: (json['balance'] as num?)?.toDouble() ?? 0,
-      reason: (json['reason'] ?? '库存变动').toString(),
+      reason: (json['reason'] ?? '用量变动').toString(),
       createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ??
           DateTime.now(),
     );
@@ -530,7 +589,7 @@ class KitchenOrder {
     if (status == 'pending' && ackedAt != null) {
       return const OrderStatusInfo(
         key: 'acked',
-        text: '大厨已收到',
+        text: '已看',
         tone: OrderTone.ack,
       );
     }
@@ -538,25 +597,25 @@ class KitchenOrder {
       case 'pending':
         return const OrderStatusInfo(
           key: 'pending',
-          text: '等大厨回复',
+          text: '待回复',
           tone: OrderTone.wait,
         );
       case 'accepted':
         return const OrderStatusInfo(
           key: 'accepted',
-          text: '大厨正在做',
+          text: '正在做',
           tone: OrderTone.doing,
         );
       case 'done':
         return const OrderStatusInfo(
           key: 'done',
-          text: '已出餐',
+          text: '已做好',
           tone: OrderTone.done,
         );
       case 'rejected':
         return const OrderStatusInfo(
           key: 'rejected',
-          text: '这单没做成',
+          text: '做不了',
           tone: OrderTone.off,
         );
       case 'cancelled':
@@ -577,10 +636,10 @@ class KitchenOrder {
   List<OrderStep> get steps {
     if (status == 'cancelled') {
       return [
-        OrderStep(key: 'sent', label: '已发送给大厨', at: createdAt, done: true),
+        OrderStep(key: 'sent', label: '已发送', at: createdAt, done: true),
         OrderStep(
           key: 'cancelled',
-          label: '点菜人已撤回',
+          label: '已撤回',
           at: cancelledAt,
           done: true,
         ),
@@ -588,12 +647,12 @@ class KitchenOrder {
     }
     if (status == 'rejected') {
       return [
-        OrderStep(key: 'sent', label: '已发送给大厨', at: createdAt, done: true),
+        OrderStep(key: 'sent', label: '已发送', at: createdAt, done: true),
         if (ackedAt != null)
-          OrderStep(key: 'acked', label: '大厨已收到', at: ackedAt, done: true),
+          OrderStep(key: 'acked', label: '对方已看', at: ackedAt, done: true),
         OrderStep(
           key: 'rejected',
-          label: '大厨回复做不了',
+          label: '暂做不了',
           at: decidedAt,
           done: true,
         ),
@@ -601,22 +660,22 @@ class KitchenOrder {
     }
     final accepted = status == 'accepted' || status == 'done';
     return [
-      OrderStep(key: 'sent', label: '已发送给大厨', at: createdAt, done: true),
+      OrderStep(key: 'sent', label: '已发送', at: createdAt, done: true),
       OrderStep(
         key: 'acked',
-        label: '大厨已收到',
+        label: '对方已看',
         at: ackedAt,
         done: ackedAt != null || accepted,
       ),
       OrderStep(
         key: 'accepted',
-        label: '大厨接单，开始做',
+        label: '开始制作',
         at: decidedAt,
         done: accepted,
       ),
       OrderStep(
         key: 'done',
-        label: '已出餐',
+        label: '已做好',
         at: doneAt,
         done: status == 'done',
       ),
@@ -796,26 +855,49 @@ class DishAvailability {
   final bool hasRecipe;
   final int? canMake;
   final List<DishShortageDetail> lacks;
+  final List<Ingredient> expiredIngredients;
+  final List<Ingredient> expiringSoonIngredients;
 
   const DishAvailability({
     required this.hasRecipe,
     required this.canMake,
     this.lacks = const [],
+    this.expiredIngredients = const [],
+    this.expiringSoonIngredients = const [],
   });
 
   bool get soldOut => canMake != null && canMake! <= 0;
+  bool get hasExpired => expiredIngredients.isNotEmpty;
+  bool get hasExpiringSoon => expiringSoonIngredients.isNotEmpty;
+  bool get blocked => soldOut || hasExpired;
 
   String get text {
+    if (hasExpired && soldOut) return '食材过期且不足';
+    if (hasExpired) return '食材已过期';
+    if (soldOut) return '食材不足';
+    if (hasExpiringSoon) {
+      return canMake != null ? '食材临期 · 还能做 $canMake 份' : '食材临期';
+    }
     if (canMake == null) return '';
-    return canMake! > 0 ? '还能做 $canMake 份' : '食材不足';
+    return '还能做 $canMake 份';
   }
 }
 
 class OrderAvailabilityCheck {
   final bool ok;
   final List<DishShortageDetail> problems;
+  final List<Ingredient> expiredIngredients;
+  final List<Ingredient> expiringSoonIngredients;
 
-  const OrderAvailabilityCheck({required this.ok, this.problems = const []});
+  const OrderAvailabilityCheck({
+    required this.ok,
+    this.problems = const [],
+    this.expiredIngredients = const [],
+    this.expiringSoonIngredients = const [],
+  });
+
+  bool get hasExpired => expiredIngredients.isNotEmpty;
+  bool get hasShortage => problems.isNotEmpty;
 }
 
 class AcceptOrderResult {
@@ -823,6 +905,87 @@ class AcceptOrderResult {
   final List<DishShortageDetail> problems;
 
   const AcceptOrderResult({required this.ok, this.problems = const []});
+}
+
+class DishRating {
+  final int id;
+  final int kitchenId;
+  final int dishId;
+  final int? orderId;
+  final String userId;
+  final String raterName;
+  final int score; // 1..5
+  final String comment;
+  final DateTime createdAt;
+
+  const DishRating({
+    required this.id,
+    required this.kitchenId,
+    required this.dishId,
+    this.orderId,
+    required this.userId,
+    required this.raterName,
+    required this.score,
+    this.comment = '',
+    required this.createdAt,
+  });
+
+  factory DishRating.fromJson(Map<String, dynamic> json) {
+    return DishRating(
+      id: (json['id'] as num).toInt(),
+      kitchenId: (json['kitchen_id'] as num).toInt(),
+      dishId: (json['dish_id'] as num).toInt(),
+      orderId: (json['order_id'] as num?)?.toInt(),
+      userId: (json['user_id'] ?? '').toString(),
+      raterName: (json['rater_name'] ?? '朋友').toString(),
+      score: ((json['score'] as num?)?.toInt() ?? 5).clamp(1, 5),
+      comment: (json['comment'] ?? '').toString(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ??
+          DateTime.now(),
+    );
+  }
+}
+
+class DishStats {
+  final int dishId;
+  final int kitchenId;
+  final String dishName;
+  final String kitchenName;
+  final double avgScore;
+  final int ratingCount;
+  final int orderCount;
+
+  const DishStats({
+    required this.dishId,
+    required this.kitchenId,
+    required this.dishName,
+    required this.kitchenName,
+    this.avgScore = 0,
+    this.ratingCount = 0,
+    this.orderCount = 0,
+  });
+
+  String get avgText => ratingCount > 0 ? avgScore.toStringAsFixed(1) : '--';
+}
+
+class KitchenRatingSummary {
+  final int kitchenId;
+  final String kitchenName;
+  final double avgScore;
+  final int ratingCount;
+  final int totalOrders;
+  final int dishCount;
+
+  const KitchenRatingSummary({
+    required this.kitchenId,
+    required this.kitchenName,
+    this.avgScore = 0,
+    this.ratingCount = 0,
+    this.totalOrders = 0,
+    this.dishCount = 0,
+  });
+
+  String get avgText => ratingCount > 0 ? avgScore.toStringAsFixed(1) : '--';
 }
 
 String _formatNum(double value) {

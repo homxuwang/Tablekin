@@ -16,7 +16,18 @@ abstract class KitchenBackend {
   Future<AppUser?> restoreSession();
   Future<AppUser> signInWithPassword(String email, String password);
   Future<AppUser> signUpWithPassword(String email, String password, {String? displayName});
+  Future<AppUser> signInWithApple({
+    required String identityToken,
+    String? displayName,
+    String? email,
+  });
+  Future<AppUser> signInWithGoogle({
+    required String idToken,
+    String? displayName,
+    String? email,
+  });
   Future<void> signOut();
+  Future<void> deleteAccount();
 
   // Optional Realtime subscription hook
   void subscribeLiveUpdates(void Function() onChanged);
@@ -30,7 +41,9 @@ abstract class KitchenBackend {
   Future<Kitchen> createKitchen({
     required String name,
     String description = '',
+    String? coverPath,
     bool isPublic = true,
+    bool linkIngredients = true,
     String nickname = '',
   });
   Future<Kitchen> updateKitchen(
@@ -38,6 +51,9 @@ abstract class KitchenBackend {
     required String name,
     required String description,
     required bool isPublic,
+    bool? linkIngredients,
+    String? coverPath,
+    bool clearCover = false,
   });
   Future<void> deleteKitchen(int kitchenId);
 
@@ -100,6 +116,7 @@ abstract class KitchenBackend {
 
   // Images
   Future<String> uploadDishImage(Uint8List bytes, String filename);
+  Future<String> uploadKitchenCover(Uint8List bytes, String filename);
   Future<Map<String, String>> signImageUrls(List<String> paths);
 
   // Ingredients & Recipes
@@ -110,12 +127,15 @@ abstract class KitchenBackend {
     required String unit,
     required double initialStock,
     double alertThreshold = 0,
+    DateTime? expiresAt,
   });
   Future<Ingredient> updateIngredient(
     int ingredientId, {
     required String name,
     required String unit,
     required double alertThreshold,
+    DateTime? expiresAt,
+    bool clearExpiresAt = false,
   });
   Future<void> deleteIngredient(int ingredientId);
   Future<double> adjustStock({
@@ -161,6 +181,23 @@ abstract class KitchenBackend {
   Future<Map<int, KitchenBadge>> fetchKitchenBadges(List<int> kitchenIds);
   Future<List<AppNotification>> fetchUnreadNotifications();
   Future<void> markNotificationsRead({List<int>? ids});
+
+  // Ratings & Statistics
+  Future<DishRating> submitDishRating({
+    required int kitchenId,
+    required int dishId,
+    int? orderId,
+    required int score,
+    String comment = '',
+    String raterName = '',
+  });
+  Future<List<DishRating>> fetchDishRatings({
+    int? kitchenId,
+    int? dishId,
+    int? orderId,
+  });
+  Future<List<DishStats>> fetchDishStats({int? kitchenId});
+  Future<List<KitchenRatingSummary>> fetchAllKitchenStats();
 
   /// Demo-only helper to simulate a friend placing an order to your kitchen.
   Future<KitchenOrder?> simulateFriendOrder() async => null;

@@ -42,24 +42,69 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
     }
   }
 
+  Future<DateTime?> _pickExpiryDate(DateTime? current) async {
+    final now = DateTime.now();
+    DateTime temp = current ?? now.add(const Duration(days: 3));
+    DateTime? picked;
+    await showCupertinoModalPopup<void>(
+      context: context,
+      builder: (ctx) => Container(
+        height: 280,
+        color: AppColors.surface,
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                CupertinoButton(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+                CupertinoButton(
+                  onPressed: () {
+                    picked = DateTime(temp.year, temp.month, temp.day);
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('确定', style: TextStyle(fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ),
+            Expanded(
+              child: CupertinoDatePicker(
+                mode: CupertinoDatePickerMode.date,
+                initialDateTime: temp,
+                minimumDate: now.subtract(const Duration(days: 365)),
+                maximumDate: now.add(const Duration(days: 365 * 3)),
+                onDateTimeChanged: (d) => temp = d,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return picked;
+  }
+
   Future<void> _openEditor([Ingredient? existing]) async {
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final unitCtrl = TextEditingController(text: existing?.unit ?? '克');
     final stockCtrl = TextEditingController(text: existing == null ? '0' : existing.stockText);
     final alertCtrl = TextEditingController(text: existing?.alertText ?? '0');
+    DateTime? expiresAt = existing?.expiresAt;
+    bool clearedExpiry = false;
 
     final saved = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) {
         bool saving = false;
         String? localErr;
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
+            final expiryLabel = expiresAt == null
+                ? '不设置'
+                : '${expiresAt!.year}-${expiresAt!.month.toString().padLeft(2, '0')}-${expiresAt!.day.toString().padLeft(2, '0')}';
             return Padding(
               padding: EdgeInsets.fromLTRB(
                 20,
@@ -81,7 +126,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   Text(
                     existing == null ? '新增食材' : '编辑食材',
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
@@ -102,7 +147,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                     TextField(
                       controller: stockCtrl,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: '初始库存', hintText: '0'),
+                      decoration: const InputDecoration(labelText: '家里现有数量', hintText: '0'),
                     ),
                   ],
                   const SizedBox(height: 10),
@@ -110,8 +155,51 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                     controller: alertCtrl,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: const InputDecoration(
-                      labelText: '低库存预警线（填 0 不提醒）',
+                      labelText: '快用完提醒线（填 0 不提醒）',
                       hintText: '例如：200',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: AppColors.surfaceSoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        const Text('过期日期（选填）', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                        const Spacer(),
+                        GestureDetector(
+                          onTap: () async {
+                            final picked = await _pickExpiryDate(expiresAt);
+                            if (picked != null) {
+                              setSheetState(() {
+                                expiresAt = picked;
+                                clearedExpiry = false;
+                              });
+                            }
+                          },
+                          child: Text(
+                            expiryLabel,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: expiresAt != null ? AppColors.textPrimary : AppColors.textMuted,
+                            ),
+                          ),
+                        ),
+                        if (expiresAt != null) ...[
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () => setSheetState(() {
+                              expiresAt = null;
+                              clearedExpiry = true;
+                            }),
+                            child: const Icon(CupertinoIcons.xmark_circle_fill, size: 17, color: AppColors.textMuted),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -140,6 +228,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                             unit: unit.isEmpty ? '份' : unit,
                             initialStock: initial,
                             alertThreshold: alert,
+                            expiresAt: expiresAt,
                           );
                         } else {
                           await backend.updateIngredient(
@@ -147,6 +236,8 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                             name: name,
                             unit: unit.isEmpty ? '份' : unit,
                             alertThreshold: alert,
+                            expiresAt: expiresAt,
+                            clearExpiresAt: clearedExpiry,
                           );
                         }
                         if (ctx.mounted) Navigator.pop(ctx, true);
@@ -182,7 +273,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) {
         bool busy = false;
@@ -195,13 +286,24 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.border,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
                   Text(
-                    '${isDelta ? '入库' : '盘点'} · ${item.name}',
+                    '${isDelta ? '添食材' : '改余量'} · ${item.name}',
                     style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '当前库存：${item.stockText}${item.unit}',
+                    '当前余量：${item.stockText}${item.unit}',
                     style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
                   ),
                   const SizedBox(height: 14),
@@ -211,8 +313,8 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                     autofocus: true,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     decoration: InputDecoration(
-                      labelText: isDelta ? '本次新增数量（${item.unit}）' : '盘点后实际库存（${item.unit}）',
-                      hintText: isDelta ? '例如：500' : '输入当前实际剩余量',
+                      labelText: isDelta ? '新增数量（${item.unit}）' : '实际余量（${item.unit}）',
+                      hintText: isDelta ? '例如：500' : '输入当前余量',
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -220,12 +322,12 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                     controller: reasonCtrl,
                     decoration: InputDecoration(
                       labelText: '备注（选填）',
-                      hintText: isDelta ? '例如：超市补货' : '例如：冰箱清点',
+                      hintText: isDelta ? '例如：买菜' : '例如：核对余量',
                     ),
                   ),
                   const SizedBox(height: 18),
                   PrimaryPillButton(
-                    label: isDelta ? '确认入库' : '确认盘点',
+                    label: isDelta ? '确认添加' : '保存余量',
                     loading: busy,
                     onPressed: () async {
                       final val = double.tryParse(valueCtrl.text.trim());
@@ -264,7 +366,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
 
     if (ok == true) {
       await _load();
-      if (mounted) showAppToast(context, isDelta ? '入库成功' : '盘点已更新');
+      if (mounted) showAppToast(context, isDelta ? '已添加' : '已更新');
     }
   }
 
@@ -273,7 +375,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) {
         return FutureBuilder<List<StockLog>>(
@@ -287,7 +389,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${item.name} · 库存明细',
+                      '${item.name} · 增减记录',
                       style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 12),
@@ -336,7 +438,7 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                                         style: TextStyle(
                                           fontSize: 15,
                                           fontWeight: FontWeight.w700,
-                                          color: log.isPositive ? AppColors.doingText : AppColors.danger,
+                                          color: log.isPositive ? AppColors.textPrimary : AppColors.danger,
                                         ),
                                       ),
                                       Text(
@@ -359,6 +461,39 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
         );
       },
     );
+  }
+
+  Future<void> _showMoreSheet(Ingredient item) async {
+    final action = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text(item.name),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'logs'),
+            child: const Text('查看增减记录'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'edit'),
+            child: const Text('编辑食材信息'),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.pop(ctx, 'delete'),
+            child: const Text('删除食材'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'logs') _showLogs(item);
+    if (action == 'edit') _openEditor(item);
+    if (action == 'delete') _deleteItem(item);
   }
 
   Future<void> _deleteItem(Ingredient item) async {
@@ -390,123 +525,111 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
   @override
   Widget build(BuildContext context) {
     final lowItems = _list.where((e) => e.isLow).toList();
+    final expiredItems = _list.where((e) => e.isExpired).toList();
+    final soonItems = _list.where((e) => e.isExpiringSoon).toList();
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('食材仓库'),
+        title: const Text('家里食材'),
         actions: [
           CupertinoButton(
             padding: const EdgeInsets.symmetric(horizontal: 14),
             onPressed: () => _openEditor(),
-            child: const Text('＋ 新增', style: TextStyle(fontWeight: FontWeight.w600)),
+            child: const Text('新增', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
           ),
         ],
       ),
       body: _loading
           ? const Center(child: CupertinoActivityIndicator())
           : RefreshIndicator(
+              color: AppColors.primary,
               onRefresh: _load,
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 44),
                 children: [
                   if (_error != null) InfoBanner(message: _error!),
-                  if (lowItems.isNotEmpty)
+                  if (expiredItems.isNotEmpty || soonItems.isNotEmpty) ...[
                     AppCard(
-                      color: AppColors.waitBg,
-                      border: Border.all(color: AppColors.primaryBorder),
+                      color: expiredItems.isNotEmpty ? AppColors.dangerBg : AppColors.accentSoft,
+                      border: Border.all(
+                        color: expiredItems.isNotEmpty ? AppColors.dangerBorder : AppColors.accentBorder,
+                        width: 0.8,
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '该补货了（${lowItems.length} 种）',
-                            style: const TextStyle(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.waitText,
+                            expiredItems.isNotEmpty
+                                ? '食材已过期 · ${expiredItems.length} 种'
+                                : '食材临期 · ${soonItems.length} 种',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: expiredItems.isNotEmpty ? AppColors.danger : AppColors.textPrimary,
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: lowItems
-                                .map(
-                                  (i) => SmallTag(
-                                    label: '${i.name} · ${i.stockText}${i.unit}',
-                                    bg: Colors.white,
-                                    fg: AppColors.waitText,
-                                  ),
-                                )
-                                .toList(),
+                          const SizedBox(height: 6),
+                          if (expiredItems.isNotEmpty)
+                            Text(
+                              expiredItems.map((i) => '${i.name}（${i.expiryStatusText}）').join('、'),
+                              style: const TextStyle(fontSize: 13, color: AppColors.textPrimary, height: 1.45),
+                            ),
+                          if (soonItems.isNotEmpty) ...[
+                            if (expiredItems.isNotEmpty) const SizedBox(height: 4),
+                            Text(
+                              '临期：${soonItems.map((i) => '${i.name}（${i.expiryStatusText}）').join('、')}',
+                              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.4),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (lowItems.isNotEmpty)
+                    AppCard(
+                      color: AppColors.accentSoft,
+                      border: Border.all(color: AppColors.accentBorder, width: 0.8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '快用完了 · ${lowItems.length} 种',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.accent,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            lowItems.map((i) => '${i.name}（剩 ${i.stockText}${i.unit}）').join('、'),
+                            style: const TextStyle(fontSize: 13, color: AppColors.textPrimary, height: 1.45),
                           ),
                         ],
                       ),
                     ),
-                  SectionHeader(title: '所有食材（${_list.length}）'),
+                  SectionHeader(title: '所有食材 · ${_list.length}'),
                   if (_list.isEmpty)
                     EmptyStateView(
                       icon: CupertinoIcons.cube_box,
                       title: '还没有食材',
-                      subtitle: '先添加常用食材，再挂到菜品配方里，系统会自动计算可做份数。',
+                      subtitle: '添加食材并在菜品里关联用量，即可自动计算可做份数。',
                       action: PrimaryPillButton(
-                        label: '＋ 新增食材',
+                        label: '新增食材',
                         onPressed: () => _openEditor(),
                       ),
                     )
                   else
-                    ..._list.map(
-                      (item) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: AppCard(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      item.name,
-                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                                    ),
-                                  ),
-                                  Text(
-                                    item.stockText,
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                      fontWeight: FontWeight.w700,
-                                      color: item.isLow ? AppColors.danger : AppColors.textPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    item.unit,
-                                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                                  ),
-                                ],
-                              ),
-                              if (item.isLow) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  '低于预警线 ${item.alertText}${item.unit}，记得补货',
-                                  style: const TextStyle(fontSize: 12.5, color: AppColors.danger),
-                                ),
-                              ],
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
-                                children: [
-                                  _actionChip('入库', primary: true, onTap: () => _adjustStock(item, 'delta')),
-                                  _actionChip('盘点', onTap: () => _adjustStock(item, 'recount')),
-                                  _actionChip('明细', onTap: () => _showLogs(item)),
-                                  _actionChip('编辑', onTap: () => _openEditor(item)),
-                                  _actionChip('删除', danger: true, onTap: () => _deleteItem(item)),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
+                    AppCard(
+                      padding: EdgeInsets.zero,
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < _list.length; i++) ...[
+                            if (i > 0) const Divider(indent: 16),
+                            _buildIngredientRow(_list[i]),
+                          ],
+                        ],
                       ),
                     ),
                 ],
@@ -515,38 +638,102 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
     );
   }
 
-  Widget _actionChip(String label, {bool primary = false, bool danger = false, required VoidCallback onTap}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: primary
-              ? AppColors.primaryLight
-              : danger
-                  ? AppColors.dangerBg
-                  : AppColors.surfaceSoft,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: primary
-                ? AppColors.primaryBorder
-                : danger
-                    ? AppColors.dangerBorder
-                    : AppColors.border,
+  Widget _buildIngredientRow(Ingredient item) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (item.isExpired) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(color: AppColors.danger, shape: BoxShape.circle),
+                      ),
+                    ] else if (item.isLow) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  item.isLow
+                      ? '剩 ${item.stockText}${item.unit} · 低于 ${item.alertText}${item.unit}'
+                      : '剩 ${item.stockText}${item.unit}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: item.isLow ? AppColors.accent : AppColors.textSecondary,
+                  ),
+                ),
+                if (item.expiresAt != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    item.expiryStatusText,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: item.isExpired || item.isExpiringSoon ? FontWeight.w600 : FontWeight.w400,
+                      color: item.isExpired
+                          ? AppColors.danger
+                          : (item.isExpiringSoon ? AppColors.textPrimary : AppColors.textMuted),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w600,
-            color: primary
-                ? AppColors.primary
-                : danger
-                    ? AppColors.danger
-                    : AppColors.textSecondary,
+          GestureDetector(
+            onTap: () => _adjustStock(item, 'delta'),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.primary,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: const Text(
+                '添食材',
+                style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+              ),
+            ),
           ),
-        ),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: () => _adjustStock(item, 'recount'),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.surfaceSoft,
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: const Text(
+                '改余量',
+                style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: const Icon(CupertinoIcons.ellipsis, size: 18, color: AppColors.textMuted),
+            onPressed: () => _showMoreSheet(item),
+          ),
+        ],
       ),
     );
   }

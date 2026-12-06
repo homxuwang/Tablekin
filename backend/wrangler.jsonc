@@ -1,0 +1,40 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tablekin-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01
+    }
+  },
+  "vars": {
+    // 初版关闭公开厨房广场，仅允许亲友凭邀请码共享；后期改为 "true" 即可放开
+    "ENABLE_PUBLIC_KITCHENS": "false",
+    // iOS Bundle ID，用于校验 Sign in with Apple 的 audience
+    "APPLE_BUNDLE_ID": "com.tablekin.tablekin",
+    // Google Sign-In Client IDs（多个用逗号分隔，iOS / Web Client ID）
+    "GOOGLE_CLIENT_IDS": ""
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tablekin-db",
+      "database_id": "ad422cf1-acb1-4312-b3ae-b88371740c16",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "IMAGES",
+      "bucket_name": "tablekin-images"
+    }
+  ]
+}

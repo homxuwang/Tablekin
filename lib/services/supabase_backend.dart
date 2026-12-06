@@ -66,9 +66,47 @@ class SupabaseKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<AppUser> signInWithApple({
+    required String identityToken,
+    String? displayName,
+    String? email,
+  }) async {
+    final res = await client.auth.signInWithIdToken(
+      provider: OAuthProvider.apple,
+      idToken: identityToken,
+    );
+    final mapped = _mapUser(res.user);
+    if (mapped == null) throw Exception('not_signed_in');
+    return mapped;
+  }
+
+  @override
+  Future<AppUser> signInWithGoogle({
+    required String idToken,
+    String? displayName,
+    String? email,
+  }) async {
+    final res = await client.auth.signInWithIdToken(
+      provider: OAuthProvider.google,
+      idToken: idToken,
+    );
+    final mapped = _mapUser(res.user);
+    if (mapped == null) throw Exception('not_signed_in');
+    return mapped;
+  }
+
+  @override
   Future<void> signOut() async {
     unsubscribeLiveUpdates();
     await client.auth.signOut();
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    final uid = _requireUid();
+    await client.from('kitchens').delete().eq('owner_id', uid);
+    await client.from('kitchen_members').delete().eq('user_id', uid);
+    await signOut();
   }
 
   @override
@@ -117,7 +155,7 @@ class SupabaseKitchenBackend implements KitchenBackend {
     final rows = await client
         .from('kitchen_members')
         .select(
-          'id, role, nickname, kitchen_id, kitchen:kitchens(id, name, description, cover_path, is_public, owner_id, created_at)',
+          'id, role, nickname, kitchen_id, kitchen:kitchens(id, name, description, cover_path, is_public, link_ingredients, owner_id, created_at)',
         )
         .eq('user_id', uid)
         .order('id', ascending: true);
@@ -205,7 +243,9 @@ class SupabaseKitchenBackend implements KitchenBackend {
   Future<Kitchen> createKitchen({
     required String name,
     String description = '',
+    String? coverPath,
     bool isPublic = true,
+    bool linkIngredients = true,
     String nickname = '',
   }) async {
     _requireUid();
@@ -213,11 +253,16 @@ class SupabaseKitchenBackend implements KitchenBackend {
       'p_name': name.trim(),
       'p_description': description.trim().isEmpty ? null : description.trim(),
       'p_is_public': isPublic,
-      'p_cover_path': null,
+      'p_cover_path': (coverPath != null && coverPath.isNotEmpty) ? coverPath : null,
       'p_nickname': nickname.trim().isEmpty ? null : nickname.trim(),
     });
     final map = Map<String, dynamic>.from(data as Map);
     final kitchenId = (map['kitchen_id'] as num).toInt();
+    if (!linkIngredients) {
+      try {
+        await client.from('kitchens').update({'link_ingredients': false}).eq('id', kitchenId);
+      } catch (_) {}
+    }
     final created = await fetchKitchen(kitchenId);
     if (created == null) throw Exception('厨房创建失败，请重试');
     return created;
@@ -229,15 +274,27 @@ class SupabaseKitchenBackend implements KitchenBackend {
     required String name,
     required String description,
     required bool isPublic,
+    bool? linkIngredients,
+    String? coverPath,
+    bool clearCover = false,
   }) async {
     final uid = _requireUid();
+    final payload = <String, dynamic>{
+      'name': name.trim(),
+      'description': description.trim().isEmpty ? null : description.trim(),
+      'is_public': isPublic,
+    };
+    if (linkIngredients != null) {
+      payload['link_ingredients'] = linkIngredients;
+    }
+    if (clearCover) {
+      payload['cover_path'] = null;
+    } else if (coverPath != null) {
+      payload['cover_path'] = coverPath.isEmpty ? null : coverPath;
+    }
     final rows = await client
         .from('kitchens')
-        .update({
-          'name': name.trim(),
-          'description': description.trim().isEmpty ? null : description.trim(),
-          'is_public': isPublic,
-        })
+        .update(payload)
         .eq('id', kitchenId)
         .select();
     if ((rows as List).isEmpty) throw Exception('没有厨房被修改，可能你没有管理权限');
@@ -525,6 +582,19 @@ class SupabaseKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<String> uploadKitchenCover(Uint8List bytes, String filename) async {
+    final uid = _requireUid();
+    final ext = filename.contains('.') ? filename.split('.').last.toLowerCase() : 'jpg';
+    final path = '$uid/kitchens/${DateTime.now().millisecondsSinceEpoch}.$ext';
+    await client.storage.from('dish-images').uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(contentType: ext == 'png' ? 'image/png' : 'image/jpeg'),
+        );
+    return path;
+  }
+
+  @override
   Future<Map<String, String>> signImageUrls(List<String> paths) async {
     final unique = paths.where((p) => p.isNotEmpty).toSet().toList();
     if (unique.isEmpty) return {};
@@ -550,6 +620,9 @@ class SupabaseKitchenBackend implements KitchenBackend {
         .toList();
   }
 
+  String _isoDate(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
   @override
   Future<Ingredient> createIngredient({
     required int kitchenId,
@@ -557,18 +630,20 @@ class SupabaseKitchenBackend implements KitchenBackend {
     required String unit,
     required double initialStock,
     double alertThreshold = 0,
+    DateTime? expiresAt,
   }) async {
     final uid = _requireUid();
-    final rows = await client
-        .from('ingredients')
-        .insert({
-          'kitchen_id': kitchenId,
-          'owner_id': uid,
-          'name': name.trim(),
-          'unit': unit.trim().isEmpty ? '份' : unit.trim(),
-          'alert_threshold': alertThreshold,
-        })
-        .select();
+    final payload = <String, dynamic>{
+      'kitchen_id': kitchenId,
+      'owner_id': uid,
+      'name': name.trim(),
+      'unit': unit.trim().isEmpty ? '份' : unit.trim(),
+      'alert_threshold': alertThreshold,
+    };
+    if (expiresAt != null) {
+      payload['expires_at'] = _isoDate(expiresAt);
+    }
+    final rows = await client.from('ingredients').insert(payload).select();
     var created = Ingredient.fromJson(Map<String, dynamic>.from((rows as List).first as Map));
     if (initialStock > 0) {
       final balance = await adjustStock(
@@ -576,7 +651,7 @@ class SupabaseKitchenBackend implements KitchenBackend {
         mode: 'recount',
         value: initialStock,
         expectedStock: 0,
-        reason: '新建食材初始库存',
+        reason: '初始记录',
         requestId: 'initial-${created.id}',
       );
       created = created.copyWith(stock: balance);
@@ -590,17 +665,21 @@ class SupabaseKitchenBackend implements KitchenBackend {
     required String name,
     required String unit,
     required double alertThreshold,
+    DateTime? expiresAt,
+    bool clearExpiresAt = false,
   }) async {
     _requireUid();
-    final rows = await client
-        .from('ingredients')
-        .update({
-          'name': name.trim(),
-          'unit': unit.trim(),
-          'alert_threshold': alertThreshold,
-        })
-        .eq('id', ingredientId)
-        .select();
+    final payload = <String, dynamic>{
+      'name': name.trim(),
+      'unit': unit.trim(),
+      'alert_threshold': alertThreshold,
+    };
+    if (clearExpiresAt) {
+      payload['expires_at'] = null;
+    } else if (expiresAt != null) {
+      payload['expires_at'] = _isoDate(expiresAt);
+    }
+    final rows = await client.from('ingredients').update(payload).eq('id', ingredientId).select();
     return Ingredient.fromJson(Map<String, dynamic>.from((rows as List).first as Map));
   }
 
@@ -738,7 +817,7 @@ class SupabaseKitchenBackend implements KitchenBackend {
     final map = Map<String, dynamic>.from(data as Map);
     final orderId = (map['order_id'] as num).toInt();
     final created = await fetchOrder(orderId);
-    if (created == null) throw Exception('下单失败，请重试');
+    if (created == null) throw Exception('发送失败，请重试');
     return created;
   }
 
@@ -930,6 +1009,124 @@ class SupabaseKitchenBackend implements KitchenBackend {
       'p_ids': ids,
       'p_kitchen_id': null,
     });
+  }
+
+  @override
+  Future<DishRating> submitDishRating({
+    required int kitchenId,
+    required int dishId,
+    int? orderId,
+    required int score,
+    String comment = '',
+    String raterName = '',
+  }) async {
+    final uid = _requireUid();
+    final name = raterName.trim().isNotEmpty
+        ? raterName.trim()
+        : (currentUser?.displayName ?? '朋友');
+    final payload = <String, dynamic>{
+      'kitchen_id': kitchenId,
+      'dish_id': dishId,
+      'order_id': orderId,
+      'user_id': uid,
+      'rater_name': name,
+      'score': score.clamp(1, 5),
+      'comment': comment.trim().isEmpty ? null : comment.trim(),
+      'updated_at': DateTime.now().toIso8601String(),
+    };
+    final rows = await client
+        .from('dish_ratings')
+        .upsert(payload, onConflict: 'user_id,dish_id,order_id')
+        .select();
+    return DishRating.fromJson(Map<String, dynamic>.from((rows as List).first as Map));
+  }
+
+  @override
+  Future<List<DishRating>> fetchDishRatings({
+    int? kitchenId,
+    int? dishId,
+    int? orderId,
+  }) async {
+    _requireUid();
+    var query = client.from('dish_ratings').select('*');
+    if (kitchenId != null) query = query.eq('kitchen_id', kitchenId);
+    if (dishId != null) query = query.eq('dish_id', dishId);
+    if (orderId != null) query = query.eq('order_id', orderId);
+    final rows = await query.order('created_at', ascending: false).limit(200);
+    return (rows as List)
+        .map((e) => DishRating.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  @override
+  Future<List<DishStats>> fetchDishStats({int? kitchenId}) async {
+    _requireUid();
+    final kitchens = await searchKitchens();
+    final myKitchens = await fetchMyKitchens();
+    final kitchenMap = <int, Kitchen>{
+      for (final k in kitchens) k.id: k,
+      for (final k in myKitchens) k.id: k,
+    };
+
+    var dishQuery = client.from('dishes').select('*');
+    if (kitchenId != null) {
+      dishQuery = dishQuery.eq('kitchen_id', kitchenId);
+    } else {
+      dishQuery = dishQuery.eq('is_public', true);
+    }
+    final dishRows = await dishQuery.limit(200);
+    final dishes = (dishRows as List)
+        .map((e) => Dish.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    final ratings = await fetchDishRatings(kitchenId: kitchenId);
+
+    final list = dishes.map((d) {
+      final dRatings = ratings.where((r) => r.dishId == d.id).toList();
+      final avg = dRatings.isEmpty
+          ? 0.0
+          : dRatings.fold<int>(0, (s, r) => s + r.score) / dRatings.length;
+      return DishStats(
+        dishId: d.id,
+        kitchenId: d.kitchenId,
+        dishName: d.name,
+        kitchenName: kitchenMap[d.kitchenId]?.name ?? '',
+        avgScore: avg,
+        ratingCount: dRatings.length,
+        orderCount: 0,
+      );
+    }).toList();
+    list.sort((a, b) => b.avgScore.compareTo(a.avgScore));
+    return list;
+  }
+
+  @override
+  Future<List<KitchenRatingSummary>> fetchAllKitchenStats() async {
+    _requireUid();
+    final publicKitchens = await searchKitchens();
+    final myKitchens = await fetchMyKitchens();
+    final allMap = <int, Kitchen>{
+      for (final k in publicKitchens) k.id: k,
+      for (final k in myKitchens) k.id: k,
+    };
+    final allRatings = await fetchDishRatings();
+    final dishCounts = await countPublicDishes(allMap.keys.toList());
+
+    final list = allMap.values.map((k) {
+      final kRatings = allRatings.where((r) => r.kitchenId == k.id).toList();
+      final avg = kRatings.isEmpty
+          ? 0.0
+          : kRatings.fold<int>(0, (s, r) => s + r.score) / kRatings.length;
+      return KitchenRatingSummary(
+        kitchenId: k.id,
+        kitchenName: k.name,
+        avgScore: avg,
+        ratingCount: kRatings.length,
+        totalOrders: 0,
+        dishCount: dishCounts[k.id] ?? 0,
+      );
+    }).toList();
+    list.sort((a, b) => b.avgScore.compareTo(a.avgScore));
+    return list;
   }
 
   @override

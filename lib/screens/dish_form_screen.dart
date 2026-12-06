@@ -36,6 +36,7 @@ class _DishFormScreenState extends State<DishFormScreen> {
   bool _isPublic = true;
   bool _isRecipePublic = true;
   bool _isAvailable = true;
+  bool _linkIngredients = true;
 
   bool _loading = true;
   bool _saving = false;
@@ -76,6 +77,7 @@ class _DishFormScreenState extends State<DishFormScreen> {
   Future<void> _loadMeta() async {
     try {
       final backend = AppStateScope.read(context).backend;
+      final kitchen = await backend.fetchKitchen(widget.kitchenId);
       final cats = await backend.fetchCategories(widget.kitchenId);
       final ings = await backend.fetchIngredients(widget.kitchenId);
       final tags = await backend.listKitchenTags(kitchenId: widget.kitchenId);
@@ -101,6 +103,7 @@ class _DishFormScreenState extends State<DishFormScreen> {
       }
       if (!mounted) return;
       setState(() {
+        _linkIngredients = kitchen?.linkIngredients ?? true;
         _categories = cats;
         _ingredients = ings;
         _tagSuggestions = tags;
@@ -117,6 +120,21 @@ class _DishFormScreenState extends State<DishFormScreen> {
     }
   }
 
+  void _appendRecipeStep() {
+    final current = _recipeCtrl.text.trimRight();
+    final lines = current.isEmpty
+        ? <String>[]
+        : current.split('\n').where((l) => l.trim().isNotEmpty).toList();
+    final nextNum = lines.length + 1;
+    final updated = current.isEmpty ? '$nextNum. ' : '$current\n$nextNum. ';
+    setState(() {
+      _recipeCtrl.value = TextEditingValue(
+        text: updated,
+        selection: TextSelection.collapsed(offset: updated.length),
+      );
+    });
+  }
+
   void _addTag(String raw) {
     final cleaned = raw.trim().replaceAll(RegExp(r'[,，"\x27]'), '');
     if (cleaned.isEmpty || _tags.contains(cleaned) || _tags.length >= 12) return;
@@ -128,12 +146,35 @@ class _DishFormScreenState extends State<DishFormScreen> {
 
   Future<void> _pickImage() async {
     if (_imagePaths.length >= 9 || _uploading) return;
+    final source = await showCupertinoModalPopup<ImageSource>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: const Text('上传菜品照片'),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, ImageSource.gallery),
+            child: const Text('从相册选择'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, ImageSource.camera),
+            child: const Text('拍摄照片'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
     final picker = ImagePicker();
-    final picked = await picker.pickImage(source: ImageSource.gallery, maxWidth: 1440, imageQuality: 85);
+    final picked = await picker.pickImage(source: source, maxWidth: 1440, imageQuality: 85);
     if (picked == null || !mounted) return;
     setState(() => _uploading = true);
     try {
       final bytes = await picked.readAsBytes();
+      if (!mounted) return;
       final backend = AppStateScope.read(context).backend;
       final path = await backend.uploadDishImage(bytes, picked.name);
       final signed = await backend.signImageUrls([path]);
@@ -155,7 +196,7 @@ class _DishFormScreenState extends State<DishFormScreen> {
         .where((i) => !_recipeRows.any((r) => r.ingredient.id == i.id))
         .toList();
     if (available.isEmpty) {
-      showAppToast(context, '所有食材都已添加，或请先去食材仓库新增食材');
+      showAppToast(context, '所有食材都已添加，或请先去「家里食材」里新增');
       return;
     }
     final selected = await showCupertinoModalPopup<Ingredient>(
@@ -166,7 +207,9 @@ class _DishFormScreenState extends State<DishFormScreen> {
             .map(
               (i) => CupertinoActionSheetAction(
                 onPressed: () => Navigator.pop(ctx, i),
-                child: Text('${i.name}（${i.unit}）'),
+                child: Text(
+                  '${i.name}（剩 ${i.stockText}${i.unit}${i.isExpired ? ' · 已过期' : ''}）',
+                ),
               ),
             )
             .toList(),
@@ -321,10 +364,47 @@ class _DishFormScreenState extends State<DishFormScreen> {
                         maxLines: 2,
                         maxLength: 200,
                         decoration: const InputDecoration(
-                          labelText: '一句话简介（选填）',
-                          hintText: '口味、分量、适合什么场合',
+                          labelText: '简介（选填）',
+                          hintText: '口味或分量',
                           counterText: '',
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+
+                SectionHeader(
+                  title: '做法步骤',
+                  trailing: GestureDetector(
+                    onTap: _appendRecipeStep,
+                    child: const Text(
+                      '+ 添加一步',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextField(
+                        controller: _recipeCtrl,
+                        maxLines: 6,
+                        minLines: 4,
+                        decoration: const InputDecoration(
+                          hintText: '写下这道菜的做法，方便自己翻看或分享给家人\n例如：\n1. 食材切块焯水\n2. 热锅翻炒调味收汁',
+                        ),
+                      ),
+                      const Divider(height: 22),
+                      _switchTile(
+                        '公开做法',
+                        '关闭后别人只看菜名，看不到做法',
+                        _isRecipePublic,
+                        (v) => setState(() => _isRecipePublic = v),
                       ),
                     ],
                   ),
@@ -461,28 +541,51 @@ class _DishFormScreenState extends State<DishFormScreen> {
                   ),
                 ),
 
-                const SectionHeader(title: '每份用料（自动算库存是否足够）'),
+                const SectionHeader(title: '每份用料'),
                 AppCard(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (!_linkIngredients) ...[
+                        const Text(
+                          '当前厨房未开启「菜单与食材关联」，可在厨房管理中开启',
+                          style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
                       if (_recipeRows.isEmpty)
                         const Text(
-                          '不挂用料时，这道菜默认始终可点、不做库存拦截。',
+                          '不填用料时默认随时可点。',
                           style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                         )
                       else
                         ..._recipeRows.asMap().entries.map((entry) {
                           final idx = entry.key;
                           final row = entry.value;
+                          final ing = row.ingredient;
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: Row(
                               children: [
                                 Expanded(
-                                  child: Text(
-                                    '${row.ingredient.name}（${row.ingredient.unit}）',
-                                    style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${ing.name}（${ing.unit}）',
+                                        style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
+                                      ),
+                                      if (ing.isExpired || ing.isLow)
+                                        Text(
+                                          ing.isExpired
+                                              ? ing.expiryStatusText
+                                              : '当前剩 ${ing.stockText}${ing.unit}',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: ing.isExpired ? AppColors.danger : AppColors.textMuted,
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                 ),
                                 SizedBox(
@@ -521,17 +624,6 @@ class _DishFormScreenState extends State<DishFormScreen> {
                   ),
                 ),
 
-                const SectionHeader(title: '菜谱步骤'),
-                AppCard(
-                  child: TextField(
-                    controller: _recipeCtrl,
-                    maxLines: 5,
-                    decoration: const InputDecoration(
-                      hintText: '写下用料、火候和步骤，朋友也能学着做…',
-                    ),
-                  ),
-                ),
-
                 const SectionHeader(title: '可见性与状态'),
                 AppCard(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -539,9 +631,7 @@ class _DishFormScreenState extends State<DishFormScreen> {
                     children: [
                       _switchTile('在菜单里公开', '关闭后仅厨房成员可见', _isPublic, (v) => setState(() => _isPublic = v)),
                       const Divider(),
-                      _switchTile('公开菜谱', '关闭后别人只看菜名，看不到做法', _isRecipePublic, (v) => setState(() => _isRecipePublic = v)),
-                      const Divider(),
-                      _switchTile('今日在售', '关闭后标注为「已下架」', _isAvailable, (v) => setState(() => _isAvailable = v)),
+                      _switchTile('今日可点', '关闭后标注为「暂不做」', _isAvailable, (v) => setState(() => _isAvailable = v)),
                     ],
                   ),
                 ),

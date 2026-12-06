@@ -16,6 +16,7 @@ class CartScreen extends StatefulWidget {
   final List<Dish> dishes;
   final List<Ingredient> ingredients;
   final List<DishIngredient> recipes;
+  final bool linkIngredients;
 
   const CartScreen({
     super.key,
@@ -24,6 +25,7 @@ class CartScreen extends StatefulWidget {
     required this.dishes,
     required this.ingredients,
     required this.recipes,
+    this.linkIngredients = true,
   });
 
   @override
@@ -188,7 +190,7 @@ class _CartScreenState extends State<CartScreen> {
       state.clearCart(widget.kitchenId);
       await state.refreshBadges();
       if (!mounted) return;
-      showAppToast(context, '已发给大厨，等着回话吧！');
+      showAppToast(context, '已发送');
       Navigator.of(context).pushReplacement(
         CupertinoPageRoute(builder: (_) => OrderDetailScreen(orderId: order.id)),
       );
@@ -206,7 +208,13 @@ class _CartScreenState extends State<CartScreen> {
     final total = state.cartTotalCount(widget.kitchenId);
 
     final wanted = {for (final e in entries) e.dish.id: e.count};
-    final check = checkOrderAvailability(widget.dishes, widget.ingredients, widget.recipes, wanted);
+    final check = checkOrderAvailability(
+      widget.dishes,
+      widget.ingredients,
+      widget.recipes,
+      wanted,
+      linkIngredients: widget.linkIngredients,
+    );
 
     final mealLabel = mealScheduleText(
       orderDate: _orderDateStr,
@@ -234,7 +242,7 @@ class _CartScreenState extends State<CartScreen> {
           ? EmptyStateView(
               icon: CupertinoIcons.cart,
               title: '还没有点菜',
-              subtitle: '回到菜单挑几道想吃的菜吧',
+              subtitle: '返回菜单挑几道菜',
               action: GhostPillButton(label: '回菜单', onPressed: () => Navigator.of(context).pop()),
             )
           : Column(
@@ -283,39 +291,81 @@ class _CartScreenState extends State<CartScreen> {
                       if (!check.ok) ...[
                         const SizedBox(height: 12),
                         AppCard(
-                          color: AppColors.dangerBg,
-                          border: Border.all(color: AppColors.dangerBorder),
+                          color: check.hasExpired ? AppColors.dangerBg : AppColors.accentSoft,
+                          border: Border.all(
+                            color: check.hasExpired ? AppColors.dangerBorder : AppColors.accentBorder,
+                          ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                '食材不够，请调整份数或提醒大厨补货',
-                                style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.danger),
+                              Text(
+                                check.hasExpired && check.hasShortage
+                                    ? '部分食材已过期或不够，请调整或提醒购买'
+                                    : check.hasExpired
+                                        ? '部分食材已过期，请调整或提醒换新'
+                                        : '部分食材不够，请调整份数或提醒购买',
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: check.hasExpired ? AppColors.danger : AppColors.accent,
+                                ),
                               ),
                               const SizedBox(height: 8),
+                              ...check.expiredIngredients.map(
+                                (ing) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    '• ${ing.name}：${ing.expiryStatusText}（${ing.expiryDateText}）',
+                                    style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
+                                  ),
+                                ),
+                              ),
                               ...check.problems.map(
                                 (p) => Padding(
                                   padding: const EdgeInsets.only(bottom: 4),
                                   child: Text(
                                     '• ${p.ingredientName}：需 ${p.needed}${p.unit}，剩 ${p.stock}${p.unit}${p.dishes.isNotEmpty ? '（${p.dishes}）' : ''}',
-                                    style: const TextStyle(fontSize: 13, color: AppColors.danger),
+                                    style: const TextStyle(fontSize: 13, color: AppColors.textPrimary),
                                   ),
                                 ),
                               ),
                               const SizedBox(height: 10),
                               GhostPillButton(
-                                label: '一键提醒大厨补货',
-                                danger: true,
+                                label: '提醒买食材',
                                 onPressed: () async {
+                                  final reportList = <DishShortageDetail>[
+                                    ...check.problems,
+                                    for (final ing in check.expiredIngredients)
+                                      if (!check.problems.any((p) => p.ingredientId == ing.id))
+                                        DishShortageDetail(
+                                          ingredientId: ing.id,
+                                          ingredientName: '${ing.name}（已过期）',
+                                          unit: ing.unit,
+                                          needed: 1,
+                                          stock: 0,
+                                          short: 1,
+                                          dishes: entries.map((e) => e.dish.name).join('、'),
+                                        ),
+                                  ];
                                   await state.backend.reportShortage(
                                     kitchenId: widget.kitchenId,
                                     dinerName: _nameCtrl.text.trim().isEmpty ? '朋友' : _nameCtrl.text.trim(),
-                                    problems: check.problems,
+                                    problems: reportList,
                                   );
-                                  if (context.mounted) showAppToast(context, '已发送缺料提醒给大厨');
+                                  if (context.mounted) showAppToast(context, '已发送提醒');
                                 },
                               ),
                             ],
+                          ),
+                        ),
+                      ] else if (check.expiringSoonIngredients.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        AppCard(
+                          color: AppColors.accentSoft,
+                          border: Border.all(color: AppColors.accentBorder),
+                          child: Text(
+                            '临期提醒：${check.expiringSoonIngredients.map((i) => '${i.name}（${i.expiryStatusText}）').join('、')}，建议尽快吃掉',
+                            style: const TextStyle(fontSize: 13, color: AppColors.textPrimary, height: 1.4),
                           ),
                         ),
                       ],
@@ -403,7 +453,7 @@ class _CartScreenState extends State<CartScreen> {
                         ),
                       ),
 
-                      const SectionHeader(title: '给大厨留句话'),
+                      const SectionHeader(title: '备注'),
                       AppCard(
                         child: Column(
                           children: [
@@ -411,7 +461,7 @@ class _CartScreenState extends State<CartScreen> {
                               controller: _nameCtrl,
                               maxLength: 12,
                               decoration: const InputDecoration(
-                                labelText: '你是谁',
+                                labelText: '称呼',
                                 hintText: '例如：阿明、妈妈',
                                 counterText: '',
                               ),
@@ -471,7 +521,9 @@ class _CartScreenState extends State<CartScreen> {
                       SizedBox(
                         width: 150,
                         child: PrimaryPillButton(
-                          label: check.ok ? '发给大厨' : '食材不够',
+                          label: check.ok
+                              ? '发送点单'
+                              : (check.hasExpired ? '食材已过期' : '食材不够'),
                           loading: _submitting,
                           onPressed: check.ok ? () => _submit(entries) : null,
                         ),

@@ -1,0 +1,962 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../models/models.dart';
+import 'kitchen_backend.dart';
+
+/// Cloudflare Workers + D1 + R2 backend implementation for Tablekin.
+class CloudflareKitchenBackend implements KitchenBackend {
+  static const _kTokenKey = 'tablekin_cf_jwt_token_v1';
+
+  final String baseUrl;
+  final http.Client _http;
+
+  String? _token;
+  AppUser? _user;
+  Timer? _pollTimer;
+  void Function()? _onChanged;
+
+  CloudflareKitchenBackend(String rawBaseUrl, {http.Client? client})
+      : baseUrl = rawBaseUrl.trim().replaceAll(RegExp(r'/+$'), ''),
+        _http = client ?? http.Client();
+
+  @override
+  String get backendName => 'Cloudflare 云端同步';
+
+  @override
+  bool get isCloud => true;
+
+  @override
+  AppUser? get currentUser => _user;
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final full = '$baseUrl$path';
+    final uri = Uri.parse(full);
+    if (query == null || query.isEmpty) return uri;
+    return uri.replace(queryParameters: query);
+  }
+
+  Map<String, String> _headers({bool jsonBody = true}) {
+    final h = <String, String>{};
+    if (jsonBody) h['Content-Type'] = 'application/json';
+    if (_token != null && _token!.isNotEmpty) {
+      h['Authorization'] = 'Bearer $_token';
+    }
+    return h;
+  }
+
+  Future<Map<String, dynamic>> _request(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+  }) async {
+    final uri = _uri(path, query);
+    late http.Response res;
+    final headers = _headers(jsonBody: body != null);
+    final encoded = body != null ? jsonEncode(body) : null;
+
+    switch (method) {
+      case 'GET':
+        res = await _http.get(uri, headers: headers);
+      case 'POST':
+        res = await _http.post(uri, headers: headers, body: encoded);
+      case 'PATCH':
+        res = await _http.patch(uri, headers: headers, body: encoded);
+      case 'PUT':
+        res = await _http.put(uri, headers: headers, body: encoded);
+      case 'DELETE':
+        res = await _http.delete(uri, headers: headers, body: encoded);
+      default:
+        throw Exception('unsupported_method');
+    }
+
+    Map<String, dynamic> decoded = {};
+    if (res.body.isNotEmpty) {
+      final raw = jsonDecode(res.body);
+      if (raw is Map<String, dynamic>) decoded = raw;
+    }
+
+    if (res.statusCode == 401) {
+      final err = decoded['error']?.toString() ?? 'not_signed_in';
+      if (err == 'session_expired') {
+        await _clearToken();
+        _user = null;
+      }
+      throw Exception(err);
+    }
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception(decoded['error']?.toString() ?? 'http_${res.statusCode}');
+    }
+    return decoded;
+  }
+
+  Future<void> _saveToken(String token) async {
+    _token = token;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kTokenKey, token);
+    } catch (_) {}
+  }
+
+  Future<void> _clearToken() async {
+    _token = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kTokenKey);
+    } catch (_) {}
+  }
+
+  AppUser _parseUser(Map<String, dynamic> raw) {
+    return AppUser(
+      id: (raw['id'] ?? '').toString(),
+      email: (raw['email'] ?? '').toString(),
+      displayName: (raw['displayName'] ?? raw['display_name'] ?? '朋友').toString(),
+    );
+  }
+
+  Kitchen _parseKitchen(Map<String, dynamic> raw) {
+    return Kitchen.fromJson(
+      raw,
+      memberId: (raw['member_id'] as num?)?.toInt(),
+      role: raw['role']?.toString(),
+      myNickname: raw['my_nickname']?.toString(),
+      currentUserId: _user?.id,
+    );
+  }
+
+  String _isoDate(DateTime dt) =>
+      '${dt.year.toString().padLeft(4, '0')}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+
+  // ---------- Auth ----------
+
+  @override
+  Future<AppUser?> restoreSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _token = prefs.getString(_kTokenKey);
+    } catch (_) {}
+    if (_token == null || _token!.isEmpty) {
+      _user = null;
+      return null;
+    }
+    try {
+      final data = await _request('GET', '/api/auth/me');
+      final rawUser = data['user'];
+      if (rawUser is Map) {
+        _user = _parseUser(Map<String, dynamic>.from(rawUser));
+        return _user;
+      }
+    } catch (_) {
+      await _clearToken();
+      _user = null;
+    }
+    return null;
+  }
+
+  @override
+  Future<AppUser> signInWithPassword(String email, String password) async {
+    final data = await _request('POST', '/auth/signin', body: {
+      'email': email.trim(),
+      'password': password,
+    });
+    await _saveToken((data['token'] ?? '').toString());
+    _user = _parseUser(Map<String, dynamic>.from(data['user'] as Map));
+    return _user!;
+  }
+
+  @override
+  Future<AppUser> signUpWithPassword(
+    String email,
+    String password, {
+    String? displayName,
+  }) async {
+    final data = await _request('POST', '/auth/signup', body: {
+      'email': email.trim(),
+      'password': password,
+      if (displayName != null && displayName.trim().isNotEmpty)
+        'displayName': displayName.trim(),
+    });
+    await _saveToken((data['token'] ?? '').toString());
+    _user = _parseUser(Map<String, dynamic>.from(data['user'] as Map));
+    return _user!;
+  }
+
+  @override
+  Future<AppUser> signInWithApple({
+    required String identityToken,
+    String? displayName,
+    String? email,
+  }) async {
+    final data = await _request('POST', '/auth/apple', body: {
+      'identityToken': identityToken,
+      if (displayName != null && displayName.trim().isNotEmpty)
+        'displayName': displayName.trim(),
+      if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+    });
+    await _saveToken((data['token'] ?? '').toString());
+    _user = _parseUser(Map<String, dynamic>.from(data['user'] as Map));
+    return _user!;
+  }
+
+  @override
+  Future<AppUser> signInWithGoogle({
+    required String idToken,
+    String? displayName,
+    String? email,
+  }) async {
+    final data = await _request('POST', '/auth/google', body: {
+      'idToken': idToken,
+      if (displayName != null && displayName.trim().isNotEmpty)
+        'displayName': displayName.trim(),
+      if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
+    });
+    await _saveToken((data['token'] ?? '').toString());
+    _user = _parseUser(Map<String, dynamic>.from(data['user'] as Map));
+    return _user!;
+  }
+
+  @override
+  Future<void> signOut() async {
+    unsubscribeLiveUpdates();
+    await _clearToken();
+    _user = null;
+  }
+
+  @override
+  Future<void> deleteAccount() async {
+    await _request('DELETE', '/api/auth/account');
+    await signOut();
+  }
+
+  @override
+  void subscribeLiveUpdates(void Function() onChanged) {
+    unsubscribeLiveUpdates();
+    _onChanged = onChanged;
+    _pollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (_user != null) {
+        _onChanged?.call();
+      }
+    });
+  }
+
+  @override
+  void unsubscribeLiveUpdates() {
+    _pollTimer?.cancel();
+    _pollTimer = null;
+    _onChanged = null;
+  }
+
+  // ---------- Kitchens ----------
+
+  @override
+  Future<List<Kitchen>> fetchMyKitchens() async {
+    final data = await _request('GET', '/api/kitchens/mine');
+    final rows = (data['kitchens'] as List?) ?? const [];
+    return rows.map((e) => _parseKitchen(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<Kitchen?> fetchKitchen(int kitchenId) async {
+    try {
+      final data = await _request('GET', '/api/kitchens/$kitchenId');
+      final raw = data['kitchen'];
+      if (raw is! Map) return null;
+      return _parseKitchen(Map<String, dynamic>.from(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<Kitchen>> searchKitchens({String keyword = ''}) async {
+    final data = await _request(
+      'GET',
+      '/api/kitchens/search',
+      query: keyword.trim().isNotEmpty ? {'keyword': keyword.trim()} : null,
+    );
+    final rows = (data['kitchens'] as List?) ?? const [];
+    return rows.map((e) => _parseKitchen(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<Map<int, int>> countPublicDishes(List<int> kitchenIds) async {
+    if (kitchenIds.isEmpty) return {};
+    final data = await _request('POST', '/api/kitchens/public-dish-counts', body: {
+      'kitchenIds': kitchenIds,
+    });
+    final raw = (data['counts'] as Map?) ?? const {};
+    return {
+      for (final id in kitchenIds) id: (raw['$id'] as num?)?.toInt() ?? 0,
+    };
+  }
+
+  @override
+  Future<Kitchen> createKitchen({
+    required String name,
+    String description = '',
+    String? coverPath,
+    bool isPublic = false,
+    bool linkIngredients = true,
+    String nickname = '',
+  }) async {
+    final data = await _request('POST', '/api/kitchens', body: {
+      'name': name.trim(),
+      'description': description.trim(),
+      'coverPath': coverPath,
+      'isPublic': isPublic,
+      'linkIngredients': linkIngredients,
+      'nickname': nickname.trim(),
+    });
+    return _parseKitchen(Map<String, dynamic>.from(data['kitchen'] as Map));
+  }
+
+  @override
+  Future<Kitchen> updateKitchen(
+    int kitchenId, {
+    required String name,
+    required String description,
+    required bool isPublic,
+    bool? linkIngredients,
+    String? coverPath,
+    bool clearCover = false,
+  }) async {
+    final data = await _request('PATCH', '/api/kitchens/$kitchenId', body: {
+      'name': name.trim(),
+      'description': description.trim(),
+      'isPublic': isPublic,
+      if (linkIngredients != null) 'linkIngredients': linkIngredients,
+      if (clearCover) 'clearCover': true else if (coverPath != null) 'coverPath': coverPath,
+    });
+    return _parseKitchen(Map<String, dynamic>.from(data['kitchen'] as Map));
+  }
+
+  @override
+  Future<void> deleteKitchen(int kitchenId) async {
+    await _request('DELETE', '/api/kitchens/$kitchenId');
+  }
+
+  // ---------- Invites & Members ----------
+
+  @override
+  Future<KitchenInvite> getKitchenInvite(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/invite');
+    return KitchenInvite.fromJson(Map<String, dynamic>.from(data['invite'] as Map));
+  }
+
+  @override
+  Future<KitchenInvite> resetKitchenInvite(int kitchenId) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/invite/reset');
+    return KitchenInvite.fromJson(Map<String, dynamic>.from(data['invite'] as Map));
+  }
+
+  @override
+  Future<Kitchen> joinKitchenByCode(String code, {String nickname = ''}) async {
+    final data = await _request('POST', '/api/kitchens/join', body: {
+      'code': code.trim(),
+      'nickname': nickname.trim(),
+    });
+    return _parseKitchen(Map<String, dynamic>.from(data['kitchen'] as Map));
+  }
+
+  @override
+  Future<List<KitchenMember>> fetchMembers(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/members');
+    final rows = (data['members'] as List?) ?? const [];
+    return rows.map((e) => KitchenMember.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<KitchenMember> updateMemberNickname(int memberId, String nickname) async {
+    final data = await _request('PATCH', '/api/members/$memberId', body: {
+      'nickname': nickname.trim(),
+    });
+    return KitchenMember.fromJson(Map<String, dynamic>.from(data['member'] as Map));
+  }
+
+  @override
+  Future<void> removeMember(int memberId) async {
+    await _request('DELETE', '/api/members/$memberId');
+  }
+
+  // ---------- Categories ----------
+
+  @override
+  Future<List<Category>> fetchCategories(int kitchenId, {bool publicOnly = false}) async {
+    final data = await _request(
+      'GET',
+      '/api/kitchens/$kitchenId/categories',
+      query: publicOnly ? {'publicOnly': 'true'} : null,
+    );
+    final rows = (data['categories'] as List?) ?? const [];
+    return rows.map((e) => Category.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<Category> createCategory(int kitchenId, String name, {bool isPublic = true}) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/categories', body: {
+      'name': name.trim(),
+      'isPublic': isPublic,
+    });
+    return Category.fromJson(Map<String, dynamic>.from(data['category'] as Map));
+  }
+
+  @override
+  Future<Category> updateCategory(int categoryId, {String? name, bool? isPublic}) async {
+    final data = await _request('PATCH', '/api/categories/$categoryId', body: {
+      if (name != null) 'name': name.trim(),
+      if (isPublic != null) 'isPublic': isPublic,
+    });
+    return Category.fromJson(Map<String, dynamic>.from(data['category'] as Map));
+  }
+
+  @override
+  Future<void> deleteCategory(int categoryId) async {
+    await _request('DELETE', '/api/categories/$categoryId');
+  }
+
+  // ---------- Dishes & Tags ----------
+
+  @override
+  Future<List<Dish>> fetchDishes(
+    int kitchenId, {
+    bool publicOnly = false,
+    List<String> tags = const [],
+    String tagMode = 'all',
+  }) async {
+    final query = <String, String>{};
+    if (publicOnly) query['publicOnly'] = 'true';
+    if (tags.isNotEmpty) {
+      query['tags'] = tags.join(',');
+      query['tagMode'] = tagMode;
+    }
+    final data = await _request('GET', '/api/kitchens/$kitchenId/dishes', query: query);
+    final rows = (data['dishes'] as List?) ?? const [];
+    return rows.map((e) => Dish.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<Dish?> fetchDish(int dishId) async {
+    try {
+      final data = await _request('GET', '/api/dishes/$dishId');
+      final raw = data['dish'];
+      if (raw is! Map) return null;
+      return Dish.fromJson(Map<String, dynamic>.from(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<List<Dish>> searchDishes({
+    String keyword = '',
+    int? kitchenId,
+    List<String> tags = const [],
+    String tagMode = 'all',
+  }) async {
+    final query = <String, String>{};
+    if (keyword.trim().isNotEmpty) query['keyword'] = keyword.trim();
+    if (kitchenId != null) query['kitchenId'] = '$kitchenId';
+    if (tags.isNotEmpty) {
+      query['tags'] = tags.join(',');
+      query['tagMode'] = tagMode;
+    }
+    final data = await _request('GET', '/api/dishes/search', query: query);
+    final rows = (data['dishes'] as List?) ?? const [];
+    return rows.map((e) => Dish.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<List<TagCount>> listKitchenTags({int kitchenId = 0}) async {
+    final data = await _request('GET', '/api/tags', query: {'kitchenId': '$kitchenId'});
+    final rows = (data['tags'] as List?) ?? const [];
+    return rows.map((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      return TagCount(
+        name: (m['name'] ?? '').toString(),
+        count: (m['count'] as num?)?.toInt() ?? 0,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<Dish> createDish({
+    required int kitchenId,
+    int? categoryId,
+    required String name,
+    String description = '',
+    String recipe = '',
+    List<String> imagePaths = const [],
+    List<String> tags = const [],
+    bool isPublic = true,
+    bool isRecipePublic = true,
+    bool isAvailable = true,
+  }) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/dishes', body: {
+      'categoryId': categoryId,
+      'name': name.trim(),
+      'description': description.trim(),
+      'recipe': recipe.trim(),
+      'imagePaths': imagePaths,
+      'tags': tags,
+      'isPublic': isPublic,
+      'isRecipePublic': isRecipePublic,
+      'isAvailable': isAvailable,
+    });
+    return Dish.fromJson(Map<String, dynamic>.from(data['dish'] as Map));
+  }
+
+  @override
+  Future<Dish> updateDish(
+    int dishId, {
+    int? categoryId,
+    bool clearCategory = false,
+    String? name,
+    String? description,
+    String? recipe,
+    List<String>? imagePaths,
+    List<String>? tags,
+    bool? isPublic,
+    bool? isRecipePublic,
+    bool? isAvailable,
+  }) async {
+    final data = await _request('PATCH', '/api/dishes/$dishId', body: {
+      if (clearCategory) 'clearCategory': true else if (categoryId != null) 'categoryId': categoryId,
+      if (name != null) 'name': name.trim(),
+      if (description != null) 'description': description.trim(),
+      if (recipe != null) 'recipe': recipe.trim(),
+      if (imagePaths != null) 'imagePaths': imagePaths,
+      if (tags != null) 'tags': tags,
+      if (isPublic != null) 'isPublic': isPublic,
+      if (isRecipePublic != null) 'isRecipePublic': isRecipePublic,
+      if (isAvailable != null) 'isAvailable': isAvailable,
+    });
+    return Dish.fromJson(Map<String, dynamic>.from(data['dish'] as Map));
+  }
+
+  @override
+  Future<void> deleteDish(int dishId) async {
+    await _request('DELETE', '/api/dishes/$dishId');
+  }
+
+  @override
+  Future<void> reorderKitchenItems(
+    int kitchenId,
+    String kind,
+    List<int> ids,
+    List<int> expectedIds,
+  ) async {
+    await _request('POST', '/api/kitchens/$kitchenId/reorder', body: {
+      'kind': kind,
+      'ids': ids,
+      'expectedIds': expectedIds,
+    });
+  }
+
+  // ---------- Images (R2) ----------
+
+  Future<String> _uploadBinary(Uint8List bytes, String filename, String kind) async {
+    final uri = _uri('/api/images/upload', {'kind': kind, 'filename': filename});
+    final res = await _http.post(
+      uri,
+      headers: {
+        ..._headers(jsonBody: false),
+        'Content-Type': 'application/octet-stream',
+      },
+      body: bytes,
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw Exception('image_upload_failed');
+    }
+    final data = jsonDecode(res.body) as Map<String, dynamic>;
+    return (data['path'] ?? '').toString();
+  }
+
+  @override
+  Future<String> uploadDishImage(Uint8List bytes, String filename) {
+    return _uploadBinary(bytes, filename, 'dish');
+  }
+
+  @override
+  Future<String> uploadKitchenCover(Uint8List bytes, String filename) {
+    return _uploadBinary(bytes, filename, 'kitchen');
+  }
+
+  @override
+  Future<Map<String, String>> signImageUrls(List<String> paths) async {
+    final map = <String, String>{};
+    for (final p in paths) {
+      if (p.isEmpty) continue;
+      if (p.startsWith('http://') || p.startsWith('https://') || p.startsWith('data:image/')) {
+        map[p] = p;
+      } else {
+        map[p] = '$baseUrl/images/$p';
+      }
+    }
+    return map;
+  }
+
+  // ---------- Ingredients & Recipes ----------
+
+  @override
+  Future<List<Ingredient>> fetchIngredients(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/ingredients');
+    final rows = (data['ingredients'] as List?) ?? const [];
+    return rows.map((e) => Ingredient.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<Ingredient> createIngredient({
+    required int kitchenId,
+    required String name,
+    required String unit,
+    required double initialStock,
+    double alertThreshold = 0,
+    DateTime? expiresAt,
+  }) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/ingredients', body: {
+      'name': name.trim(),
+      'unit': unit.trim().isEmpty ? '份' : unit.trim(),
+      'initialStock': initialStock,
+      'alertThreshold': alertThreshold,
+      if (expiresAt != null) 'expiresAt': _isoDate(expiresAt),
+    });
+    return Ingredient.fromJson(Map<String, dynamic>.from(data['ingredient'] as Map));
+  }
+
+  @override
+  Future<Ingredient> updateIngredient(
+    int ingredientId, {
+    required String name,
+    required String unit,
+    required double alertThreshold,
+    DateTime? expiresAt,
+    bool clearExpiresAt = false,
+  }) async {
+    final data = await _request('PATCH', '/api/ingredients/$ingredientId', body: {
+      'name': name.trim(),
+      'unit': unit.trim(),
+      'alertThreshold': alertThreshold,
+      if (clearExpiresAt) 'clearExpiresAt': true else if (expiresAt != null) 'expiresAt': _isoDate(expiresAt),
+    });
+    return Ingredient.fromJson(Map<String, dynamic>.from(data['ingredient'] as Map));
+  }
+
+  @override
+  Future<void> deleteIngredient(int ingredientId) async {
+    await _request('DELETE', '/api/ingredients/$ingredientId');
+  }
+
+  @override
+  Future<double> adjustStock({
+    required int ingredientId,
+    required String mode,
+    required double value,
+    double? expectedStock,
+    String reason = '',
+    String? requestId,
+  }) async {
+    final data = await _request('POST', '/api/ingredients/$ingredientId/stock', body: {
+      'mode': mode,
+      'value': value,
+      if (expectedStock != null) 'expectedStock': expectedStock,
+      'reason': reason.trim(),
+      if (requestId != null) 'requestId': requestId,
+    });
+    return (data['balance'] as num?)?.toDouble() ?? 0;
+  }
+
+  @override
+  Future<List<StockLog>> fetchStockLogs(int ingredientId) async {
+    final data = await _request('GET', '/api/ingredients/$ingredientId/logs');
+    final rows = (data['logs'] as List?) ?? const [];
+    return rows.map((e) => StockLog.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<List<DishIngredient>> fetchRecipes({int? kitchenId, int? dishId}) async {
+    final query = <String, String>{};
+    if (dishId != null) query['dishId'] = '$dishId';
+    if (kitchenId != null) query['kitchenId'] = '$kitchenId';
+    final data = await _request('GET', '/api/recipes', query: query);
+    final rows = (data['recipes'] as List?) ?? const [];
+    return rows.map((e) => DishIngredient.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<void> replaceDishIngredients(
+    int dishId,
+    int kitchenId,
+    List<DishIngredient> rows,
+  ) async {
+    await _request('PUT', '/api/dishes/$dishId/ingredients', body: {
+      'rows': rows
+          .where((r) => r.amount > 0)
+          .map((r) => {'ingredientId': r.ingredientId, 'amount': r.amount})
+          .toList(),
+    });
+  }
+
+  // ---------- Orders ----------
+
+  KitchenOrder _parseOrder(Map<String, dynamic> raw) {
+    final rawItems = (raw['items'] as List?) ?? const [];
+    final items = rawItems
+        .map((e) => OrderItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    return KitchenOrder.fromJson(
+      raw,
+      items: items,
+      kitchenName: (raw['kitchen_name'] ?? '').toString(),
+    );
+  }
+
+  @override
+  Future<KitchenOrder> createOrder({
+    required int kitchenId,
+    required List<CartEntry> items,
+    required String dinerName,
+    String note = '',
+    required String orderDate,
+    required String mealTimeType,
+    String? mealTimeStart,
+    String? mealTimeEnd,
+  }) async {
+    final data = await _request('POST', '/api/orders', body: {
+      'kitchenId': kitchenId,
+      'items': items
+          .map((e) => {'dishId': e.dish.id, 'dishName': e.dish.name, 'quantity': e.count})
+          .toList(),
+      'dinerName': dinerName.trim(),
+      'note': note.trim(),
+      'orderDate': orderDate,
+      'mealTimeType': mealTimeType,
+      'mealTimeStart': mealTimeStart,
+      'mealTimeEnd': mealTimeEnd,
+    });
+    return _parseOrder(Map<String, dynamic>.from(data['order'] as Map));
+  }
+
+  @override
+  Future<List<KitchenOrder>> fetchMyOrders() async {
+    final data = await _request('GET', '/api/orders/mine');
+    final rows = (data['orders'] as List?) ?? const [];
+    return rows.map((e) => _parseOrder(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<List<KitchenOrder>> fetchReceivedOrders(List<int> kitchenIds) async {
+    if (kitchenIds.isEmpty) return [];
+    final data = await _request(
+      'GET',
+      '/api/orders/received',
+      query: {'kitchenIds': kitchenIds.join(',')},
+    );
+    final rows = (data['orders'] as List?) ?? const [];
+    return rows.map((e) => _parseOrder(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<KitchenOrder?> fetchOrder(int orderId) async {
+    try {
+      final data = await _request('GET', '/api/orders/$orderId');
+      final raw = data['order'];
+      if (raw is! Map) return null;
+      return _parseOrder(Map<String, dynamic>.from(raw));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> ackOrder(int orderId) async {
+    await _request('POST', '/api/orders/$orderId/ack');
+  }
+
+  @override
+  Future<AcceptOrderResult> acceptOrder(int orderId) async {
+    final data = await _request('POST', '/api/orders/$orderId/accept');
+    final ok = data['ok'] == true;
+    final rawProblems = (data['problems'] as List?) ?? const [];
+    final problems = rawProblems.map((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      return DishShortageDetail(
+        ingredientId: (m['ingredient_id'] as num?)?.toInt() ?? 0,
+        ingredientName: (m['ingredient_name'] ?? '').toString(),
+        unit: (m['unit'] ?? '').toString(),
+        needed: (m['needed'] as num?)?.toDouble() ?? 0,
+        stock: (m['stock'] as num?)?.toDouble() ?? 0,
+        short: (m['short'] as num?)?.toDouble() ?? 0,
+        dishes: (m['dishes'] ?? '').toString(),
+      );
+    }).toList();
+    return AcceptOrderResult(ok: ok, problems: problems);
+  }
+
+  @override
+  Future<void> finishOrder(int orderId) async {
+    await _request('POST', '/api/orders/$orderId/finish');
+  }
+
+  @override
+  Future<void> rejectOrder(int orderId, {String reason = ''}) async {
+    await _request('POST', '/api/orders/$orderId/reject', body: {'reason': reason.trim()});
+  }
+
+  @override
+  Future<void> cancelOrder(int orderId) async {
+    await _request('POST', '/api/orders/$orderId/cancel');
+  }
+
+  // ---------- Shortages, Badges, Notifications ----------
+
+  @override
+  Future<void> reportShortage({
+    required int kitchenId,
+    required String dinerName,
+    required List<DishShortageDetail> problems,
+  }) async {
+    await _request('POST', '/api/shortages', body: {
+      'kitchenId': kitchenId,
+      'dinerName': dinerName.trim(),
+      'problems': problems
+          .map((p) => {
+                'dishes': p.dishes,
+                'ingredientName': p.ingredientName,
+                'needed': p.needed,
+                'stock': p.stock,
+              })
+          .toList(),
+    });
+  }
+
+  @override
+  Future<List<ShortageAlert>> fetchShortageAlerts({int? kitchenId}) async {
+    final data = await _request(
+      'GET',
+      '/api/shortages',
+      query: kitchenId != null ? {'kitchenId': '$kitchenId'} : null,
+    );
+    final rows = (data['alerts'] as List?) ?? const [];
+    return rows.map((e) => ShortageAlert.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<void> markShortageAlertsRead(List<int> ids) async {
+    if (ids.isEmpty) return;
+    await _request('POST', '/api/shortages/read', body: {'ids': ids});
+  }
+
+  @override
+  Future<Map<int, KitchenBadge>> fetchKitchenBadges(List<int> kitchenIds) async {
+    if (kitchenIds.isEmpty) return {};
+    final data = await _request(
+      'GET',
+      '/api/kitchens/badges',
+      query: {'kitchenIds': kitchenIds.join(',')},
+    );
+    final raw = (data['badges'] as Map?) ?? const {};
+    return {
+      for (final id in kitchenIds)
+        id: KitchenBadge(
+          pending: ((raw['$id'] as Map?)?['pending'] as num?)?.toInt() ?? 0,
+          alerts: ((raw['$id'] as Map?)?['alerts'] as num?)?.toInt() ?? 0,
+        ),
+    };
+  }
+
+  @override
+  Future<List<AppNotification>> fetchUnreadNotifications() async {
+    final data = await _request('GET', '/api/notifications/unread');
+    final rows = (data['notifications'] as List?) ?? const [];
+    return rows.map((e) => AppNotification.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<void> markNotificationsRead({List<int>? ids}) async {
+    await _request('POST', '/api/notifications/read', body: {
+      if (ids != null) 'ids': ids,
+    });
+  }
+
+  // ---------- Ratings & Stats ----------
+
+  @override
+  Future<DishRating> submitDishRating({
+    required int kitchenId,
+    required int dishId,
+    int? orderId,
+    required int score,
+    String comment = '',
+    String raterName = '',
+  }) async {
+    final data = await _request('POST', '/api/ratings', body: {
+      'kitchenId': kitchenId,
+      'dishId': dishId,
+      'orderId': orderId,
+      'score': score.clamp(1, 5),
+      'comment': comment.trim(),
+      'raterName': raterName.trim(),
+    });
+    return DishRating.fromJson(Map<String, dynamic>.from(data['rating'] as Map));
+  }
+
+  @override
+  Future<List<DishRating>> fetchDishRatings({
+    int? kitchenId,
+    int? dishId,
+    int? orderId,
+  }) async {
+    final query = <String, String>{};
+    if (kitchenId != null) query['kitchenId'] = '$kitchenId';
+    if (dishId != null) query['dishId'] = '$dishId';
+    if (orderId != null) query['orderId'] = '$orderId';
+    final data = await _request('GET', '/api/ratings', query: query);
+    final rows = (data['ratings'] as List?) ?? const [];
+    return rows.map((e) => DishRating.fromJson(Map<String, dynamic>.from(e as Map))).toList();
+  }
+
+  @override
+  Future<List<DishStats>> fetchDishStats({int? kitchenId}) async {
+    final data = await _request(
+      'GET',
+      '/api/stats/dishes',
+      query: kitchenId != null ? {'kitchenId': '$kitchenId'} : null,
+    );
+    final rows = (data['stats'] as List?) ?? const [];
+    return rows.map((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      return DishStats(
+        dishId: (m['dish_id'] as num).toInt(),
+        kitchenId: (m['kitchen_id'] as num).toInt(),
+        dishName: (m['dish_name'] ?? '').toString(),
+        kitchenName: (m['kitchen_name'] ?? '').toString(),
+        avgScore: (m['avg_score'] as num?)?.toDouble() ?? 0,
+        ratingCount: (m['rating_count'] as num?)?.toInt() ?? 0,
+        orderCount: (m['order_count'] as num?)?.toInt() ?? 0,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<List<KitchenRatingSummary>> fetchAllKitchenStats() async {
+    final data = await _request('GET', '/api/stats/kitchens');
+    final rows = (data['stats'] as List?) ?? const [];
+    return rows.map((e) {
+      final m = Map<String, dynamic>.from(e as Map);
+      return KitchenRatingSummary(
+        kitchenId: (m['kitchen_id'] as num).toInt(),
+        kitchenName: (m['kitchen_name'] ?? '').toString(),
+        avgScore: (m['avg_score'] as num?)?.toDouble() ?? 0,
+        ratingCount: (m['rating_count'] as num?)?.toInt() ?? 0,
+        totalOrders: (m['total_orders'] as num?)?.toInt() ?? 0,
+        dishCount: (m['dish_count'] as num?)?.toInt() ?? 0,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<KitchenOrder?> simulateFriendOrder() async => null;
+}

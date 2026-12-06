@@ -1,7 +1,11 @@
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tablekin/config/app_config.dart';
 import 'package:tablekin/main.dart';
 import 'package:tablekin/models/models.dart';
+import 'package:tablekin/screens/auth_screen.dart';
 import 'package:tablekin/services/local_demo_backend.dart';
 import 'package:tablekin/state/app_state.dart';
 import 'package:tablekin/utils/availability.dart';
@@ -45,6 +49,71 @@ void main() {
       expect(check.problems.length, 1);
       expect(check.problems.first.needed, 5);
       expect(check.problems.first.short, 1);
+    });
+
+    test('expired & expiringSoon ingredients and linkIngredients toggle work properly', () {
+      final now = DateTime.now();
+      const dishes = [
+        Dish(id: 1, kitchenId: 1, name: '豆腐汤'),
+        Dish(id: 2, kitchenId: 1, name: '番茄炒蛋'),
+      ];
+      final ingredients = [
+        Ingredient(
+          id: 10,
+          kitchenId: 1,
+          name: '嫩豆腐',
+          unit: '盒',
+          stock: 2,
+          expiresAt: now.subtract(const Duration(days: 1)),
+        ),
+        Ingredient(
+          id: 11,
+          kitchenId: 1,
+          name: '番茄',
+          unit: '个',
+          stock: 4,
+          expiresAt: now.add(const Duration(days: 1)),
+        ),
+      ];
+      const recipes = [
+        DishIngredient(kitchenId: 1, dishId: 1, ingredientId: 10, amount: 1),
+        DishIngredient(kitchenId: 1, dishId: 2, ingredientId: 11, amount: 2),
+      ];
+
+      expect(ingredients[0].isExpired, true);
+      expect(ingredients[1].isExpiringSoon, true);
+
+      // When linked (default): expired blocks dish 1, expiringSoon warns dish 2
+      final linked = buildAvailability(dishes, ingredients, recipes, linkIngredients: true);
+      expect(linked[1]?.hasExpired, true);
+      expect(linked[1]?.blocked, true);
+      expect(linked[1]?.text, '食材已过期');
+      expect(linked[2]?.hasExpiringSoon, true);
+      expect(linked[2]?.blocked, false);
+
+      final linkedOrder = checkOrderAvailability(
+        dishes,
+        ingredients,
+        recipes,
+        {1: 1},
+        linkIngredients: true,
+      );
+      expect(linkedOrder.ok, false);
+      expect(linkedOrder.hasExpired, true);
+
+      // When unlinked: neither shortage nor expiration blocks menu or ordering
+      final unlinked = buildAvailability(dishes, ingredients, recipes, linkIngredients: false);
+      expect(unlinked[1]?.blocked, false);
+      expect(unlinked[1]?.canMake, isNull);
+
+      final unlinkedOrder = checkOrderAvailability(
+        dishes,
+        ingredients,
+        recipes,
+        {1: 1},
+        linkIngredients: false,
+      );
+      expect(unlinkedOrder.ok, true);
     });
 
     test('validateMealSchedule rejects asap on future date and invalid range', () {
@@ -127,6 +196,128 @@ void main() {
       final mine = await backend.fetchMyKitchens();
       expect(mine.any((k) => k.id == joined.id), true);
     });
+
+    test('upload, sign, update, and clear custom kitchen cover image', () async {
+      final backend = LocalDemoKitchenBackend();
+      final samplePng = Uint8List.fromList([137, 80, 78, 71, 13, 10, 26, 10]);
+      final path = await backend.uploadKitchenCover(samplePng, 'my_kitchen.png');
+      expect(path.startsWith('demo-cover://'), true);
+
+      final signed = await backend.signImageUrls([path]);
+      expect(signed[path]?.startsWith('data:image/png;base64,'), true);
+
+      final updated = await backend.updateKitchen(
+        1,
+        name: '我的私房小厨',
+        description: '更新简介',
+        isPublic: true,
+        coverPath: path,
+      );
+      expect(updated.coverPath, path);
+
+      final cleared = await backend.updateKitchen(
+        1,
+        name: '我的私房小厨',
+        description: '更新简介',
+        isPublic: true,
+        clearCover: true,
+      );
+      expect(cleared.coverPath, isNull);
+    });
+
+    test('dish ratings, single-kitchen stats, and global kitchen stats compute accurately', () async {
+      final backend = LocalDemoKitchenBackend();
+      final saved = await backend.submitDishRating(
+        kitchenId: 2,
+        dishId: 202,
+        orderId: 999,
+        score: 5,
+        comment: '很香',
+        raterName: '测试',
+      );
+      expect(saved.score, 5);
+
+      final dishRatings = await backend.fetchDishRatings(dishId: 202);
+      expect(dishRatings.length, 1);
+      expect(dishRatings.first.comment, '很香');
+
+      final k2Stats = await backend.fetchDishStats(kitchenId: 2);
+      final chicken = k2Stats.firstWhere((d) => d.dishId == 202);
+      expect(chicken.avgScore, 5.0);
+      expect(chicken.ratingCount, 1);
+
+      final globalStats = await backend.fetchAllKitchenStats();
+      expect(globalStats.length, greaterThanOrEqualTo(3));
+      expect(globalStats.any((k) => k.kitchenId == 1 && k.ratingCount >= 3), true);
+    });
+
+    test('menu update red-dot toggle and markDishesSeen state work properly', () async {
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      await state.init();
+
+      final newDish = Dish(
+        id: 888,
+        kitchenId: 2,
+        name: '新菜测试',
+        createdAt: DateTime.now(),
+      );
+      expect(state.showMenuUpdateBadges, true);
+      expect(state.isDishUnseen(newDish, isOwnKitchen: false), true);
+      expect(state.isDishUnseen(newDish, isOwnKitchen: true), false);
+
+      await state.setShowMenuUpdateBadges(false);
+      expect(state.isDishUnseen(newDish, isOwnKitchen: false), false);
+
+      await state.setShowMenuUpdateBadges(true);
+      expect(state.isDishUnseen(newDish, isOwnKitchen: false), true);
+
+      await state.markDishesSeen([888]);
+      expect(state.isDishUnseen(newDish, isOwnKitchen: false), false);
+    });
+
+    test('kitchen linkIngredients toggle skips stock check/deduction and ingredient expiresAt persists', () async {
+      final backend = LocalDemoKitchenBackend();
+      final ing = await backend.createIngredient(
+        kitchenId: 1,
+        name: '牛奶',
+        unit: '盒',
+        initialStock: 1,
+        expiresAt: DateTime.now().add(const Duration(days: 2)),
+      );
+      expect(ing.isExpiringSoon, true);
+
+      final cleared = await backend.updateIngredient(
+        ing.id,
+        name: ing.name,
+        unit: ing.unit,
+        alertThreshold: ing.alertThreshold,
+        clearExpiresAt: true,
+      );
+      expect(cleared.expiresAt, isNull);
+
+      // Turn off linkIngredients on Kitchen #1 -> shrimp dish (stock 0) can still be accepted
+      final updatedKitchen = await backend.updateKitchen(
+        1,
+        name: '我的私房小厨',
+        description: '家常菜',
+        isPublic: true,
+        linkIngredients: false,
+      );
+      expect(updatedKitchen.linkIngredients, false);
+
+      final dishes = await backend.fetchDishes(1);
+      final shrimp = dishes.firstWhere((d) => d.id == 103);
+      final order = await backend.createOrder(
+        kitchenId: 1,
+        items: [CartEntry(dish: shrimp, count: 1)],
+        dinerName: '测试',
+        orderDate: todayDateString(),
+        mealTimeType: 'asap',
+      );
+      final acceptRes = await backend.acceptOrder(order.id);
+      expect(acceptRes.ok, true);
+    });
   });
 
   testWidgets('TablekinApp renders 3 iOS tabs and switches cleanly', (tester) async {
@@ -140,14 +331,40 @@ void main() {
     expect(find.text('今天想吃点什么'), findsOneWidget);
     expect(find.text('点菜'), findsOneWidget);
     expect(find.text('下厨'), findsOneWidget);
-    expect(find.text('订单'), findsOneWidget);
+    expect(find.text('点单'), findsOneWidget);
 
     await tester.tap(find.text('下厨'));
     await tester.pumpAndSettle();
     expect(find.text('我的厨房'), findsOneWidget);
 
-    await tester.tap(find.text('订单'));
+    await tester.tap(find.text('点单'));
     await tester.pumpAndSettle();
     expect(find.text('我点的'), findsOneWidget);
+  });
+
+  testWidgets('v1 friends-only default flag & AuthScreen renders Apple, Google, and Email login', (tester) async {
+    expect(AppConfig.enablePublicKitchens, false);
+
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    await tester.pumpWidget(
+      TablekinApp(initialState: state),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('亲友的厨房'), findsOneWidget);
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: const MaterialApp(home: AuthScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('一桌人'), findsOneWidget);
+    expect(find.text('通过 Google 登录'), findsOneWidget);
+    expect(find.text('或使用邮箱'), findsOneWidget);
+    expect(find.text('登录'), findsWidgets);
   });
 }

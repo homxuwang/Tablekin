@@ -5,8 +5,16 @@ double round1(num value) => (value.toDouble() * 10).round() / 10.0;
 Map<int, DishAvailability> buildAvailability(
   List<Dish> dishes,
   List<Ingredient> ingredients,
-  List<DishIngredient> recipes,
-) {
+  List<DishIngredient> recipes, {
+  bool linkIngredients = true,
+}) {
+  if (!linkIngredients) {
+    return {
+      for (final dish in dishes)
+        dish.id: const DishAvailability(hasRecipe: false, canMake: null),
+    };
+  }
+
   final stockById = <int, Ingredient>{
     for (final item in ingredients) item.id: item,
   };
@@ -20,9 +28,17 @@ Map<int, DishAvailability> buildAvailability(
     final rows = byDish[dish.id] ?? const <DishIngredient>[];
     int? canMake;
     final lacks = <DishShortageDetail>[];
+    final expired = <Ingredient>[];
+    final expiringSoon = <Ingredient>[];
     for (final row in rows) {
       final ingredient = stockById[row.ingredientId];
       if (ingredient == null || row.amount <= 0) continue;
+      if (ingredient.isExpired && !expired.any((e) => e.id == ingredient.id)) {
+        expired.add(ingredient);
+      } else if (ingredient.isExpiringSoon &&
+          !expiringSoon.any((e) => e.id == ingredient.id)) {
+        expiringSoon.add(ingredient);
+      }
       final possible = (ingredient.stock / row.amount).floor();
       canMake = canMake == null ? possible : (possible < canMake ? possible : canMake);
       if (possible <= 0) {
@@ -43,6 +59,8 @@ Map<int, DishAvailability> buildAvailability(
       hasRecipe: rows.isNotEmpty,
       canMake: canMake,
       lacks: lacks,
+      expiredIngredients: expired,
+      expiringSoonIngredients: expiringSoon,
     );
   }
   return result;
@@ -52,8 +70,13 @@ OrderAvailabilityCheck checkOrderAvailability(
   List<Dish> dishes,
   List<Ingredient> ingredients,
   List<DishIngredient> recipes,
-  Map<int, int> wanted,
-) {
+  Map<int, int> wanted, {
+  bool linkIngredients = true,
+}) {
+  if (!linkIngredients) {
+    return const OrderAvailabilityCheck(ok: true);
+  }
+
   final ingredientById = <int, Ingredient>{
     for (final item in ingredients) item.id: item,
   };
@@ -76,9 +99,16 @@ OrderAvailabilityCheck checkOrderAvailability(
   }
 
   final problems = <DishShortageDetail>[];
+  final expired = <Ingredient>[];
+  final expiringSoon = <Ingredient>[];
   needed.forEach((ingredientId, rawNeed) {
     final ingredient = ingredientById[ingredientId];
     if (ingredient == null) return;
+    if (ingredient.isExpired) {
+      expired.add(ingredient);
+    } else if (ingredient.isExpiringSoon) {
+      expiringSoon.add(ingredient);
+    }
     final need = round1(rawNeed);
     final stock = round1(ingredient.stock);
     if (need > stock) {
@@ -96,5 +126,10 @@ OrderAvailabilityCheck checkOrderAvailability(
     }
   });
 
-  return OrderAvailabilityCheck(ok: problems.isEmpty, problems: problems);
+  return OrderAvailabilityCheck(
+    ok: problems.isEmpty && expired.isEmpty,
+    problems: problems,
+    expiredIngredients: expired,
+    expiringSoonIngredients: expiringSoon,
+  );
 }

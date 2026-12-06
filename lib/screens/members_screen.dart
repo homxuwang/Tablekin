@@ -128,7 +128,7 @@ class _MembersScreenState extends State<MembersScreen> {
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
         title: Text(isSelf ? '退出这个厨房？' : '移出「${member.displayName}」？'),
-        content: Text(isSelf ? '退出后将无法再管理这个厨房。' : '移出后对方不再是共有人，如需防止再次加入可更换邀请码。'),
+        content: Text(isSelf ? '退出后将无法再一起打理这个厨房。' : '移出后对方不再是厨房搭档，如需防止再次加入可更换邀请码。'),
         actions: [
           CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
           CupertinoDialogAction(
@@ -178,14 +178,23 @@ class _MembersScreenState extends State<MembersScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            '把「${_kitchen?.name ?? '厨房'}」分享给家人朋友',
-                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '分享「${_kitchen?.name ?? '厨房'}」',
+                                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              if (_kitchen != null) SmallTag(label: _kitchen!.scopeText),
+                            ],
                           ),
                           const SizedBox(height: 6),
-                          const Text(
-                            '好友输入邀请码即可成为共有人，一起管理菜品、库存与接单。',
-                            style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.45),
+                          Text(
+                            _kitchen?.isPublic == false
+                                ? '当前为私密厨房，亲友输入邀请码后可查看菜单并一起管理。'
+                                : '输入邀请码即可加入，一起管理菜单和食材。',
+                            style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.45),
                           ),
                           const SizedBox(height: 14),
                           GestureDetector(
@@ -198,9 +207,8 @@ class _MembersScreenState extends State<MembersScreen> {
                               width: double.infinity,
                               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 16),
                               decoration: BoxDecoration(
-                                color: AppColors.primaryLight,
+                                color: AppColors.surfaceSoft,
                                 borderRadius: BorderRadius.circular(14),
-                                border: Border.all(color: AppColors.primaryBorder),
                               ),
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -211,11 +219,11 @@ class _MembersScreenState extends State<MembersScreen> {
                                       fontSize: 22,
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 3,
-                                      color: AppColors.primary,
+                                      color: AppColors.textPrimary,
                                     ),
                                   ),
                                   const SizedBox(width: 10),
-                                  const Icon(CupertinoIcons.doc_on_doc, size: 18, color: AppColors.primary),
+                                  const Icon(CupertinoIcons.doc_on_doc, size: 17, color: AppColors.textSecondary),
                                 ],
                               ),
                             ),
@@ -230,7 +238,7 @@ class _MembersScreenState extends State<MembersScreen> {
                                     SharePlus.instance.share(
                                       ShareParams(
                                         text:
-                                            '来「一桌人」加入我的厨房【${_kitchen?.name ?? ''}】一起做饭点菜吧！邀请码：${_invite!.inviteCode}',
+                                            '加入我的厨房「${_kitchen?.name ?? ''}」，邀请码：${_invite!.inviteCode}',
                                       ),
                                     );
                                   },
@@ -299,7 +307,7 @@ class _MembersScreenState extends State<MembersScreen> {
                     ),
                     const SizedBox(width: 6),
                     SmallTag(
-                      label: member.isOwner ? '主厨' : '共有人',
+                      label: member.isOwner ? '主厨' : '搭档',
                       bg: member.isOwner ? AppColors.primaryLight : AppColors.mutedBg,
                       fg: member.isOwner ? AppColors.primary : AppColors.textSecondary,
                     ),

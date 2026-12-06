@@ -1,28 +1,24 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import '../config/app_config.dart';
 import '../models/models.dart';
+import '../services/cloudflare_backend.dart';
 import '../services/kitchen_backend.dart';
 import '../services/local_demo_backend.dart';
-import '../services/supabase_backend.dart';
 
 class AppState extends ChangeNotifier {
-  static const _kSupabaseUrl = 'tablekin_supabase_url';
-  static const _kSupabaseKey = 'tablekin_supabase_anon_key';
+  static const _kApiBaseUrl = 'tablekin_cf_api_base_url';
   static const _kUseCloud = 'tablekin_use_cloud';
   static const _kDinerName = 'tablekin_diner_name';
   static const _kLastKitchenId = 'tablekin_last_kitchen_id';
-
-  static const String envSupabaseUrl = String.fromEnvironment('SUPABASE_URL', defaultValue: '');
-  static const String envSupabaseKey = String.fromEnvironment('SUPABASE_ANON_KEY', defaultValue: '');
+  static const _kShowUpdateBadges = 'tablekin_show_update_badges';
+  static const _kSeenDishIds = 'tablekin_seen_dish_ids';
 
   final LocalDemoKitchenBackend _demoBackend = LocalDemoKitchenBackend();
   KitchenBackend _backend;
 
-  String supabaseUrl = envSupabaseUrl;
-  String supabaseAnonKey = envSupabaseKey;
-  bool _supabaseInitialized = false;
+  String apiBaseUrl = AppConfig.apiBaseUrl;
 
   bool initialized = false;
   int tabIndex = 0;
@@ -33,6 +29,8 @@ class AppState extends ChangeNotifier {
 
   String dinerName = '';
   int? lastKitchenId;
+  bool showMenuUpdateBadges = true;
+  final Set<int> _seenDishIds = {};
 
   // Live summary counts for badges
   int pendingOrdersCount = 0;
@@ -55,20 +53,24 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     dinerName = prefs.getString(_kDinerName) ?? '';
     lastKitchenId = prefs.getInt(_kLastKitchenId);
+    showMenuUpdateBadges = prefs.getBool(_kShowUpdateBadges) ?? true;
+    final seenRaw = prefs.getStringList(_kSeenDishIds) ?? const <String>[];
+    _seenDishIds
+      ..clear()
+      ..addAll(seenRaw.map(int.tryParse).whereType<int>());
 
-    final savedUrl = prefs.getString(_kSupabaseUrl) ?? '';
-    final savedKey = prefs.getString(_kSupabaseKey) ?? '';
-    if (savedUrl.isNotEmpty && savedKey.isNotEmpty) {
-      supabaseUrl = savedUrl;
-      supabaseAnonKey = savedKey;
+    final savedUrl = prefs.getString(_kApiBaseUrl) ?? '';
+    if (AppConfig.apiBaseUrl.isNotEmpty) {
+      apiBaseUrl = AppConfig.apiBaseUrl;
+    } else if (savedUrl.isNotEmpty) {
+      apiBaseUrl = savedUrl;
     }
 
-    final useCloud = prefs.getBool(_kUseCloud) ??
-        (supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty);
+    final useCloud = prefs.getBool(_kUseCloud) ?? apiBaseUrl.isNotEmpty;
 
-    if (useCloud && supabaseUrl.isNotEmpty && supabaseAnonKey.isNotEmpty) {
+    if (useCloud && apiBaseUrl.isNotEmpty) {
       try {
-        await _activateSupabase(supabaseUrl, supabaseAnonKey);
+        await _activateCloudflare(apiBaseUrl);
       } catch (_) {
         _activateDemo();
       }
@@ -87,13 +89,9 @@ class AppState extends ChangeNotifier {
     _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
   }
 
-  Future<void> _activateSupabase(String url, String anonKey) async {
+  Future<void> _activateCloudflare(String url) async {
     _backend.unsubscribeLiveUpdates();
-    if (!_supabaseInitialized) {
-      await Supabase.initialize(url: url.trim(), anonKey: anonKey.trim());
-      _supabaseInitialized = true;
-    }
-    _backend = SupabaseKitchenBackend(Supabase.instance.client);
+    _backend = CloudflareKitchenBackend(url);
     await _backend.restoreSession();
     if (_backend.currentUser != null) {
       _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
@@ -108,19 +106,17 @@ class AppState extends ChangeNotifier {
     await refreshBadges();
   }
 
-  Future<void> configureAndSwitchToSupabase(String url, String anonKey) async {
-    final cleanUrl = url.trim();
-    final cleanKey = anonKey.trim();
-    if (cleanUrl.isEmpty || cleanKey.isEmpty) {
-      throw Exception('请填写完整的 Supabase URL 和 Anon Key');
+  Future<void> configureAndSwitchToCloudflare(String url) async {
+    final cleanUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
+    if (cleanUrl.isEmpty ||
+        (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://'))) {
+      throw Exception('请填写有效的服务地址（http:// 或 https://）');
     }
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_kSupabaseUrl, cleanUrl);
-    await prefs.setString(_kSupabaseKey, cleanKey);
+    await prefs.setString(_kApiBaseUrl, cleanUrl);
     await prefs.setBool(_kUseCloud, true);
-    supabaseUrl = cleanUrl;
-    supabaseAnonKey = cleanKey;
-    await _activateSupabase(cleanUrl, cleanKey);
+    apiBaseUrl = cleanUrl;
+    await _activateCloudflare(cleanUrl);
     bumpDataVersion();
     await refreshBadges();
   }
@@ -139,10 +135,54 @@ class AppState extends ChangeNotifier {
     await refreshBadges();
   }
 
+  Future<void> signInWithApple({
+    required String identityToken,
+    String? displayName,
+    String? email,
+  }) async {
+    await _backend.signInWithApple(
+      identityToken: identityToken,
+      displayName: displayName,
+      email: email,
+    );
+    _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
+    bumpDataVersion();
+    await refreshBadges();
+  }
+
+  Future<void> signInWithGoogle({
+    required String idToken,
+    String? displayName,
+    String? email,
+  }) async {
+    await _backend.signInWithGoogle(
+      idToken: idToken,
+      displayName: displayName,
+      email: email,
+    );
+    _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
+    bumpDataVersion();
+    await refreshBadges();
+  }
+
   Future<void> signOut() async {
     await _backend.signOut();
     pendingOrdersCount = 0;
     unreadNotificationsCount = 0;
+    _carts.clear();
+    bumpDataVersion();
+  }
+
+  Future<void> deleteAccount() async {
+    await _backend.deleteAccount();
+    pendingOrdersCount = 0;
+    unreadNotificationsCount = 0;
+    _carts.clear();
+    lastKitchenId = null;
+    _seenDishIds.clear();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kLastKitchenId);
+    await prefs.remove(_kSeenDishIds);
     bumpDataVersion();
   }
 
@@ -174,7 +214,8 @@ class AppState extends ChangeNotifier {
     }
     try {
       final kitchens = await _backend.fetchMyKitchens();
-      final badges = await _backend.fetchKitchenBadges(kitchens.map((k) => k.id).toList());
+      final ownedIds = kitchens.where((k) => k.isOwner).map((k) => k.id).toList();
+      final badges = await _backend.fetchKitchenBadges(ownedIds);
       final notices = await _backend.fetchUnreadNotifications();
       pendingOrdersCount = badges.values.fold<int>(0, (s, b) => s + b.pending);
       unreadNotificationsCount = notices.length;
@@ -196,6 +237,45 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_kLastKitchenId, kitchenId);
+  }
+
+  /// Whether a dish should show the red "new/updated" dot badge for this user.
+  bool isDishUnseen(Dish dish, {bool isOwnKitchen = false}) {
+    if (!showMenuUpdateBadges || isOwnKitchen) return false;
+    final ts = dish.updatedAt ?? dish.createdAt;
+    if (ts == null) return false;
+    final withinWindow = DateTime.now().difference(ts).inDays < 7;
+    if (!withinWindow) return false;
+    return !_seenDishIds.contains(dish.id);
+  }
+
+  Future<void> setShowMenuUpdateBadges(bool enabled) async {
+    if (showMenuUpdateBadges == enabled) return;
+    showMenuUpdateBadges = enabled;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kShowUpdateBadges, enabled);
+  }
+
+  Future<void> markDishesSeen(Iterable<int> dishIds) async {
+    var changed = false;
+    for (final id in dishIds) {
+      if (_seenDishIds.add(id)) changed = true;
+    }
+    if (!changed) return;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _kSeenDishIds,
+      _seenDishIds.map((e) => e.toString()).toList(),
+    );
+  }
+
+  Future<void> resetSeenDishes() async {
+    _seenDishIds.clear();
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_kSeenDishIds);
   }
 
   // ---------- Cart helpers ----------

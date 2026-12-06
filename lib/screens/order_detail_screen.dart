@@ -20,6 +20,7 @@ class OrderDetailScreen extends StatefulWidget {
 
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   KitchenOrder? _order;
+  Map<int, DishRating> _ratingsByDish = {};
   bool _isChef = false;
   bool _loading = true;
   bool _busy = false;
@@ -40,13 +41,22 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       final backend = AppStateScope.read(context).backend;
       final order = await backend.fetchOrder(widget.orderId);
       bool isChef = false;
+      final ratingMap = <int, DishRating>{};
       if (order != null) {
         final myKitchens = await backend.fetchMyKitchens();
         isChef = myKitchens.any((k) => k.id == order.kitchenId);
+        final myUid = backend.currentUser?.id;
+        final ratings = await backend.fetchDishRatings(orderId: order.id);
+        for (final r in ratings) {
+          if (r.userId == myUid) {
+            ratingMap[r.dishId] = r;
+          }
+        }
       }
       if (!mounted) return;
       setState(() {
         _order = order;
+        _ratingsByDish = ratingMap;
         _isChef = isChef;
       });
     } catch (e) {
@@ -81,7 +91,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         showCupertinoDialog<void>(
           context: context,
           builder: (ctx) => CupertinoAlertDialog(
-            title: const Text('食材不够，暂时无法接单'),
+            title: const Text('家里食材不够，暂时做不了'),
             content: Text(msg),
             actions: [
               CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: const Text('知道了')),
@@ -91,7 +101,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       } else {
         await AppStateScope.read(context).refreshBadges();
         await _load();
-        if (mounted) showAppToast(context, '已接单，库存已自动扣减');
+        if (mounted) showAppToast(context, '已开始制作，食材已扣除');
       }
     } catch (e) {
       if (mounted) showAppToast(context, friendlyError(e), isError: true);
@@ -110,7 +120,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
           padding: const EdgeInsets.only(top: 10),
           child: CupertinoTextField(
             controller: ctrl,
-            placeholder: '给点菜人留句话（选填），如：今天没买到排骨',
+            placeholder: '原因（选填），例如没买到排骨',
           ),
         ),
         actions: [
@@ -126,7 +136,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     if (reason == null || !mounted) return;
     await _runAction(
       () => AppStateScope.read(context).backend.rejectOrder(widget.orderId, reason: reason),
-      '已回复点菜人',
+      '已回复对方',
     );
   }
 
@@ -137,17 +147,18 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     final isMine = order != null && order.dinerId == state.currentUser?.id;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('订单详情')),
+      appBar: AppBar(title: const Text('点单详情')),
       body: _loading
           ? const Center(child: CupertinoActivityIndicator())
           : _error != null
-              ? Center(child: Padding(padding: const EdgeInsets.all(16), child: InfoBanner(message: _error!)))
+              ? Center(child: Padding(padding: const EdgeInsets.all(20), child: InfoBanner(message: _error!)))
               : order == null
                   ? const EmptyStateView(icon: CupertinoIcons.doc_text, title: '找不到这一单')
                   : RefreshIndicator(
+                      color: AppColors.primary,
                       onRefresh: _load,
                       child: ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 44),
                         children: [
                           AppCard(
                             child: Column(
@@ -158,14 +169,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                     StatusPill(status: order.statusInfo),
                                     const Spacer(),
                                     Text(
-                                      '#${order.id}',
-                                      style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                                      formatMonthDay(order.createdAt),
+                                      style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 14),
                                 _infoRow('厨房', order.kitchenName.isEmpty ? '厨房' : order.kitchenName),
-                                _infoRow('点菜人', order.dinerName),
+                                _infoRow('谁点的', order.dinerName),
                                 _infoRow(
                                   '想吃时间',
                                   mealScheduleText(
@@ -175,15 +186,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                     end: order.mealTimeEnd,
                                   ),
                                 ),
-                                _infoRow('下单时间', '${formatMonthDay(order.createdAt)} ${formatTimeHm(order.createdAt)}'),
+                                _infoRow('点单时间', '${formatMonthDay(order.createdAt)} ${formatTimeHm(order.createdAt)}'),
                                 if (order.note.isNotEmpty) ...[
-                                  const Divider(height: 20),
+                                  const Divider(height: 22),
                                   Text('备注：${order.note}', style: const TextStyle(fontSize: 14, color: AppColors.textPrimary)),
                                 ],
                                 if (order.rejectReason.isNotEmpty) ...[
                                   const SizedBox(height: 6),
                                   Text(
-                                    '大厨回复：${order.rejectReason}',
+                                    '对方回复：${order.rejectReason}',
                                     style: const TextStyle(fontSize: 14, color: AppColors.danger, fontWeight: FontWeight.w500),
                                   ),
                                 ],
@@ -196,7 +207,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             child: Column(
                               children: [
                                 for (var i = 0; i < order.items.length; i++) ...[
-                                  if (i > 0) const Divider(height: 18),
+                                  if (i > 0) const Divider(height: 20),
                                   Row(
                                     children: [
                                       Expanded(
@@ -208,11 +219,15 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                       Text(
                                         '×${order.items[i].quantity}',
                                         style: const TextStyle(
-                                          fontSize: 15,
-                                          fontWeight: FontWeight.w700,
-                                          color: AppColors.primary,
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.textSecondary,
                                         ),
                                       ),
+                                      if (isMine && order.status == 'done' && order.items[i].dishId != null) ...[
+                                        const SizedBox(width: 10),
+                                        _buildRateButton(order, order.items[i]),
+                                      ],
                                     ],
                                   ),
                                 ],
@@ -230,28 +245,28 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             ),
                           ),
 
-                          const SizedBox(height: 20),
+                          const SizedBox(height: 22),
                           if (_isChef && order.status == 'pending') ...[
-                            if (order.ackedAt == null) ...[
-                              GhostPillButton(
-                                label: '先回一句「收到」',
-                                onPressed: _busy
-                                    ? null
-                                    : () => _runAction(
-                                          () => state.backend.ackOrder(order.id),
-                                          '已告诉点菜人「收到」',
-                                        ),
-                              ),
-                              const SizedBox(height: 10),
-                            ],
                             PrimaryPillButton(
-                              label: '接单，开始做',
+                              label: '开始做',
                               loading: _busy,
                               onPressed: _accept,
                             ),
                             const SizedBox(height: 10),
+                            if (order.ackedAt == null) ...[
+                              GhostPillButton(
+                                label: '标记已看',
+                                onPressed: _busy
+                                    ? null
+                                    : () => _runAction(
+                                          () => state.backend.ackOrder(order.id),
+                                          '已标记已看',
+                                        ),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
                             GhostPillButton(
-                              label: '这单做不了',
+                              label: '做不了',
                               danger: true,
                               onPressed: _busy ? null : _reject,
                             ),
@@ -259,11 +274,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                           ],
                           if (_isChef && order.status == 'accepted') ...[
                             PrimaryPillButton(
-                              label: '已出餐，喊人开饭！',
+                              label: '标记已做好',
                               loading: _busy,
                               onPressed: () => _runAction(
                                 () => state.backend.finishOrder(order.id),
-                                '已标记出餐！',
+                                '已标记做好',
                               ),
                             ),
                             const SizedBox(height: 10),
@@ -282,7 +297,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                             const SizedBox(height: 10),
                           ],
                           GhostPillButton(
-                            label: '复制订单明细',
+                            label: '复制这份点单',
                             icon: CupertinoIcons.doc_on_doc,
                             onPressed: () {
                               final text = [
@@ -291,12 +306,12 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                 if (order.note.isNotEmpty) '备注：${order.note}',
                               ].join('\n');
                               Clipboard.setData(ClipboardData(text: text));
-                              showAppToast(context, '已复制订单明细');
+                              showAppToast(context, '已复制点单内容');
                             },
                           ),
                           const SizedBox(height: 10),
                           GhostPillButton(
-                            label: '再去这家点几道',
+                            label: '再去点菜',
                             onPressed: () => pushCupertino(context, MenuScreen(kitchenId: order.kitchenId)),
                           ),
                         ],
@@ -305,13 +320,57 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     );
   }
 
+  Widget _buildRateButton(KitchenOrder order, OrderItem item) {
+    final existing = _ratingsByDish[item.dishId!];
+    return GestureDetector(
+      onTap: () async {
+        final saved = await showDishRatingSheet(
+          context,
+          kitchenId: order.kitchenId,
+          dishId: item.dishId!,
+          dishName: item.dishName,
+          orderId: order.id,
+          existing: existing,
+        );
+        if (saved != null && mounted) {
+          showAppToast(context, existing != null ? '评分已更新' : '已提交评分');
+          _load();
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: existing != null ? AppColors.surfaceSoft : AppColors.primary,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (existing != null) ...[
+              const Icon(CupertinoIcons.star_fill, size: 11, color: AppColors.textPrimary),
+              const SizedBox(width: 3),
+              Text(
+                '${existing.score}',
+                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+              ),
+            ] else
+              const Text(
+                '打分',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _infoRow(String k, String v) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 4.5),
       child: Row(
         children: [
           SizedBox(
-            width: 74,
+            width: 72,
             child: Text(k, style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
           ),
           Expanded(
@@ -329,19 +388,23 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
         Column(
           children: [
             Container(
-              width: 12,
-              height: 12,
-              margin: const EdgeInsets.only(top: 4),
+              width: 10,
+              height: 10,
+              margin: const EdgeInsets.only(top: 5),
               decoration: BoxDecoration(
-                color: step.done ? AppColors.primary : AppColors.border,
+                color: step.done ? AppColors.primary : Colors.transparent,
+                border: Border.all(
+                  color: step.done ? AppColors.primary : AppColors.border,
+                  width: 1.5,
+                ),
                 shape: BoxShape.circle,
               ),
             ),
             if (!isLast)
               Container(
-                width: 2,
+                width: 1.4,
                 height: 28,
-                color: step.done ? AppColors.primaryBorder : AppColors.border,
+                color: step.done ? AppColors.primary.withValues(alpha: 0.25) : AppColors.border,
               ),
           ],
         ),
