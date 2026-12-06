@@ -353,6 +353,37 @@ class CloudflareKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<List<KitchenInviteLink>> fetchKitchenInvites(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/invites');
+    final rows = (data['invites'] as List?) ?? const [];
+    return rows
+        .map((e) => KitchenInviteLink.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  @override
+  Future<KitchenInviteLink> createKitchenInvite(
+    int kitchenId, {
+    String role = 'guest',
+    String label = '',
+    int? expiresInDays,
+    int? maxUses,
+  }) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/invites', body: {
+      'role': role,
+      if (label.trim().isNotEmpty) 'label': label.trim(),
+      if (expiresInDays != null) 'expiresInDays': expiresInDays,
+      if (maxUses != null) 'maxUses': maxUses,
+    });
+    return KitchenInviteLink.fromJson(Map<String, dynamic>.from(data['invite'] as Map));
+  }
+
+  @override
+  Future<void> revokeKitchenInvite(int inviteId) async {
+    await _request('DELETE', '/api/invites/$inviteId');
+  }
+
+  @override
   Future<Kitchen> joinKitchenByCode(String code, {String nickname = ''}) async {
     final data = await _request('POST', '/api/kitchens/join', body: {
       'code': code.trim(),
@@ -377,8 +408,35 @@ class CloudflareKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<KitchenMember> updateMemberRole(int memberId, String role) async {
+    final data = await _request('PATCH', '/api/members/$memberId', body: {
+      'role': role,
+    });
+    return KitchenMember.fromJson(Map<String, dynamic>.from(data['member'] as Map));
+  }
+
+  @override
   Future<void> removeMember(int memberId) async {
     await _request('DELETE', '/api/members/$memberId');
+  }
+
+  @override
+  Future<Map<int, DishAvailability>> fetchKitchenAvailability(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/availability');
+    final raw = (data['availability'] as Map?) ?? const {};
+    final map = <int, DishAvailability>{};
+    raw.forEach((key, value) {
+      final dishId = int.tryParse(key.toString());
+      if (dishId == null || value is! Map) return;
+      final m = Map<String, dynamic>.from(value);
+      map[dishId] = DishAvailability(
+        hasRecipe: m['has_recipe'] == true,
+        canMake: (m['can_make'] as num?)?.toInt(),
+        expiredFlag: m['has_expired'] == true,
+        expiringSoonFlag: m['has_expiring_soon'] == true,
+      );
+    });
+    return map;
   }
 
   // ---------- Categories ----------

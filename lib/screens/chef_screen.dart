@@ -2,7 +2,6 @@ import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 import '../config/app_config.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
@@ -56,8 +55,9 @@ class _ChefScreenState extends State<ChefScreen> {
       final backend = state.backend;
       final kitchens = await backend.fetchMyKitchens();
       final ids = kitchens.map((k) => k.id).toList();
+      final managedIds = kitchens.where((k) => k.canManage).map((k) => k.id).toList();
       final counts = await backend.countPublicDishes(ids);
-      final badges = await backend.fetchKitchenBadges(ids);
+      final badges = await backend.fetchKitchenBadges(managedIds);
 
       final coverPaths = kitchens
           .map((k) => k.coverPath)
@@ -69,8 +69,11 @@ class _ChefScreenState extends State<ChefScreen> {
           : <String, String>{};
 
       if (!mounted) return;
+      int roleRank(Kitchen k) => k.isOwner ? 0 : (k.isChef ? 1 : 2);
       kitchens.sort((a, b) {
-        if (a.isOwner != b.isOwner) return a.isOwner ? -1 : 1;
+        final ra = roleRank(a);
+        final rb = roleRank(b);
+        if (ra != rb) return ra.compareTo(rb);
         return a.id.compareTo(b.id);
       });
       setState(() {
@@ -132,7 +135,7 @@ class _ChefScreenState extends State<ChefScreen> {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final todoKitchens = _kitchens.where((k) {
-      if (!k.isOwner) return false;
+      if (!k.canManage) return false;
       final b = _badges[k.id];
       return b != null && (b.pending > 0 || b.alerts > 0);
     }).toList();
@@ -352,16 +355,17 @@ class _ChefScreenState extends State<ChefScreen> {
                                     onTap: () => pushCupertino(context, MenuScreen(kitchenId: k.id)),
                                   ),
                                 ),
-                                Expanded(
-                                  child: _actionTab(
-                                    CupertinoIcons.slider_horizontal_3,
-                                    '管理',
-                                    onTap: () async {
-                                      await pushCupertino(context, ManageScreen(kitchenId: k.id));
-                                      _load();
-                                    },
+                                if (k.canManage)
+                                  Expanded(
+                                    child: _actionTab(
+                                      CupertinoIcons.slider_horizontal_3,
+                                      '管理',
+                                      onTap: () async {
+                                        await pushCupertino(context, ManageScreen(kitchenId: k.id));
+                                        _load();
+                                      },
+                                    ),
                                   ),
-                                ),
                                 Expanded(
                                   child: _actionTab(
                                     CupertinoIcons.person_2,
@@ -372,19 +376,17 @@ class _ChefScreenState extends State<ChefScreen> {
                                     },
                                   ),
                                 ),
-                                Expanded(
-                                  child: _actionTab(
-                                    CupertinoIcons.share,
-                                    '分享',
-                                    onTap: () {
-                                      SharePlus.instance.share(
-                                        ShareParams(
-                                          text: '来看看我的厨房「${k.name}」，想吃什么直接点。',
-                                        ),
-                                      );
-                                    },
+                                if (k.isOwner)
+                                  Expanded(
+                                    child: _actionTab(
+                                      CupertinoIcons.share,
+                                      '邀请',
+                                      onTap: () async {
+                                        await pushCupertino(context, MembersScreen(kitchenId: k.id));
+                                        _load();
+                                      },
+                                    ),
                                   ),
-                                ),
                               ],
                             ),
                           ),

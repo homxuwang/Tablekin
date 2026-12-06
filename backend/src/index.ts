@@ -9,34 +9,68 @@ import {
   verifyJwt,
   verifyPassword,
 } from './crypto';
+import { renderH5ChefInvitePage, renderH5ErrorPage, renderH5OrderPage } from './h5';
+
+export type KitchenRole = 'owner' | 'chef' | 'guest';
+
+type AppEnv = Env & {
+  WECHAT_APP_SECRET?: string;
+};
 
 type AppVariables = {
   userId: string;
   userEmail: string;
   userName: string;
+  h5SessionId?: string;
+  h5KitchenId?: number;
+  h5InviteId?: number;
 };
 
-const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+export const app = new Hono<{ Bindings: AppEnv; Variables: AppVariables }>();
 
 app.use('*', cors());
 
-function isPublicEnabled(env: Env): boolean {
+function isPublicEnabled(env: AppEnv): boolean {
   return String(env.ENABLE_PUBLIC_KITCHENS) === 'true';
+}
+
+function isApnsEnabled(env: AppEnv): boolean {
+  return String(env.APNS_ENABLED) === 'true';
 }
 
 function nowIso(): string {
   return new Date().toISOString();
 }
 
-function todayIsoDate(): string {
-  const d = new Date();
-  const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(d.getUTCDate()).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${m}-${day}`;
+/** Beijing date (UTC+8) YYYY-MM-DD so Mainland China diners are never blocked after midnight. */
+function todayBeijingDate(): string {
+  const now = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(now.getUTCDate()).padStart(2, '0');
+  return `${now.getUTCFullYear()}-${m}-${day}`;
+}
+
+function addDaysIso(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${dt.getUTCFullYear()}-${mm}-${dd}`;
 }
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
+}
+
+export function normalizeRole(raw: unknown): KitchenRole {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'owner') return 'owner';
+  if (s === 'chef' || s === 'member') return 'chef';
+  return 'guest';
+}
+
+export function canManageRole(role: KitchenRole): boolean {
+  return role === 'owner' || role === 'chef';
 }
 
 function parseJsonArray(raw: unknown): string[] {
@@ -52,7 +86,18 @@ function parseJsonArray(raw: unknown): string[] {
   return [];
 }
 
+function resolvePublicOrigin(env: AppEnv, reqUrl: string): string {
+  const configured = (env.PUBLIC_WEB_ORIGIN ?? '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  try {
+    return new URL(reqUrl).origin;
+  } catch {
+    return '';
+  }
+}
+
 function mapKitchenRow(row: Record<string, unknown>) {
+  const role = row.role != null ? normalizeRole(row.role) : null;
   return {
     id: Number(row.id),
     owner_id: String(row.owner_id ?? ''),
@@ -63,8 +108,19 @@ function mapKitchenRow(row: Record<string, unknown>) {
     link_ingredients: Number(row.link_ingredients ?? 1) !== 0,
     created_at: String(row.created_at ?? nowIso()),
     member_id: row.member_id != null ? Number(row.member_id) : null,
-    role: row.role != null ? String(row.role) : null,
+    role,
     my_nickname: row.my_nickname != null ? String(row.my_nickname) : null,
+  };
+}
+
+function mapMemberRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    kitchen_id: Number(row.kitchen_id),
+    user_id: String(row.user_id ?? ''),
+    role: normalizeRole(row.role),
+    nickname: String(row.nickname ?? ''),
+    created_at: String(row.created_at ?? nowIso()),
   };
 }
 
@@ -78,22 +134,24 @@ function mapCategoryRow(row: Record<string, unknown>) {
   };
 }
 
-function mapDishRow(row: Record<string, unknown>) {
+function mapDishRow(row: Record<string, unknown>, options?: { includePrivateRecipe?: boolean }) {
   const paths = parseJsonArray(row.image_paths);
   const single = row.image_path ? String(row.image_path) : null;
   if (paths.length === 0 && single) paths.push(single);
+  const isRecipePublic = Number(row.is_recipe_public ?? 1) !== 0;
+  const canSeeRecipe = isRecipePublic || options?.includePrivateRecipe === true;
   return {
     id: Number(row.id),
     kitchen_id: Number(row.kitchen_id),
     category_id: row.category_id != null ? Number(row.category_id) : null,
     name: String(row.name ?? ''),
     description: String(row.description ?? ''),
-    recipe: String(row.recipe ?? ''),
+    recipe: canSeeRecipe ? String(row.recipe ?? '') : '',
     image_path: paths[0] ?? null,
     image_paths: paths,
     tags: parseJsonArray(row.tags),
     is_public: Number(row.is_public ?? 1) !== 0,
-    is_recipe_public: Number(row.is_recipe_public ?? 1) !== 0,
+    is_recipe_public: isRecipePublic,
     is_available: Number(row.is_available ?? 1) !== 0,
     sort_order: Number(row.sort_order ?? 0),
     created_at: row.created_at ? String(row.created_at) : null,
@@ -114,14 +172,63 @@ function mapIngredientRow(row: Record<string, unknown>) {
   };
 }
 
-async function getMembership(db: D1Database, kitchenId: number, userId: string) {
-  return db
+function mapInviteLinkRow(row: Record<string, unknown>, origin: string) {
+  const code = String(row.code ?? '');
+  const role = normalizeRole(row.role) === 'chef' ? 'chef' : 'guest';
+  const revokedAt = row.revoked_at ? String(row.revoked_at) : null;
+  const expiresAt = row.expires_at ? String(row.expires_at) : null;
+  const maxUses = row.max_uses != null ? Number(row.max_uses) : null;
+  const useCount = Number(row.use_count ?? 0);
+  const expired = expiresAt != null && expiresAt <= nowIso();
+  const exhausted = maxUses != null && useCount >= maxUses;
+  const isActive = revokedAt == null && !expired && !exhausted;
+  const shareUrl = origin ? `${origin}/invite/${code}` : `/invite/${code}`;
+  return {
+    id: Number(row.id),
+    kitchen_id: Number(row.kitchen_id),
+    code,
+    role,
+    scope: String(row.scope ?? (role === 'guest' ? 'h5_order' : 'join')),
+    label: String(row.label ?? ''),
+    expires_at: expiresAt,
+    max_uses: maxUses,
+    use_count: useCount,
+    revoked_at: revokedAt,
+    created_at: String(row.created_at ?? nowIso()),
+    is_active: isActive,
+    share_url: shareUrl,
+  };
+}
+
+interface MembershipInfo {
+  id: number;
+  role: KitchenRole;
+  isOwner: boolean;
+  canManage: boolean;
+  nickname: string;
+}
+
+async function getMembership(
+  db: D1Database,
+  kitchenId: number,
+  userId: string,
+): Promise<MembershipInfo | null> {
+  const row = await db
     .prepare('SELECT id, role, nickname FROM kitchen_members WHERE kitchen_id = ? AND user_id = ?')
     .bind(kitchenId, userId)
     .first<{ id: number; role: string; nickname: string }>();
+  if (!row) return null;
+  const role = normalizeRole(row.role);
+  return {
+    id: Number(row.id),
+    role,
+    isOwner: role === 'owner',
+    canManage: canManageRole(role),
+    nickname: String(row.nickname ?? ''),
+  };
 }
 
-async function canViewKitchen(env: Env, kitchenId: number, userId: string): Promise<boolean> {
+async function canViewKitchen(env: AppEnv, kitchenId: number, userId: string): Promise<boolean> {
   const m = await getMembership(env.DB, kitchenId, userId);
   if (m) return true;
   if (!isPublicEnabled(env)) return false;
@@ -132,16 +239,264 @@ async function canViewKitchen(env: Env, kitchenId: number, userId: string): Prom
 }
 
 async function issueAuthResponse(
-  env: Env,
+  env: AppEnv,
   user: { id: string; email: string | null; display_name: string },
 ) {
   const email = user.email ?? '';
   const displayName = user.display_name || (email ? email.split('@')[0] : '朋友');
-  const token = await signJwt({ sub: user.id, email, name: displayName }, env.JWT_SECRET);
+  const token = await signJwt(
+    { sub: user.id, email, name: displayName, scope: 'user' },
+    env.JWT_SECRET,
+  );
   return {
     token,
     user: { id: user.id, email, displayName },
   };
+}
+
+async function checkRateLimit(
+  db: D1Database,
+  bucketKey: string,
+  maxRequests: number,
+  windowSeconds: number,
+): Promise<boolean> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const existing = await db
+    .prepare('SELECT count, window_start FROM rate_limits WHERE bucket_key = ?')
+    .bind(bucketKey)
+    .first<{ count: number; window_start: number }>();
+
+  if (!existing || nowSec - existing.window_start >= windowSeconds) {
+    await db
+      .prepare(
+        `INSERT INTO rate_limits (bucket_key, count, window_start)
+         VALUES (?, 1, ?)
+         ON CONFLICT(bucket_key) DO UPDATE SET count = 1, window_start = excluded.window_start`,
+      )
+      .bind(bucketKey, nowSec)
+      .run();
+    return true;
+  }
+
+  if (existing.count >= maxRequests) {
+    return false;
+  }
+
+  await db
+    .prepare('UPDATE rate_limits SET count = count + 1 WHERE bucket_key = ?')
+    .bind(bucketKey)
+    .run();
+  return true;
+}
+
+function validateOrderSchedule(params: {
+  orderDate: string;
+  mealTimeType: string;
+  mealTimeStart: string | null;
+  mealTimeEnd: string | null;
+}): string | null {
+  const { orderDate, mealTimeType, mealTimeStart, mealTimeEnd } = params;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) return 'order_date_invalid';
+  const today = todayBeijingDate();
+  const maxDate = addDaysIso(today, 365);
+  if (orderDate < today) return 'order_date_past';
+  if (orderDate > maxDate) return 'order_date_invalid';
+
+  if (!['asap', 'point', 'range'].includes(mealTimeType)) return 'meal_time_invalid';
+  if (mealTimeType === 'asap') {
+    if (orderDate !== today) return 'asap_requires_today';
+    return null;
+  }
+  const hmRe = /^([01]\d|2[0-3]):[0-5]\d$/;
+  if (!mealTimeStart || !hmRe.test(mealTimeStart)) return 'meal_time_invalid';
+  if (mealTimeType === 'range' && mealTimeEnd) {
+    if (!hmRe.test(mealTimeEnd) || mealTimeEnd <= mealTimeStart) return 'meal_time_invalid';
+  }
+  return null;
+}
+
+async function notifyKitchenManagers(
+  db: D1Database,
+  kitchenId: number,
+  excludeUserId: string,
+  orderId: number | null,
+  title: string,
+  body: string,
+  now: string,
+): Promise<void> {
+  const managers = await db
+    .prepare(
+      `SELECT user_id FROM kitchen_members
+       WHERE kitchen_id = ? AND role IN ('owner', 'chef', 'member') AND user_id <> ?`,
+    )
+    .bind(kitchenId, excludeUserId)
+    .all<{ user_id: string }>();
+
+  if (managers.results.length === 0) return;
+  await db.batch(
+    managers.results.map((m) =>
+      db
+        .prepare(
+          `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(m.user_id, kitchenId, orderId, title, body, now),
+    ),
+  );
+}
+
+interface ResolvedInvite {
+  source: 'link' | 'legacy';
+  inviteId: number | null;
+  kitchenId: number;
+  code: string;
+  role: 'guest' | 'chef';
+  scope: 'join' | 'h5_order';
+}
+
+async function resolveInviteByCode(
+  db: D1Database,
+  rawCode: string,
+): Promise<{ ok: true; invite: ResolvedInvite } | { ok: false; error: string }> {
+  const code = rawCode.trim().toUpperCase();
+  if (!code) return { ok: false, error: 'invite_code_not_found' };
+
+  const link = await db
+    .prepare('SELECT * FROM kitchen_invite_links WHERE UPPER(code) = ?')
+    .bind(code)
+    .first<{
+      id: number;
+      kitchen_id: number;
+      code: string;
+      role: string;
+      scope: string;
+      expires_at: string | null;
+      max_uses: number | null;
+      use_count: number;
+      revoked_at: string | null;
+    }>();
+
+  if (link) {
+    if (link.revoked_at) return { ok: false, error: 'invite_revoked' };
+    if (link.expires_at && link.expires_at <= nowIso()) return { ok: false, error: 'invite_expired' };
+    if (link.max_uses != null && link.use_count >= link.max_uses) {
+      return { ok: false, error: 'invite_exhausted' };
+    }
+    const role: 'guest' | 'chef' = normalizeRole(link.role) === 'chef' ? 'chef' : 'guest';
+    const scope: 'join' | 'h5_order' = link.scope === 'h5_order' ? 'h5_order' : 'join';
+    return {
+      ok: true,
+      invite: {
+        source: 'link',
+        inviteId: Number(link.id),
+        kitchenId: Number(link.kitchen_id),
+        code: link.code,
+        role,
+        scope,
+      },
+    };
+  }
+
+  const legacy = await db
+    .prepare('SELECT kitchen_id, invite_code FROM kitchen_invites WHERE UPPER(invite_code) = ?')
+    .bind(code)
+    .first<{ kitchen_id: number; invite_code: string }>();
+  if (legacy) {
+    // Legacy invite codes default to 'guest' so sharing a basic code never leaks write permissions.
+    return {
+      ok: true,
+      invite: {
+        source: 'legacy',
+        inviteId: null,
+        kitchenId: Number(legacy.kitchen_id),
+        code: legacy.invite_code,
+        role: 'guest',
+        scope: 'join',
+      },
+    };
+  }
+
+  return { ok: false, error: 'invite_code_not_found' };
+}
+
+interface DerivedDishAvailability {
+  dish_id: number;
+  has_recipe: boolean;
+  can_make: number | null;
+  has_expired: boolean;
+  has_expiring_soon: boolean;
+}
+
+/**
+ * Computes derived dish availability without exposing raw ingredient stocks, thresholds, or recipes.
+ */
+async function computeDishAvailabilityMap(
+  db: D1Database,
+  kitchenId: number,
+  linkIngredients: boolean,
+  dishIds: number[],
+): Promise<Record<string, DerivedDishAvailability>> {
+  const result: Record<string, DerivedDishAvailability> = {};
+  if (!linkIngredients || dishIds.length === 0) {
+    for (const id of dishIds) {
+      result[String(id)] = {
+        dish_id: id,
+        has_recipe: false,
+        can_make: null,
+        has_expired: false,
+        has_expiring_soon: false,
+      };
+    }
+    return result;
+  }
+
+  const recipes = await db
+    .prepare('SELECT dish_id, ingredient_id, amount FROM dish_ingredients WHERE kitchen_id = ?')
+    .bind(kitchenId)
+    .all<{ dish_id: number; ingredient_id: number; amount: number }>();
+  const ings = await db
+    .prepare('SELECT id, stock, expires_at FROM ingredients WHERE kitchen_id = ?')
+    .bind(kitchenId)
+    .all<{ id: number; stock: number; expires_at: string | null }>();
+
+  const ingById = new Map(ings.results.map((i) => [Number(i.id), i]));
+  const byDish = new Map<number, { ingredient_id: number; amount: number }[]>();
+  for (const r of recipes.results) {
+    const list = byDish.get(Number(r.dish_id)) ?? [];
+    list.push(r);
+    byDish.set(Number(r.dish_id), list);
+  }
+
+  const today = todayBeijingDate();
+  const soonLimit = addDaysIso(today, 2);
+
+  for (const dishId of dishIds) {
+    const rows = byDish.get(dishId) ?? [];
+    let canMake: number | null = null;
+    let hasExpired = false;
+    let hasExpiringSoon = false;
+
+    for (const row of rows) {
+      const ing = ingById.get(Number(row.ingredient_id));
+      if (!ing || Number(row.amount) <= 0) continue;
+      if (ing.expires_at) {
+        const expDay = ing.expires_at.slice(0, 10);
+        if (expDay < today) hasExpired = true;
+        else if (expDay <= soonLimit) hasExpiringSoon = true;
+      }
+      const possible = Math.floor(Number(ing.stock) / Number(row.amount));
+      canMake = canMake === null ? possible : Math.min(canMake, possible);
+    }
+
+    result[String(dishId)] = {
+      dish_id: dishId,
+      has_recipe: rows.length > 0,
+      can_make: canMake,
+      has_expired: hasExpired,
+      has_expiring_soon: hasExpiringSoon,
+    };
+  }
+  return result;
 }
 
 // ---------- Public Health & Config ----------
@@ -151,6 +506,9 @@ app.get('/health', (c) => c.json({ ok: true, time: nowIso() }));
 app.get('/config', (c) =>
   c.json({
     enablePublicKitchens: isPublicEnabled(c.env),
+    apnsEnabled: isApnsEnabled(c.env),
+    wechatAuthEnabled: Boolean(c.env.WECHAT_APP_ID && c.env.WECHAT_APP_SECRET),
+    notificationMode: isApnsEnabled(c.env) ? 'apns_and_in_app' : 'in_app_polling_fallback',
   }),
 );
 
@@ -164,6 +522,320 @@ app.get('/images/:key{.+}', async (c) => {
   headers.set('etag', object.httpEtag);
   headers.set('cache-control', 'public, max-age=31536000, immutable');
   return new Response(object.body, { headers });
+});
+
+// ---------- H5 Invite Landing Pages (No App Download Needed) ----------
+
+async function handleInviteLanding(c: {
+  req: { param: (k: string) => string; url: string };
+  env: AppEnv;
+  html: (body: string, status?: 200 | 404 | 410) => Response | Promise<Response>;
+}) {
+  const rawCode = c.req.param('code');
+  const resolved = await resolveInviteByCode(c.env.DB, rawCode);
+  if (!resolved.ok) {
+    const msgMap: Record<string, string> = {
+      invite_revoked: '厨房主人已撤销这条邀请链接，如需访问请联系对方重新分享。',
+      invite_expired: '这条邀请链接已过期，请联系厨房主人获取新链接。',
+      invite_exhausted: '这条邀请链接已达到使用次数上限。',
+      invite_code_not_found: '找不到对应的厨房邀请，请核对链接或邀请码是否正确。',
+    };
+    return c.html(
+      renderH5ErrorPage('邀请链接已失效', msgMap[resolved.error] ?? '邀请无效'),
+      resolved.error === 'invite_code_not_found' ? 404 : 410,
+    );
+  }
+
+  const kitchen = await c.env.DB.prepare(
+    'SELECT id, name, description, cover_path FROM kitchens WHERE id = ?',
+  )
+    .bind(resolved.invite.kitchenId)
+    .first<{ id: number; name: string; description: string; cover_path: string | null }>();
+  if (!kitchen) {
+    return c.html(renderH5ErrorPage('厨房不存在', '该厨房可能已被主人删除。'), 404);
+  }
+
+  if (resolved.invite.role === 'chef') {
+    return c.html(
+      renderH5ChefInvitePage({
+        kitchenName: kitchen.name,
+        inviteCode: resolved.invite.code,
+        deepLink: `tablekin://join?code=${encodeURIComponent(resolved.invite.code)}`,
+      }),
+    );
+  }
+
+  const origin = resolvePublicOrigin(c.env, c.req.url);
+  const coverUrl = kitchen.cover_path
+    ? kitchen.cover_path.startsWith('http')
+      ? kitchen.cover_path
+      : `${origin}/images/${kitchen.cover_path}`
+    : null;
+
+  return c.html(
+    renderH5OrderPage({
+      inviteCode: resolved.invite.code,
+      kitchenName: kitchen.name,
+      kitchenDescription: kitchen.description,
+      coverUrl,
+    }),
+  );
+}
+
+app.get('/invite/:code', (c) => handleInviteLanding(c));
+app.get('/k/:code', (c) => handleInviteLanding(c));
+
+// ---------- Scoped H5 Guest Session & Ordering APIs ----------
+
+app.post('/h5/api/session', async (c) => {
+  const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+  const allowed = await checkRateLimit(c.env.DB, `h5_sess:${ip}`, 30, 600);
+  if (!allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const body = await c.req.json<{ code?: string; dinerName?: string }>().catch(() => ({}));
+  const resolved = await resolveInviteByCode(c.env.DB, (body as { code?: string }).code ?? '');
+  if (!resolved.ok) {
+    return c.json({ error: resolved.error }, resolved.error === 'invite_code_not_found' ? 404 : 403);
+  }
+  if (resolved.invite.role !== 'guest') {
+    return c.json({ error: 'chef_invite_requires_app' }, 403);
+  }
+
+  // Ensure an active kitchen_invite_links record exists (if user arrived via legacy code, materialize a link only for session binding? No — reject legacy unless inviteId exists, OR create a backing guest link? Better: for legacy code we still check kitchen_invites on every request!)
+  // Wait: h5_guest_sessions.invite_id REFERENCES kitchen_invite_links(id).
+  // So if a legacy kitchen_invites code is opened in H5, auto-sync a corresponding guest invite link row with the same code!
+  let inviteId = resolved.invite.inviteId;
+  if (inviteId == null) {
+    const kitchen = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
+      .bind(resolved.invite.kitchenId)
+      .first<{ owner_id: string }>();
+    if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
+    const ins = await c.env.DB.prepare(
+      `INSERT INTO kitchen_invite_links (kitchen_id, code, role, scope, label, created_by, created_at)
+       VALUES (?, ?, 'guest', 'h5_order', '默认食客邀请', ?, ?)
+       ON CONFLICT(code) DO UPDATE SET code = excluded.code`,
+    )
+      .bind(resolved.invite.kitchenId, resolved.invite.code, kitchen.owner_id, nowIso())
+      .run();
+    const row = await c.env.DB.prepare('SELECT id FROM kitchen_invite_links WHERE code = ?')
+      .bind(resolved.invite.code)
+      .first<{ id: number }>();
+    inviteId = row ? Number(row.id) : Number(ins.meta.last_row_id);
+  }
+
+  const dinerName = ((body as { dinerName?: string }).dinerName ?? '').trim().slice(0, 16) || '好友';
+  const guestUserId = `h5_${crypto.randomUUID()}`;
+  const sessionId = crypto.randomUUID();
+  const now = nowIso();
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO users (id, display_name, is_guest, created_at) VALUES (?, ?, 1, ?)`,
+    ).bind(guestUserId, dinerName, now),
+    c.env.DB.prepare(
+      `INSERT INTO h5_guest_sessions (id, invite_id, kitchen_id, guest_user_id, diner_name, expires_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(sessionId, inviteId, resolved.invite.kitchenId, guestUserId, dinerName, expiresAt, now),
+  ]);
+
+  const token = await signJwt(
+    {
+      sub: guestUserId,
+      email: '',
+      name: dinerName,
+      scope: 'h5_guest',
+      kitchenId: resolved.invite.kitchenId,
+      inviteId,
+      sessionId,
+    },
+    c.env.JWT_SECRET,
+    60 * 60 * 24 * 7,
+  );
+
+  return c.json({ token, kitchenId: resolved.invite.kitchenId, dinerName, expiresAt }, 201);
+});
+
+app.use('/h5/api/*', async (c, next) => {
+  if (c.req.path === '/h5/api/session') return next();
+
+  const auth = c.req.header('Authorization') ?? '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  if (!token) return c.json({ error: 'not_signed_in' }, 401);
+
+  const payload = await verifyJwt(token, c.env.JWT_SECRET);
+  if (!payload || payload.scope !== 'h5_guest' || !payload.sessionId || !payload.inviteId || !payload.kitchenId) {
+    return c.json({ error: 'session_expired' }, 401);
+  }
+
+  const session = await c.env.DB.prepare(
+    `SELECT s.id, s.kitchen_id, s.guest_user_id, s.diner_name, s.expires_at, s.revoked_at,
+            l.revoked_at AS invite_revoked_at, l.expires_at AS invite_expires_at, l.role AS invite_role
+     FROM h5_guest_sessions s
+     JOIN kitchen_invite_links l ON l.id = s.invite_id
+     WHERE s.id = ? AND s.guest_user_id = ?`,
+  )
+    .bind(payload.sessionId, payload.sub)
+    .first<{
+      id: string;
+      kitchen_id: number;
+      guest_user_id: string;
+      diner_name: string;
+      expires_at: string;
+      revoked_at: string | null;
+      invite_revoked_at: string | null;
+      invite_expires_at: string | null;
+      invite_role: string;
+    }>();
+
+  if (!session) {
+    return c.json({ error: 'session_expired' }, 401);
+  }
+  if (session.invite_revoked_at) return c.json({ error: 'invite_revoked' }, 403);
+  if (session.invite_expires_at && session.invite_expires_at <= nowIso()) {
+    return c.json({ error: 'invite_expired' }, 403);
+  }
+  if (session.revoked_at || session.expires_at <= nowIso()) {
+    return c.json({ error: 'session_expired' }, 401);
+  }
+  if (normalizeRole(session.invite_role) !== 'guest') {
+    return c.json({ error: 'forbidden' }, 403);
+  }
+
+  c.set('userId', session.guest_user_id);
+  c.set('userEmail', '');
+  c.set('userName', session.diner_name);
+  c.set('h5SessionId', session.id);
+  c.set('h5KitchenId', Number(session.kitchen_id));
+  c.set('h5InviteId', payload.inviteId);
+  await next();
+});
+
+app.get('/h5/api/menu', async (c) => {
+  const kitchenId = c.get('h5KitchenId')!;
+  const kitchen = await c.env.DB.prepare(
+    'SELECT id, name, description, cover_path, link_ingredients FROM kitchens WHERE id = ?',
+  )
+    .bind(kitchenId)
+    .first<{
+      id: number;
+      name: string;
+      description: string;
+      cover_path: string | null;
+      link_ingredients: number;
+    }>();
+  if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
+
+  const cats = await c.env.DB.prepare(
+    'SELECT * FROM categories WHERE kitchen_id = ? AND is_public = 1 ORDER BY sort_order ASC, id ASC',
+  )
+    .bind(kitchenId)
+    .all<Record<string, unknown>>();
+  const dishes = await c.env.DB.prepare(
+    'SELECT * FROM dishes WHERE kitchen_id = ? AND is_public = 1 ORDER BY sort_order ASC, id ASC',
+  )
+    .bind(kitchenId)
+    .all<Record<string, unknown>>();
+
+  const origin = resolvePublicOrigin(c.env, c.req.url);
+  const mappedDishes = dishes.results.map((r) => {
+    const d = mapDishRow(r, { includePrivateRecipe: false });
+    const coverUrl = d.image_path
+      ? d.image_path.startsWith('http')
+        ? d.image_path
+        : `${origin}/images/${d.image_path}`
+      : null;
+    return { ...d, cover_url: coverUrl };
+  });
+
+  const availability = await computeDishAvailabilityMap(
+    c.env.DB,
+    kitchenId,
+    Number(kitchen.link_ingredients ?? 1) !== 0,
+    mappedDishes.map((d) => d.id),
+  );
+
+  return c.json({
+    kitchen: {
+      id: kitchen.id,
+      name: kitchen.name,
+      description: kitchen.description,
+      cover_url: kitchen.cover_path
+        ? kitchen.cover_path.startsWith('http')
+          ? kitchen.cover_path
+          : `${origin}/images/${kitchen.cover_path}`
+        : null,
+    },
+    categories: cats.results.map(mapCategoryRow),
+    dishes: mappedDishes,
+    availability,
+  });
+});
+
+app.post('/h5/api/orders', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = c.get('h5KitchenId')!;
+  const sessionId = c.get('h5SessionId')!;
+
+  const allowed = await checkRateLimit(c.env.DB, `h5_ord:${sessionId}`, 10, 3600);
+  if (!allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const body = await c.req.json<{
+    items?: { dishId: number; quantity: number }[];
+    dinerName?: string;
+    note?: string;
+    orderDate?: string;
+    mealTimeType?: string;
+    mealTimeStart?: string | null;
+    mealTimeEnd?: string | null;
+  }>();
+
+  const result = await createOrderInternal(c.env, {
+    uid,
+    kitchenId,
+    isManager: false,
+    items: body.items ?? [],
+    dinerName: (body.dinerName ?? '').trim() || c.get('userName') || '好友',
+    note: (body.note ?? '').trim(),
+    orderDate: body.orderDate || todayBeijingDate(),
+    mealTimeType: body.mealTimeType || 'asap',
+    mealTimeStart: body.mealTimeStart ?? null,
+    mealTimeEnd: body.mealTimeEnd ?? null,
+  });
+  if (!result.ok) return c.json({ error: result.error }, result.status);
+  return c.json({ order: result.order }, 201);
+});
+
+app.get('/h5/api/orders', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = c.get('h5KitchenId')!;
+  const rows = await c.env.DB.prepare(
+    'SELECT * FROM orders WHERE diner_id = ? AND kitchen_id = ? ORDER BY created_at DESC LIMIT 20',
+  )
+    .bind(uid, kitchenId)
+    .all<Record<string, unknown>>();
+  return c.json({ orders: await hydrateOrders(c.env.DB, rows.results) });
+});
+
+app.post('/h5/api/orders/:id/cancel', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = c.get('h5KitchenId')!;
+  const id = Number(c.req.param('id'));
+  const order = await c.env.DB.prepare('SELECT diner_id, kitchen_id, status FROM orders WHERE id = ?')
+    .bind(id)
+    .first<{ diner_id: string; kitchen_id: number; status: string }>();
+  if (!order || order.kitchen_id !== kitchenId) return c.json({ error: 'order_not_found' }, 404);
+  if (order.diner_id !== uid) return c.json({ error: 'forbidden' }, 403);
+  if (order.status === 'accepted') return c.json({ error: 'order_already_accepted' }, 400);
+  if (order.status !== 'pending') return c.json({ error: 'order_not_cancelable' }, 400);
+
+  const res = await c.env.DB.prepare(
+    `UPDATE orders SET status = 'cancelled', cancelled_at = ? WHERE id = ? AND status = 'pending'`,
+  )
+    .bind(nowIso(), id)
+    .run();
+  if ((res.meta.changes ?? 0) === 0) return c.json({ error: 'order_not_cancelable' }, 400);
+  return c.json({ ok: true });
 });
 
 // ---------- Auth Endpoints ----------
@@ -184,7 +856,7 @@ app.post('/auth/signup', async (c) => {
   const displayName = (body.displayName ?? '').trim() || email.split('@')[0];
   const passwordHash = await hashPassword(password);
   await c.env.DB.prepare(
-    'INSERT INTO users (id, email, password_hash, display_name, created_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO users (id, email, password_hash, display_name, is_guest, created_at) VALUES (?, ?, ?, ?, 0, ?)',
   )
     .bind(id, email, passwordHash, displayName, nowIso())
     .run();
@@ -199,7 +871,7 @@ app.post('/auth/signin', async (c) => {
   if (!email || !password) return c.json({ error: 'invalid_credentials' }, 400);
 
   const row = await c.env.DB.prepare(
-    'SELECT id, email, password_hash, display_name FROM users WHERE email = ?',
+    'SELECT id, email, password_hash, display_name FROM users WHERE email = ? AND is_guest = 0',
   )
     .bind(email)
     .first<{ id: string; email: string; password_hash: string | null; display_name: string }>();
@@ -220,22 +892,23 @@ app.post('/auth/apple', async (c) => {
   const idToken = (body.identityToken ?? '').trim();
   if (!idToken) return c.json({ error: 'identity_token_required' }, 400);
 
-  let claims: { sub: string; email?: string };
+  let claims: { sub: string; email?: string; emailVerified: boolean };
   try {
     claims = await verifyAppleIdentityToken(idToken, c.env.APPLE_BUNDLE_ID || '');
   } catch (e) {
+    const errCode = e instanceof Error && e.message === 'oidc_not_configured' ? 'oidc_not_configured' : 'apple_token_invalid';
     console.error(JSON.stringify({ message: 'apple auth failed', error: String(e) }));
-    return c.json({ error: 'apple_token_invalid' }, 401);
+    return c.json({ error: errCode }, errCode === 'oidc_not_configured' ? 503 : 401);
   }
 
   let user = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE apple_sub = ?')
     .bind(claims.sub)
     .first<{ id: string; email: string | null; display_name: string }>();
 
-  const email = (claims.email ?? body.email ?? '').trim().toLowerCase() || null;
-  if (!user && email) {
-    user = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE email = ?')
-      .bind(email)
+  const verifiedEmail = claims.emailVerified && claims.email ? claims.email.trim().toLowerCase() : null;
+  if (!user && verifiedEmail) {
+    user = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE email = ? AND is_guest = 0')
+      .bind(verifiedEmail)
       .first<{ id: string; email: string | null; display_name: string }>();
     if (user) {
       await c.env.DB.prepare('UPDATE users SET apple_sub = ? WHERE id = ?')
@@ -246,13 +919,14 @@ app.post('/auth/apple', async (c) => {
 
   if (!user) {
     const id = crypto.randomUUID();
+    const email = verifiedEmail ?? ((body.email ?? '').trim().toLowerCase() || null);
     const displayName = (body.displayName ?? '').trim() || (email ? email.split('@')[0] : '苹果用户');
     await c.env.DB.prepare(
-      'INSERT INTO users (id, email, display_name, apple_sub, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO users (id, email, display_name, apple_sub, is_guest, created_at) VALUES (?, ?, ?, ?, 0, ?)',
     )
-      .bind(id, email, displayName, claims.sub, nowIso())
+      .bind(id, verifiedEmail, displayName, claims.sub, nowIso())
       .run();
-    user = { id, email, display_name: displayName };
+    user = { id, email: verifiedEmail, display_name: displayName };
   }
 
   return c.json(await issueAuthResponse(c.env, user));
@@ -267,22 +941,23 @@ app.post('/auth/google', async (c) => {
   const idToken = (body.idToken ?? '').trim();
   if (!idToken) return c.json({ error: 'id_token_required' }, 400);
 
-  let claims: { sub: string; email?: string; name?: string };
+  let claims: { sub: string; email?: string; emailVerified: boolean; name?: string };
   try {
     claims = await verifyGoogleIdentityToken(idToken, c.env.GOOGLE_CLIENT_IDS || '');
   } catch (e) {
+    const errCode = e instanceof Error && e.message === 'oidc_not_configured' ? 'oidc_not_configured' : 'google_token_invalid';
     console.error(JSON.stringify({ message: 'google auth failed', error: String(e) }));
-    return c.json({ error: 'google_token_invalid' }, 401);
+    return c.json({ error: errCode }, errCode === 'oidc_not_configured' ? 503 : 401);
   }
 
   let user = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE google_sub = ?')
     .bind(claims.sub)
     .first<{ id: string; email: string | null; display_name: string }>();
 
-  const email = (claims.email ?? body.email ?? '').trim().toLowerCase() || null;
-  if (!user && email) {
-    user = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE email = ?')
-      .bind(email)
+  const verifiedEmail = claims.emailVerified && claims.email ? claims.email.trim().toLowerCase() : null;
+  if (!user && verifiedEmail) {
+    user = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE email = ? AND is_guest = 0')
+      .bind(verifiedEmail)
       .first<{ id: string; email: string | null; display_name: string }>();
     if (user) {
       await c.env.DB.prepare('UPDATE users SET google_sub = ? WHERE id = ?')
@@ -294,19 +969,81 @@ app.post('/auth/google', async (c) => {
   if (!user) {
     const id = crypto.randomUUID();
     const displayName =
-      (body.displayName ?? claims.name ?? '').trim() || (email ? email.split('@')[0] : 'Google 用户');
+      (body.displayName ?? claims.name ?? '').trim() || (verifiedEmail ? verifiedEmail.split('@')[0] : 'Google 用户');
     await c.env.DB.prepare(
-      'INSERT INTO users (id, email, display_name, google_sub, created_at) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO users (id, email, display_name, google_sub, is_guest, created_at) VALUES (?, ?, ?, ?, 0, ?)',
     )
-      .bind(id, email, displayName, claims.sub, nowIso())
+      .bind(id, verifiedEmail, displayName, claims.sub, nowIso())
       .run();
-    user = { id, email, display_name: displayName };
+    user = { id, email: verifiedEmail, display_name: displayName };
   }
 
   return c.json(await issueAuthResponse(c.env, user));
 });
 
-// ---------- Auth Middleware for Protected Routes ----------
+// Cross-platform WeChat Mini-Program login (requires WECHAT_APP_ID & WECHAT_APP_SECRET)
+app.post('/auth/wechat', async (c) => {
+  const appId = (c.env.WECHAT_APP_ID ?? '').trim();
+  const appSecret = (c.env.WECHAT_APP_SECRET ?? '').trim();
+  if (!appId || !appSecret) {
+    return c.json({ error: 'wechat_auth_not_configured' }, 503);
+  }
+
+  const body = await c.req.json<{ code?: string; displayName?: string }>();
+  const code = (body.code ?? '').trim();
+  if (!code) return c.json({ error: 'wechat_code_required' }, 400);
+
+  const qs = new URLSearchParams({
+    appid: appId,
+    secret: appSecret,
+    js_code: code,
+    grant_type: 'authorization_code',
+  });
+  const wxRes = await fetch(`https://api.weixin.qq.com/sns/jscode2session?${qs.toString()}`);
+  if (!wxRes.ok) return c.json({ error: 'wechat_auth_failed' }, 502);
+  const wxData = (await wxRes.json()) as {
+    openid?: string;
+    unionid?: string;
+    errcode?: number;
+    errmsg?: string;
+  };
+  if (!wxData.openid || (wxData.errcode && wxData.errcode !== 0)) {
+    return c.json({ error: 'wechat_code_invalid' }, 401);
+  }
+
+  let user: { id: string; email: string | null; display_name: string } | null = null;
+  if (wxData.unionid) {
+    user = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE wechat_unionid = ?')
+      .bind(wxData.unionid)
+      .first();
+  }
+  if (!user) {
+    user = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE wechat_openid = ?')
+      .bind(wxData.openid)
+      .first();
+    if (user && wxData.unionid) {
+      await c.env.DB.prepare('UPDATE users SET wechat_unionid = ? WHERE id = ?')
+        .bind(wxData.unionid, user.id)
+        .run();
+    }
+  }
+
+  if (!user) {
+    const id = crypto.randomUUID();
+    const displayName = (body.displayName ?? '').trim() || '微信好友';
+    await c.env.DB.prepare(
+      `INSERT INTO users (id, display_name, wechat_openid, wechat_unionid, is_guest, created_at)
+       VALUES (?, ?, ?, ?, 0, ?)`,
+    )
+      .bind(id, displayName, wxData.openid, wxData.unionid ?? null, nowIso())
+      .run();
+    user = { id, email: null, display_name: displayName };
+  }
+
+  return c.json(await issueAuthResponse(c.env, user));
+});
+
+// ---------- Auth Middleware for Protected User Routes ----------
 
 app.use('/api/*', async (c, next) => {
   const auth = c.req.header('Authorization') ?? '';
@@ -314,6 +1051,9 @@ app.use('/api/*', async (c, next) => {
   if (!token) return c.json({ error: 'not_signed_in' }, 401);
   const payload = await verifyJwt(token, c.env.JWT_SECRET);
   if (!payload) return c.json({ error: 'session_expired' }, 401);
+  if ((payload.scope ?? 'user') !== 'user') {
+    return c.json({ error: 'forbidden' }, 403);
+  }
   c.set('userId', payload.sub);
   c.set('userEmail', payload.email);
   c.set('userName', payload.name);
@@ -322,28 +1062,180 @@ app.use('/api/*', async (c, next) => {
 
 app.get('/api/auth/me', async (c) => {
   const uid = c.get('userId');
-  const row = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE id = ?')
+  const row = await c.env.DB.prepare(
+    'SELECT id, email, display_name, apple_sub, google_sub, wechat_openid FROM users WHERE id = ? AND is_guest = 0',
+  )
     .bind(uid)
-    .first<{ id: string; email: string | null; display_name: string }>();
+    .first<{
+      id: string;
+      email: string | null;
+      display_name: string;
+      apple_sub: string | null;
+      google_sub: string | null;
+      wechat_openid: string | null;
+    }>();
   if (!row) return c.json({ error: 'not_signed_in' }, 401);
   return c.json({
-    user: { id: row.id, email: row.email ?? '', displayName: row.display_name },
+    user: {
+      id: row.id,
+      email: row.email ?? '',
+      displayName: row.display_name,
+      linkedProviders: {
+        email: Boolean(row.email),
+        apple: Boolean(row.apple_sub),
+        google: Boolean(row.google_sub),
+        wechat: Boolean(row.wechat_openid),
+      },
+    },
   });
+});
+
+// Cross-platform identity linking: generate a 10-minute one-time code to bind another device/provider
+app.post('/api/auth/link-code', async (c) => {
+  const uid = c.get('userId');
+  const code = generateInviteCode(8);
+  const now = nowIso();
+  const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+  await c.env.DB.prepare(
+    'INSERT INTO account_link_codes (code, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
+  )
+    .bind(code, uid, expiresAt, now)
+    .run();
+  return c.json({ code, expires_at: expiresAt }, 201);
+});
+
+// Claim a link code from another login (e.g. WeChat -> iOS primary user) to unify identity without duplicates
+app.post('/api/auth/link-claim', async (c) => {
+  const currentUid = c.get('userId');
+  const body = await c.req.json<{ code?: string }>();
+  const code = (body.code ?? '').trim().toUpperCase();
+  if (!code) return c.json({ error: 'link_code_invalid' }, 400);
+
+  const linkRow = await c.env.DB.prepare(
+    'SELECT code, user_id, expires_at, consumed_at FROM account_link_codes WHERE UPPER(code) = ?',
+  )
+    .bind(code)
+    .first<{ code: string; user_id: string; expires_at: string; consumed_at: string | null }>();
+  if (!linkRow || linkRow.consumed_at || linkRow.expires_at <= nowIso()) {
+    return c.json({ error: 'link_code_invalid' }, 400);
+  }
+  const targetUid = linkRow.user_id;
+  if (targetUid === currentUid) {
+    return c.json({ error: 'cannot_link_same_account' }, 400);
+  }
+
+  const [sourceUser, targetUser] = await Promise.all([
+    c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
+      .bind(currentUid)
+      .first<Record<string, unknown>>(),
+    c.env.DB.prepare('SELECT * FROM users WHERE id = ?')
+      .bind(targetUid)
+      .first<Record<string, unknown>>(),
+  ]);
+  if (!sourceUser || !targetUser) return c.json({ error: 'not_signed_in' }, 401);
+
+  // Prevent clobbering already-bound conflicting providers
+  if (sourceUser.apple_sub && targetUser.apple_sub && sourceUser.apple_sub !== targetUser.apple_sub) {
+    return c.json({ error: 'provider_already_bound' }, 409);
+  }
+  if (sourceUser.google_sub && targetUser.google_sub && sourceUser.google_sub !== targetUser.google_sub) {
+    return c.json({ error: 'provider_already_bound' }, 409);
+  }
+  if (sourceUser.wechat_openid && targetUser.wechat_openid && sourceUser.wechat_openid !== targetUser.wechat_openid) {
+    return c.json({ error: 'provider_already_bound' }, 409);
+  }
+
+  const now = nowIso();
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare('UPDATE account_link_codes SET consumed_at = ? WHERE code = ?').bind(now, linkRow.code),
+    // Migrate kitchens, memberships (avoiding duplicates), orders, ratings, notifications, push tokens
+    c.env.DB.prepare('UPDATE kitchens SET owner_id = ? WHERE owner_id = ?').bind(targetUid, currentUid),
+    c.env.DB.prepare(
+      `DELETE FROM kitchen_members WHERE user_id = ? AND kitchen_id IN (SELECT kitchen_id FROM kitchen_members WHERE user_id = ?)`,
+    ).bind(currentUid, targetUid),
+    c.env.DB.prepare('UPDATE kitchen_members SET user_id = ? WHERE user_id = ?').bind(targetUid, currentUid),
+    c.env.DB.prepare('UPDATE orders SET diner_id = ? WHERE diner_id = ?').bind(targetUid, currentUid),
+    c.env.DB.prepare('UPDATE orders SET owner_id = ? WHERE owner_id = ?').bind(targetUid, currentUid),
+    c.env.DB.prepare('UPDATE dish_ratings SET user_id = ? WHERE user_id = ?').bind(targetUid, currentUid),
+    c.env.DB.prepare('UPDATE notifications SET user_id = ? WHERE user_id = ?').bind(targetUid, currentUid),
+    c.env.DB.prepare('UPDATE device_push_tokens SET user_id = ? WHERE user_id = ?').bind(targetUid, currentUid),
+    c.env.DB.prepare('UPDATE kitchen_invite_links SET created_by = ? WHERE created_by = ?').bind(targetUid, currentUid),
+    // Clear unique provider columns on source before moving them to target
+    c.env.DB.prepare(
+      'UPDATE users SET email = NULL, apple_sub = NULL, google_sub = NULL, wechat_openid = NULL, wechat_unionid = NULL WHERE id = ?',
+    ).bind(currentUid),
+    c.env.DB.prepare(
+      `UPDATE users SET
+         email = COALESCE(email, ?),
+         password_hash = COALESCE(password_hash, ?),
+         apple_sub = COALESCE(apple_sub, ?),
+         google_sub = COALESCE(google_sub, ?),
+         wechat_openid = COALESCE(wechat_openid, ?),
+         wechat_unionid = COALESCE(wechat_unionid, ?)
+       WHERE id = ?`,
+    ).bind(
+      sourceUser.email ?? null,
+      sourceUser.password_hash ?? null,
+      sourceUser.apple_sub ?? null,
+      sourceUser.google_sub ?? null,
+      sourceUser.wechat_openid ?? null,
+      sourceUser.wechat_unionid ?? null,
+      targetUid,
+    ),
+    c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(currentUid),
+  ];
+  await c.env.DB.batch(stmts);
+
+  const unified = await c.env.DB.prepare('SELECT id, email, display_name FROM users WHERE id = ?')
+    .bind(targetUid)
+    .first<{ id: string; email: string | null; display_name: string }>();
+  return c.json(await issueAuthResponse(c.env, unified!));
+});
+
+// Device push token registration (APNs / WeChat prep)
+app.post('/api/push-tokens', async (c) => {
+  const uid = c.get('userId');
+  const body = await c.req.json<{ platform?: string; token?: string; environment?: string }>();
+  const platform = (body.platform ?? '').trim().toLowerCase();
+  const token = (body.token ?? '').trim();
+  const environment = (body.environment ?? 'production').trim().toLowerCase();
+  if (!['ios', 'wechat', 'web'].includes(platform) || !token) {
+    return c.json({ error: 'invalid_push_token' }, 400);
+  }
+  await c.env.DB.prepare(
+    `INSERT INTO device_push_tokens (user_id, platform, token, environment, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(platform, token) DO UPDATE SET user_id = excluded.user_id, environment = excluded.environment, updated_at = excluded.updated_at`,
+  )
+    .bind(uid, platform, token, environment, nowIso())
+    .run();
+  return c.json({ ok: true, apnsEnabled: isApnsEnabled(c.env) });
+});
+
+app.delete('/api/push-tokens', async (c) => {
+  const uid = c.get('userId');
+  const body = await c.req.json<{ platform?: string; token?: string }>().catch(() => ({}));
+  const token = ((body as { token?: string }).token ?? '').trim();
+  if (token) {
+    await c.env.DB.prepare('DELETE FROM device_push_tokens WHERE user_id = ? AND token = ?')
+      .bind(uid, token)
+      .run();
+  } else {
+    await c.env.DB.prepare('DELETE FROM device_push_tokens WHERE user_id = ?').bind(uid).run();
+  }
+  return c.json({ ok: true });
 });
 
 // App Store Guideline 5.1.1(v): self-service account & associated data deletion
 app.delete('/api/auth/account', async (c) => {
   const uid = c.get('userId');
 
-  // Collect owned R2 image keys to delete
   const coverRows = await c.env.DB.prepare(
     'SELECT cover_path FROM kitchens WHERE owner_id = ? AND cover_path IS NOT NULL',
   )
     .bind(uid)
     .all<{ cover_path: string }>();
-  const dishRows = await c.env.DB.prepare(
-    'SELECT image_paths FROM dishes WHERE owner_id = ?',
-  )
+  const dishRows = await c.env.DB.prepare('SELECT image_paths FROM dishes WHERE owner_id = ?')
     .bind(uid)
     .all<{ image_paths: string }>();
 
@@ -361,9 +1253,7 @@ app.delete('/api/auth/account', async (c) => {
   await c.env.DB.prepare('DELETE FROM users WHERE id = ?').bind(uid).run();
 
   if (keysToDelete.length > 0) {
-    c.executionCtx.waitUntil(
-      Promise.allSettled(keysToDelete.map((k) => c.env.IMAGES.delete(k))),
-    );
+    c.executionCtx.waitUntil(Promise.allSettled(keysToDelete.map((k) => c.env.IMAGES.delete(k))));
   }
   return c.json({ ok: true });
 });
@@ -416,7 +1306,6 @@ app.get('/api/kitchens/search', async (c) => {
         .all<Record<string, unknown>>();
     }
   } else {
-    // Friends-only mode: strictly limit to kitchens the user belongs to
     if (kw) {
       rows = await c.env.DB.prepare(
         `SELECT k.*, m.id AS member_id, m.role AS role, m.nickname AS my_nickname
@@ -452,18 +1341,36 @@ app.post('/api/kitchens/public-dish-counts', async (c) => {
   const ids = (body.kitchenIds ?? []).map(Number).filter(Number.isFinite);
   if (ids.length === 0) return c.json({ counts: {} });
 
+  const allowPublic = isPublicEnabled(c.env);
   const placeholders = ids.map(() => '?').join(',');
-  const rows = await c.env.DB.prepare(
-    `SELECT d.kitchen_id, COUNT(*) AS cnt
-     FROM dishes d
-     LEFT JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?
-     WHERE d.kitchen_id IN (${placeholders})
-       AND d.is_available = 1
-       AND (d.is_public = 1 OR m.id IS NOT NULL)
-     GROUP BY d.kitchen_id`,
-  )
-    .bind(uid, ...ids)
-    .all<{ kitchen_id: number; cnt: number }>();
+  const rows = allowPublic
+    ? await c.env.DB.prepare(
+        `SELECT d.kitchen_id, COUNT(*) AS cnt
+         FROM dishes d
+         JOIN kitchens k ON k.id = d.kitchen_id
+         LEFT JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?
+         WHERE d.kitchen_id IN (${placeholders})
+           AND d.is_available = 1
+           AND (
+             (m.role IN ('owner', 'chef', 'member'))
+             OR (m.id IS NOT NULL AND d.is_public = 1)
+             OR (k.is_public = 1 AND d.is_public = 1)
+           )
+         GROUP BY d.kitchen_id`,
+      )
+        .bind(uid, ...ids)
+        .all<{ kitchen_id: number; cnt: number }>()
+    : await c.env.DB.prepare(
+        `SELECT d.kitchen_id, COUNT(*) AS cnt
+         FROM dishes d
+         JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?
+         WHERE d.kitchen_id IN (${placeholders})
+           AND d.is_available = 1
+           AND (m.role IN ('owner', 'chef', 'member') OR d.is_public = 1)
+         GROUP BY d.kitchen_id`,
+      )
+        .bind(uid, ...ids)
+        .all<{ kitchen_id: number; cnt: number }>();
 
   const counts: Record<string, number> = {};
   for (const id of ids) counts[String(id)] = 0;
@@ -471,7 +1378,9 @@ app.post('/api/kitchens/public-dish-counts', async (c) => {
   return c.json({ counts });
 });
 
+// Badges restricted strictly to kitchens where the caller is owner/chef
 app.get('/api/kitchens/badges', async (c) => {
+  const uid = c.get('userId');
   const rawIds = (c.req.query('kitchenIds') ?? '')
     .split(',')
     .map((s) => Number(s.trim()))
@@ -479,24 +1388,35 @@ app.get('/api/kitchens/badges', async (c) => {
   if (rawIds.length === 0) return c.json({ badges: {} });
 
   const placeholders = rawIds.map(() => '?').join(',');
+  const managedRows = await c.env.DB.prepare(
+    `SELECT kitchen_id FROM kitchen_members
+     WHERE user_id = ? AND role IN ('owner', 'chef', 'member') AND kitchen_id IN (${placeholders})`,
+  )
+    .bind(uid, ...rawIds)
+    .all<{ kitchen_id: number }>();
+  const allowedIds = managedRows.results.map((r) => Number(r.kitchen_id));
+
+  const badges: Record<string, { pending: number; alerts: number }> = {};
+  for (const id of allowedIds) badges[String(id)] = { pending: 0, alerts: 0 };
+  if (allowedIds.length === 0) return c.json({ badges });
+
+  const allowedPh = allowedIds.map(() => '?').join(',');
   const pendingRows = await c.env.DB.prepare(
     `SELECT kitchen_id, COUNT(*) AS cnt FROM orders
-     WHERE kitchen_id IN (${placeholders}) AND status = 'pending'
+     WHERE kitchen_id IN (${allowedPh}) AND status = 'pending'
      GROUP BY kitchen_id`,
   )
-    .bind(...rawIds)
+    .bind(...allowedIds)
     .all<{ kitchen_id: number; cnt: number }>();
 
   const alertRows = await c.env.DB.prepare(
     `SELECT kitchen_id, COUNT(*) AS cnt FROM shortage_alerts
-     WHERE kitchen_id IN (${placeholders}) AND is_read = 0
+     WHERE kitchen_id IN (${allowedPh}) AND is_read = 0
      GROUP BY kitchen_id`,
   )
-    .bind(...rawIds)
+    .bind(...allowedIds)
     .all<{ kitchen_id: number; cnt: number }>();
 
-  const badges: Record<string, { pending: number; alerts: number }> = {};
-  for (const id of rawIds) badges[String(id)] = { pending: 0, alerts: 0 };
   for (const r of pendingRows.results) badges[String(r.kitchen_id)].pending = Number(r.cnt);
   for (const r of alertRows.results) badges[String(r.kitchen_id)].alerts = Number(r.cnt);
   return c.json({ badges });
@@ -519,6 +1439,34 @@ app.get('/api/kitchens/:id', async (c) => {
   return c.json({ kitchen: mapKitchenRow(row) });
 });
 
+// Safe derived dish availability endpoint for guests & diners (never exposes raw stock or recipes)
+app.get('/api/kitchens/:id/availability', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  if (!(await canViewKitchen(c.env, id, uid))) return c.json({ error: 'forbidden' }, 403);
+
+  const kitchen = await c.env.DB.prepare('SELECT link_ingredients FROM kitchens WHERE id = ?')
+    .bind(id)
+    .first<{ link_ingredients: number }>();
+  if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
+
+  const membership = await getMembership(c.env.DB, id, uid);
+  const canManage = membership?.canManage === true;
+  const dishRows = await c.env.DB.prepare(
+    `SELECT id FROM dishes WHERE kitchen_id = ? ${canManage ? '' : 'AND is_public = 1'}`,
+  )
+    .bind(id)
+    .all<{ id: number }>();
+
+  const availability = await computeDishAvailabilityMap(
+    c.env.DB,
+    id,
+    Number(kitchen.link_ingredients ?? 1) !== 0,
+    dishRows.results.map((r) => Number(r.id)),
+  );
+  return c.json({ availability });
+});
+
 app.post('/api/kitchens', async (c) => {
   const uid = c.get('userId');
   const body = await c.req.json<{
@@ -531,7 +1479,9 @@ app.post('/api/kitchens', async (c) => {
   }>();
   const name = (body.name ?? '').trim();
   if (!name) return c.json({ error: 'kitchen_name_required' }, 400);
+  if (name.length > 30) return c.json({ error: 'kitchen_name_too_long' }, 400);
 
+  // New kitchens default to private (is_public = 0) unless public mode is explicitly enabled and requested
   const isPublic = isPublicEnabled(c.env) ? (body.isPublic ?? false) : false;
   const linkIngredients = body.linkIngredients ?? true;
   const now = nowIso();
@@ -552,6 +1502,7 @@ app.post('/api/kitchens', async (c) => {
     )
     .run();
   const kitchenId = Number(insertRes.meta.last_row_id);
+  const defaultCode = generateInviteCode();
 
   await c.env.DB.batch([
     c.env.DB.prepare(
@@ -561,7 +1512,11 @@ app.post('/api/kitchens', async (c) => {
     c.env.DB.prepare(
       `INSERT INTO kitchen_invites (kitchen_id, invite_code, created_at)
        VALUES (?, ?, ?)`,
-    ).bind(kitchenId, generateInviteCode(), now),
+    ).bind(kitchenId, defaultCode, now),
+    c.env.DB.prepare(
+      `INSERT INTO kitchen_invite_links (kitchen_id, code, role, scope, label, created_by, created_at)
+       VALUES (?, ?, 'guest', 'h5_order', '亲友点菜邀请', ?, ?)`,
+    ).bind(kitchenId, defaultCode, uid, now),
   ]);
 
   const row = await c.env.DB.prepare(
@@ -594,6 +1549,9 @@ app.patch('/api/kitchens/:id', async (c) => {
   }>();
 
   const name = (body.name ?? String(existing.name)).trim();
+  if (!name) return c.json({ error: 'kitchen_name_required' }, 400);
+  if (name.length > 30) return c.json({ error: 'kitchen_name_too_long' }, 400);
+
   const description = (body.description ?? String(existing.description ?? '')).trim();
   const isPublic = isPublicEnabled(c.env)
     ? body.isPublic != null
@@ -643,12 +1601,17 @@ app.delete('/api/kitchens/:id', async (c) => {
   return c.json({ ok: true });
 });
 
-// ---------- Invites & Members ----------
+// ---------- Invites (Legacy + Scoped Role/Expirable/Revocable Links) & Members ----------
 
+// Owner-only legacy invite code fetch
 app.get('/api/kitchens/:id/invite', async (c) => {
   const uid = c.get('userId');
   const id = Number(c.req.param('id'));
-  if (!(await getMembership(c.env.DB, id, uid))) return c.json({ error: 'forbidden' }, 403);
+  const k = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
+    .bind(id)
+    .first<{ owner_id: string }>();
+  if (!k) return c.json({ error: 'kitchen_not_found' }, 404);
+  if (k.owner_id !== uid) return c.json({ error: 'not_kitchen_owner' }, 403);
 
   let inv = await c.env.DB.prepare('SELECT * FROM kitchen_invites WHERE kitchen_id = ?')
     .bind(id)
@@ -656,11 +1619,15 @@ app.get('/api/kitchens/:id/invite', async (c) => {
   if (!inv) {
     const code = generateInviteCode();
     const now = nowIso();
-    await c.env.DB.prepare(
-      'INSERT INTO kitchen_invites (kitchen_id, invite_code, created_at) VALUES (?, ?, ?)',
-    )
-      .bind(id, code, now)
-      .run();
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        'INSERT INTO kitchen_invites (kitchen_id, invite_code, created_at) VALUES (?, ?, ?)',
+      ).bind(id, code, now),
+      c.env.DB.prepare(
+        `INSERT INTO kitchen_invite_links (kitchen_id, code, role, scope, label, created_by, created_at)
+         VALUES (?, ?, 'guest', 'h5_order', '亲友点菜邀请', ?, ?)`,
+      ).bind(id, code, uid, now),
+    ]);
     inv = { kitchen_id: id, invite_code: code, created_at: now, rotated_at: null };
   }
   return c.json({ invite: inv });
@@ -672,44 +1639,235 @@ app.post('/api/kitchens/:id/invite/reset', async (c) => {
   const k = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
     .bind(id)
     .first<{ owner_id: string }>();
-  if (!k || k.owner_id !== uid) return c.json({ error: 'forbidden' }, 403);
+  if (!k || k.owner_id !== uid) return c.json({ error: 'not_kitchen_owner' }, 403);
 
+  const oldInv = await c.env.DB.prepare('SELECT invite_code FROM kitchen_invites WHERE kitchen_id = ?')
+    .bind(id)
+    .first<{ invite_code: string }>();
   const code = generateInviteCode();
   const now = nowIso();
-  await c.env.DB.prepare(
-    `INSERT INTO kitchen_invites (kitchen_id, invite_code, created_at, rotated_at)
-     VALUES (?, ?, ?, ?)
-     ON CONFLICT(kitchen_id) DO UPDATE SET invite_code = excluded.invite_code, rotated_at = excluded.rotated_at`,
-  )
-    .bind(id, code, now, now)
-    .run();
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT INTO kitchen_invites (kitchen_id, invite_code, created_at, rotated_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(kitchen_id) DO UPDATE SET invite_code = excluded.invite_code, rotated_at = excluded.rotated_at`,
+    ).bind(id, code, now, now),
+    c.env.DB.prepare(
+      `INSERT INTO kitchen_invite_links (kitchen_id, code, role, scope, label, created_by, created_at)
+       VALUES (?, ?, 'guest', 'h5_order', '亲友点菜邀请', ?, ?)`,
+    ).bind(id, code, uid, now),
+  ];
+  if (oldInv?.invite_code) {
+    stmts.push(
+      c.env.DB.prepare(
+        'UPDATE kitchen_invite_links SET revoked_at = ? WHERE kitchen_id = ? AND code = ? AND revoked_at IS NULL',
+      ).bind(now, id, oldInv.invite_code),
+    );
+  }
+  await c.env.DB.batch(stmts);
+
   const inv = await c.env.DB.prepare('SELECT * FROM kitchen_invites WHERE kitchen_id = ?')
     .bind(id)
     .first<Record<string, unknown>>();
   return c.json({ invite: inv });
 });
 
-app.post('/api/kitchens/join', async (c) => {
+// List scoped invite links for a kitchen (owner only)
+app.get('/api/kitchens/:id/invites', async (c) => {
   const uid = c.get('userId');
-  const body = await c.req.json<{ code?: string; nickname?: string }>();
-  const code = (body.code ?? '').trim().toUpperCase();
-  if (!code) return c.json({ error: 'invite_code_not_found' }, 404);
+  const id = Number(c.req.param('id'));
+  const k = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
+    .bind(id)
+    .first<{ owner_id: string }>();
+  if (!k) return c.json({ error: 'kitchen_not_found' }, 404);
+  if (k.owner_id !== uid) return c.json({ error: 'not_kitchen_owner' }, 403);
 
-  const inv = await c.env.DB.prepare(
-    'SELECT kitchen_id FROM kitchen_invites WHERE UPPER(invite_code) = ?',
+  // Ensure legacy invite code is visible as a guest link if no links exist yet
+  let rows = await c.env.DB.prepare(
+    'SELECT * FROM kitchen_invite_links WHERE kitchen_id = ? ORDER BY id DESC',
   )
-    .bind(code)
-    .first<{ kitchen_id: number }>();
+    .bind(id)
+    .all<Record<string, unknown>>();
+
+  if (rows.results.length === 0) {
+    const legacy = await c.env.DB.prepare('SELECT invite_code, created_at FROM kitchen_invites WHERE kitchen_id = ?')
+      .bind(id)
+      .first<{ invite_code: string; created_at: string }>();
+    const code = legacy?.invite_code ?? generateInviteCode();
+    const now = nowIso();
+    await c.env.DB.prepare(
+      `INSERT INTO kitchen_invite_links (kitchen_id, code, role, scope, label, created_by, created_at)
+       VALUES (?, ?, 'guest', 'h5_order', '亲友点菜邀请', ?, ?)`,
+    )
+      .bind(id, code, uid, now)
+      .run();
+    rows = await c.env.DB.prepare(
+      'SELECT * FROM kitchen_invite_links WHERE kitchen_id = ? ORDER BY id DESC',
+    )
+      .bind(id)
+      .all<Record<string, unknown>>();
+  }
+
+  const origin = resolvePublicOrigin(c.env, c.req.url);
+  return c.json({ invites: rows.results.map((r) => mapInviteLinkRow(r, origin)) });
+});
+
+// Create a new scoped invite link (owner only): role = 'guest' | 'chef', optional expiresInDays, maxUses
+app.post('/api/kitchens/:id/invites', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const k = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
+    .bind(id)
+    .first<{ owner_id: string }>();
+  if (!k) return c.json({ error: 'kitchen_not_found' }, 404);
+  if (k.owner_id !== uid) return c.json({ error: 'not_kitchen_owner' }, 403);
+
+  const body = await c.req.json<{
+    role?: string;
+    label?: string;
+    expiresInDays?: number | null;
+    maxUses?: number | null;
+  }>();
+  const rawRole = (body.role ?? 'guest').trim().toLowerCase();
+  if (rawRole !== 'guest' && rawRole !== 'chef') {
+    return c.json({ error: 'invalid_role' }, 400);
+  }
+  const role: 'guest' | 'chef' = rawRole;
+  const scope: 'h5_order' | 'join' = role === 'guest' ? 'h5_order' : 'join';
+  const label = (body.label ?? '').trim().slice(0, 30) || (role === 'chef' ? '共同主厨邀请' : '亲友点菜邀请');
+
+  let expiresAt: string | null = null;
+  if (body.expiresInDays != null && Number.isFinite(Number(body.expiresInDays))) {
+    const days = Math.max(1, Math.min(365, Math.floor(Number(body.expiresInDays))));
+    expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+  }
+  let maxUses: number | null = null;
+  if (body.maxUses != null && Number.isFinite(Number(body.maxUses))) {
+    maxUses = Math.max(1, Math.min(1000, Math.floor(Number(body.maxUses))));
+  }
+
+  const code = generateInviteCode();
+  const now = nowIso();
+  const res = await c.env.DB.prepare(
+    `INSERT INTO kitchen_invite_links (kitchen_id, code, role, scope, label, created_by, expires_at, max_uses, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(id, code, role, scope, label, uid, expiresAt, maxUses, now)
+    .run();
+
+  const row = await c.env.DB.prepare('SELECT * FROM kitchen_invite_links WHERE id = ?')
+    .bind(res.meta.last_row_id)
+    .first<Record<string, unknown>>();
+  const origin = resolvePublicOrigin(c.env, c.req.url);
+  return c.json({ invite: mapInviteLinkRow(row!, origin) }, 201);
+});
+
+// Revoke an invite link immediately (also invalidates all bound H5 guest sessions!)
+app.delete('/api/invites/:id', async (c) => {
+  const uid = c.get('userId');
+  const inviteId = Number(c.req.param('id'));
+  const inv = await c.env.DB.prepare(
+    'SELECT id, kitchen_id, code FROM kitchen_invite_links WHERE id = ?',
+  )
+    .bind(inviteId)
+    .first<{ id: number; kitchen_id: number; code: string }>();
   if (!inv) return c.json({ error: 'invite_code_not_found' }, 404);
 
-  const nick = (body.nickname ?? '').trim() || c.get('userName') || '家人';
-  await c.env.DB.prepare(
-    `INSERT INTO kitchen_members (kitchen_id, user_id, role, nickname, created_at)
-     VALUES (?, ?, 'member', ?, ?)
-     ON CONFLICT(kitchen_id, user_id) DO UPDATE SET nickname = excluded.nickname`,
-  )
-    .bind(inv.kitchen_id, uid, nick, nowIso())
-    .run();
+  const k = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
+    .bind(inv.kitchen_id)
+    .first<{ owner_id: string }>();
+  if (!k || k.owner_id !== uid) return c.json({ error: 'not_kitchen_owner' }, 403);
+
+  const now = nowIso();
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE kitchen_invite_links SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?').bind(
+      now,
+      inviteId,
+    ),
+    c.env.DB.prepare('UPDATE h5_guest_sessions SET revoked_at = COALESCE(revoked_at, ?) WHERE invite_id = ?').bind(
+      now,
+      inviteId,
+    ),
+    // Also rotate away if this code happened to match legacy kitchen_invites
+    c.env.DB.prepare('DELETE FROM kitchen_invites WHERE kitchen_id = ? AND invite_code = ?').bind(
+      inv.kitchen_id,
+      inv.code,
+    ),
+  ]);
+  return c.json({ ok: true });
+});
+
+app.post('/api/kitchens/join', async (c) => {
+  const uid = c.get('userId');
+  const allowed = await checkRateLimit(c.env.DB, `join:${uid}`, 20, 600);
+  if (!allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const body = await c.req.json<{ code?: string; nickname?: string }>();
+  const resolved = await resolveInviteByCode(c.env.DB, body.code ?? '');
+  if (!resolved.ok) {
+    return c.json({ error: resolved.error }, resolved.error === 'invite_code_not_found' ? 404 : 403);
+  }
+
+  const inv = resolved.invite;
+  const nick = (body.nickname ?? '').trim() || c.get('userName') || (inv.role === 'chef' ? '共同主厨' : '食客');
+  const now = nowIso();
+
+  const existingMember = await getMembership(c.env.DB, inv.kitchenId, uid);
+  const stmts: D1PreparedStatement[] = [];
+
+  if (!existingMember) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO kitchen_members (kitchen_id, user_id, role, nickname, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).bind(inv.kitchenId, uid, inv.role, nick, now),
+    );
+    if (inv.source === 'link' && inv.inviteId != null) {
+      stmts.push(
+        c.env.DB.prepare('UPDATE kitchen_invite_links SET use_count = use_count + 1 WHERE id = ?').bind(
+          inv.inviteId,
+        ),
+      );
+    }
+  } else {
+    // Never downgrade an owner or chef when they re-join via a guest link; allow upgrading guest -> chef via chef invite.
+    const nextRole: KitchenRole =
+      existingMember.role === 'owner'
+        ? 'owner'
+        : existingMember.role === 'chef' || inv.role === 'chef'
+          ? 'chef'
+          : 'guest';
+    stmts.push(
+      c.env.DB.prepare(
+        'UPDATE kitchen_members SET role = ?, nickname = COALESCE(NULLIF(?, ""), nickname) WHERE id = ?',
+      ).bind(nextRole, nick, existingMember.id),
+    );
+  }
+
+  await c.env.DB.batch(stmts);
+
+  // Notify kitchen owner on brand new member join
+  if (!existingMember) {
+    const kitchen = await c.env.DB.prepare('SELECT owner_id, name FROM kitchens WHERE id = ?')
+      .bind(inv.kitchenId)
+      .first<{ owner_id: string; name: string }>();
+    if (kitchen && kitchen.owner_id !== uid) {
+      const roleLabel = inv.role === 'chef' ? '共同主厨' : '食客';
+      await c.env.DB.prepare(
+        `INSERT INTO notifications (user_id, kitchen_id, title, body, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+        .bind(
+          kitchen.owner_id,
+          inv.kitchenId,
+          `${nick} 加入了「${kitchen.name}」`,
+          `身份：${roleLabel}`,
+          now,
+        )
+        .run();
+    }
+  }
 
   const row = await c.env.DB.prepare(
     `SELECT k.*, m.id AS member_id, m.role AS role, m.nickname AS my_nickname
@@ -717,7 +1875,7 @@ app.post('/api/kitchens/join', async (c) => {
      LEFT JOIN kitchen_members m ON m.kitchen_id = k.id AND m.user_id = ?
      WHERE k.id = ?`,
   )
-    .bind(uid, inv.kitchen_id)
+    .bind(uid, inv.kitchenId)
     .first<Record<string, unknown>>();
   return c.json({ kitchen: mapKitchenRow(row!) });
 });
@@ -725,13 +1883,15 @@ app.post('/api/kitchens/join', async (c) => {
 app.get('/api/kitchens/:id/members', async (c) => {
   const uid = c.get('userId');
   const id = Number(c.req.param('id'));
-  if (!(await getMembership(c.env.DB, id, uid))) return c.json({ error: 'forbidden' }, 403);
+  const membership = await getMembership(c.env.DB, id, uid);
+  if (!membership) return c.json({ error: 'forbidden' }, 403);
+
   const rows = await c.env.DB.prepare(
-    'SELECT * FROM kitchen_members WHERE kitchen_id = ? ORDER BY id ASC',
+    'SELECT id, kitchen_id, user_id, role, nickname, created_at FROM kitchen_members WHERE kitchen_id = ? ORDER BY id ASC',
   )
     .bind(id)
-    .all();
-  return c.json({ members: rows.results });
+    .all<Record<string, unknown>>();
+  return c.json({ members: rows.results.map(mapMemberRow) });
 });
 
 app.patch('/api/members/:id', async (c) => {
@@ -739,22 +1899,40 @@ app.patch('/api/members/:id', async (c) => {
   const id = Number(c.req.param('id'));
   const target = await c.env.DB.prepare('SELECT * FROM kitchen_members WHERE id = ?')
     .bind(id)
-    .first<{ id: number; kitchen_id: number; user_id: string }>();
+    .first<{ id: number; kitchen_id: number; user_id: string; role: string; nickname: string }>();
   if (!target) return c.json({ error: 'member_not_found' }, 404);
 
   const k = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
     .bind(target.kitchen_id)
     .first<{ owner_id: string }>();
-  if (target.user_id !== uid && k?.owner_id !== uid) return c.json({ error: 'forbidden' }, 403);
+  const isOwner = k?.owner_id === uid;
+  const isSelf = target.user_id === uid;
+  if (!isSelf && !isOwner) return c.json({ error: 'forbidden' }, 403);
 
-  const body = await c.req.json<{ nickname?: string }>();
-  await c.env.DB.prepare('UPDATE kitchen_members SET nickname = ? WHERE id = ?')
-    .bind((body.nickname ?? '').trim(), id)
+  const body = await c.req.json<{ nickname?: string; role?: string }>();
+  let nextRole = normalizeRole(target.role);
+
+  if (body.role !== undefined) {
+    // Only owner may change another non-owner member's role; never allow self-escalation or owner demotion
+    if (!isOwner) return c.json({ error: 'not_kitchen_owner' }, 403);
+    if (normalizeRole(target.role) === 'owner' || isSelf) {
+      return c.json({ error: 'cannot_change_owner_role' }, 400);
+    }
+    const requested = body.role.trim().toLowerCase();
+    if (requested !== 'chef' && requested !== 'guest') {
+      return c.json({ error: 'invalid_role' }, 400);
+    }
+    nextRole = requested;
+  }
+
+  const nextNickname = body.nickname !== undefined ? body.nickname.trim() : target.nickname;
+  await c.env.DB.prepare('UPDATE kitchen_members SET nickname = ?, role = ? WHERE id = ?')
+    .bind(nextNickname, nextRole, id)
     .run();
   const updated = await c.env.DB.prepare('SELECT * FROM kitchen_members WHERE id = ?')
     .bind(id)
-    .first();
-  return c.json({ member: updated });
+    .first<Record<string, unknown>>();
+  return c.json({ member: mapMemberRow(updated!) });
 });
 
 app.delete('/api/members/:id', async (c) => {
@@ -764,7 +1942,7 @@ app.delete('/api/members/:id', async (c) => {
     .bind(id)
     .first<{ id: number; kitchen_id: number; user_id: string; role: string }>();
   if (!target) return c.json({ error: 'member_not_found' }, 404);
-  if (target.role === 'owner') return c.json({ error: 'cannot_remove_owner' }, 400);
+  if (normalizeRole(target.role) === 'owner') return c.json({ error: 'cannot_remove_owner' }, 400);
 
   const k = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
     .bind(target.kitchen_id)
@@ -781,7 +1959,9 @@ app.get('/api/kitchens/:id/categories', async (c) => {
   const uid = c.get('userId');
   const id = Number(c.req.param('id'));
   if (!(await canViewKitchen(c.env, id, uid))) return c.json({ error: 'forbidden' }, 403);
-  const publicOnly = c.req.query('publicOnly') === 'true';
+  const membership = await getMembership(c.env.DB, id, uid);
+  const canManage = membership?.canManage === true;
+  const publicOnly = c.req.query('publicOnly') === 'true' || !canManage;
   const rows = await c.env.DB.prepare(
     `SELECT * FROM categories WHERE kitchen_id = ? ${publicOnly ? 'AND is_public = 1' : ''}
      ORDER BY sort_order ASC, id ASC`,
@@ -794,7 +1974,8 @@ app.get('/api/kitchens/:id/categories', async (c) => {
 app.post('/api/kitchens/:id/categories', async (c) => {
   const uid = c.get('userId');
   const kitchenId = Number(c.req.param('id'));
-  if (!(await getMembership(c.env.DB, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
 
   const body = await c.req.json<{ name?: string; isPublic?: boolean }>();
   const name = (body.name ?? '').trim();
@@ -823,9 +2004,9 @@ app.patch('/api/categories/:id', async (c) => {
     .bind(id)
     .first<Record<string, unknown>>();
   if (!existing) return c.json({ error: 'not_found' }, 404);
-  if (!(await getMembership(c.env.DB, Number(existing.kitchen_id), uid))) {
-    return c.json({ error: 'forbidden' }, 403);
-  }
+  const m = await getMembership(c.env.DB, Number(existing.kitchen_id), uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
   const body = await c.req.json<{ name?: string; isPublic?: boolean }>();
   const name = body.name != null ? body.name.trim() : String(existing.name);
   const isPublic = body.isPublic != null ? (body.isPublic ? 1 : 0) : Number(existing.is_public);
@@ -845,9 +2026,9 @@ app.delete('/api/categories/:id', async (c) => {
     .bind(id)
     .first<{ kitchen_id: number }>();
   if (!existing) return c.json({ error: 'not_found' }, 404);
-  if (!(await getMembership(c.env.DB, existing.kitchen_id, uid))) {
-    return c.json({ error: 'forbidden' }, 403);
-  }
+  const m = await getMembership(c.env.DB, existing.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
   await c.env.DB.batch([
     c.env.DB.prepare('UPDATE dishes SET category_id = NULL WHERE category_id = ?').bind(id),
     c.env.DB.prepare('DELETE FROM categories WHERE id = ?').bind(id),
@@ -862,7 +2043,9 @@ app.get('/api/kitchens/:id/dishes', async (c) => {
   const kitchenId = Number(c.req.param('id'));
   if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
 
-  const publicOnly = c.req.query('publicOnly') === 'true';
+  const membership = await getMembership(c.env.DB, kitchenId, uid);
+  const canManage = membership?.canManage === true;
+  const publicOnly = c.req.query('publicOnly') === 'true' || !canManage;
   const tagsParam = (c.req.query('tags') ?? '')
     .split(',')
     .map((s) => s.trim())
@@ -876,7 +2059,7 @@ app.get('/api/kitchens/:id/dishes', async (c) => {
     .bind(kitchenId)
     .all<Record<string, unknown>>();
 
-  let list = rows.results.map(mapDishRow);
+  let list = rows.results.map((r) => mapDishRow(r, { includePrivateRecipe: canManage }));
   if (tagsParam.length > 0) {
     list = list.filter((d) =>
       tagMode === 'any'
@@ -904,44 +2087,57 @@ app.get('/api/dishes/search', async (c) => {
   let rows: D1Result<Record<string, unknown>>;
   if (kitchenId != null && Number.isFinite(kitchenId)) {
     if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ dishes: [] });
-    rows = await c.env.DB.prepare('SELECT * FROM dishes WHERE kitchen_id = ? ORDER BY id ASC LIMIT 100')
+    const m = await getMembership(c.env.DB, kitchenId, uid);
+    const canManage = m?.canManage === true;
+    rows = await c.env.DB.prepare(
+      `SELECT d.*, '${canManage ? 'chef' : 'guest'}' AS caller_role
+       FROM dishes d WHERE d.kitchen_id = ? ${canManage ? '' : 'AND d.is_public = 1'}
+       ORDER BY d.id ASC LIMIT 100`,
+    )
       .bind(kitchenId)
       .all<Record<string, unknown>>();
   } else if (allowPublic) {
     rows = await c.env.DB.prepare(
-      `SELECT d.* FROM dishes d
+      `SELECT d.*, COALESCE(m.role, 'guest') AS caller_role
+       FROM dishes d
        JOIN kitchens k ON k.id = d.kitchen_id
        LEFT JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?
-       WHERE (k.is_public = 1 AND d.is_public = 1) OR m.id IS NOT NULL
+       WHERE (m.role IN ('owner', 'chef', 'member'))
+          OR (m.id IS NOT NULL AND d.is_public = 1)
+          OR (k.is_public = 1 AND d.is_public = 1)
        ORDER BY d.id ASC LIMIT 200`,
     )
       .bind(uid)
       .all<Record<string, unknown>>();
   } else {
     rows = await c.env.DB.prepare(
-      `SELECT d.* FROM dishes d
+      `SELECT d.*, m.role AS caller_role
+       FROM dishes d
        JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?
+       WHERE m.role IN ('owner', 'chef', 'member') OR d.is_public = 1
        ORDER BY d.id ASC LIMIT 200`,
     )
       .bind(uid)
       .all<Record<string, unknown>>();
   }
 
-  const list = rows.results.map(mapDishRow).filter((d) => {
-    if (
-      kw &&
-      !d.name.toLowerCase().includes(kw) &&
-      !d.description.toLowerCase().includes(kw)
-    ) {
-      return false;
-    }
-    if (tags.length > 0) {
-      return tagMode === 'any'
-        ? tags.some((t) => d.tags.includes(t))
-        : tags.every((t) => d.tags.includes(t));
-    }
-    return true;
-  });
+  const list = rows.results
+    .map((r) => mapDishRow(r, { includePrivateRecipe: canManageRole(normalizeRole(r.caller_role)) }))
+    .filter((d) => {
+      if (
+        kw &&
+        !d.name.toLowerCase().includes(kw) &&
+        !d.description.toLowerCase().includes(kw)
+      ) {
+        return false;
+      }
+      if (tags.length > 0) {
+        return tagMode === 'any'
+          ? tags.some((t) => d.tags.includes(t))
+          : tags.every((t) => d.tags.includes(t));
+      }
+      return true;
+    });
   return c.json({ dishes: list.slice(0, 60) });
 });
 
@@ -952,10 +2148,16 @@ app.get('/api/dishes/:id', async (c) => {
     .bind(id)
     .first<Record<string, unknown>>();
   if (!row) return c.json({ error: 'not_found' }, 404);
-  if (!(await canViewKitchen(c.env, Number(row.kitchen_id), uid))) {
+  const kitchenId = Number(row.kitchen_id);
+  if (!(await canViewKitchen(c.env, kitchenId, uid))) {
     return c.json({ error: 'forbidden' }, 403);
   }
-  return c.json({ dish: mapDishRow(row) });
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  const canManage = m?.canManage === true;
+  if (!canManage && Number(row.is_public ?? 1) === 0) {
+    return c.json({ error: 'forbidden' }, 403);
+  }
+  return c.json({ dish: mapDishRow(row, { includePrivateRecipe: canManage }) });
 });
 
 app.get('/api/tags', async (c) => {
@@ -966,7 +2168,11 @@ app.get('/api/tags', async (c) => {
   let rows: D1Result<{ tags: string }>;
   if (kitchenId > 0) {
     if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ tags: [] });
-    rows = await c.env.DB.prepare('SELECT tags FROM dishes WHERE kitchen_id = ?')
+    const m = await getMembership(c.env.DB, kitchenId, uid);
+    const canManage = m?.canManage === true;
+    rows = await c.env.DB.prepare(
+      `SELECT tags FROM dishes WHERE kitchen_id = ? ${canManage ? '' : 'AND is_public = 1'}`,
+    )
       .bind(kitchenId)
       .all<{ tags: string }>();
   } else if (allowPublic) {
@@ -974,14 +2180,17 @@ app.get('/api/tags', async (c) => {
       `SELECT d.tags FROM dishes d
        JOIN kitchens k ON k.id = d.kitchen_id
        LEFT JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?
-       WHERE (k.is_public = 1 AND d.is_public = 1) OR m.id IS NOT NULL`,
+       WHERE (m.role IN ('owner', 'chef', 'member'))
+          OR (m.id IS NOT NULL AND d.is_public = 1)
+          OR (k.is_public = 1 AND d.is_public = 1)`,
     )
       .bind(uid)
       .all<{ tags: string }>();
   } else {
     rows = await c.env.DB.prepare(
       `SELECT d.tags FROM dishes d
-       JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?`,
+       JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?
+       WHERE m.role IN ('owner', 'chef', 'member') OR d.is_public = 1`,
     )
       .bind(uid)
       .all<{ tags: string }>();
@@ -1004,7 +2213,8 @@ app.get('/api/tags', async (c) => {
 app.post('/api/kitchens/:id/dishes', async (c) => {
   const uid = c.get('userId');
   const kitchenId = Number(c.req.param('id'));
-  if (!(await getMembership(c.env.DB, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
 
   const body = await c.req.json<{
     categoryId?: number | null;
@@ -1020,8 +2230,8 @@ app.post('/api/kitchens/:id/dishes', async (c) => {
   const name = (body.name ?? '').trim();
   if (!name) return c.json({ error: 'dish_name_required' }, 400);
 
-  const imagePaths = (body.imagePaths ?? []).filter(Boolean);
-  const tags = (body.tags ?? []).map((t) => t.trim()).filter(Boolean);
+  const imagePaths = (body.imagePaths ?? []).filter(Boolean).slice(0, 9);
+  const tags = (body.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 12);
   const now = nowIso();
   const countRow = await c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM dishes WHERE kitchen_id = ?')
     .bind(kitchenId)
@@ -1055,7 +2265,7 @@ app.post('/api/kitchens/:id/dishes', async (c) => {
   const row = await c.env.DB.prepare('SELECT * FROM dishes WHERE id = ?')
     .bind(res.meta.last_row_id)
     .first<Record<string, unknown>>();
-  return c.json({ dish: mapDishRow(row!) }, 201);
+  return c.json({ dish: mapDishRow(row!, { includePrivateRecipe: true }) }, 201);
 });
 
 app.patch('/api/dishes/:id', async (c) => {
@@ -1065,9 +2275,8 @@ app.patch('/api/dishes/:id', async (c) => {
     .bind(id)
     .first<Record<string, unknown>>();
   if (!existing) return c.json({ error: 'not_found' }, 404);
-  if (!(await getMembership(c.env.DB, Number(existing.kitchen_id), uid))) {
-    return c.json({ error: 'forbidden' }, 403);
-  }
+  const m = await getMembership(c.env.DB, Number(existing.kitchen_id), uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
 
   const body = await c.req.json<{
     categoryId?: number | null;
@@ -1087,8 +2296,8 @@ app.patch('/api/dishes/:id', async (c) => {
     : body.categoryId !== undefined
       ? body.categoryId
       : existing.category_id;
-  const imagePaths = body.imagePaths !== undefined ? body.imagePaths : parseJsonArray(existing.image_paths);
-  const tags = body.tags !== undefined ? body.tags : parseJsonArray(existing.tags);
+  const imagePaths = (body.imagePaths !== undefined ? body.imagePaths : parseJsonArray(existing.image_paths)).slice(0, 9);
+  const tags = (body.tags !== undefined ? body.tags : parseJsonArray(existing.tags)).slice(0, 12);
 
   await c.env.DB.prepare(
     `UPDATE dishes SET
@@ -1116,7 +2325,7 @@ app.patch('/api/dishes/:id', async (c) => {
   const updated = await c.env.DB.prepare('SELECT * FROM dishes WHERE id = ?')
     .bind(id)
     .first<Record<string, unknown>>();
-  return c.json({ dish: mapDishRow(updated!) });
+  return c.json({ dish: mapDishRow(updated!, { includePrivateRecipe: true }) });
 });
 
 app.delete('/api/dishes/:id', async (c) => {
@@ -1126,9 +2335,9 @@ app.delete('/api/dishes/:id', async (c) => {
     .bind(id)
     .first<{ kitchen_id: number }>();
   if (!existing) return c.json({ error: 'not_found' }, 404);
-  if (!(await getMembership(c.env.DB, existing.kitchen_id, uid))) {
-    return c.json({ error: 'forbidden' }, 403);
-  }
+  const m = await getMembership(c.env.DB, existing.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
   await c.env.DB.prepare('PRAGMA foreign_keys = ON').run();
   await c.env.DB.prepare('DELETE FROM dishes WHERE id = ?').bind(id).run();
   return c.json({ ok: true });
@@ -1137,12 +2346,35 @@ app.delete('/api/dishes/:id', async (c) => {
 app.post('/api/kitchens/:id/reorder', async (c) => {
   const uid = c.get('userId');
   const kitchenId = Number(c.req.param('id'));
-  if (!(await getMembership(c.env.DB, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
 
-  const body = await c.req.json<{ kind?: string; ids?: number[] }>();
+  const body = await c.req.json<{ kind?: string; ids?: number[]; expectedIds?: number[] }>();
+  if (body.kind !== 'categories' && body.kind !== 'dishes') {
+    return c.json({ error: 'sort_kind_invalid' }, 400);
+  }
   const table = body.kind === 'categories' ? 'categories' : 'dishes';
   const ids = (body.ids ?? []).map(Number).filter(Number.isFinite);
   if (ids.length === 0) return c.json({ ok: true });
+
+  const currentRows = await c.env.DB.prepare(
+    `SELECT id FROM ${table} WHERE kitchen_id = ? ORDER BY sort_order ASC, id ASC`,
+  )
+    .bind(kitchenId)
+    .all<{ id: number }>();
+  const currentIds = currentRows.results.map((r) => Number(r.id));
+
+  if (Array.isArray(body.expectedIds) && body.expectedIds.length > 0) {
+    const expected = body.expectedIds.map(Number);
+    const matches =
+      expected.length === currentIds.length && expected.every((v, idx) => v === currentIds[idx]);
+    if (!matches) return c.json({ error: 'sort_conflict' }, 409);
+  }
+
+  const currentSet = new Set(currentIds);
+  if (new Set(ids).size !== ids.length || ids.some((itemId) => !currentSet.has(itemId))) {
+    return c.json({ error: 'sort_items_invalid' }, 400);
+  }
 
   await c.env.DB.batch(
     ids.map((itemId, idx) =>
@@ -1185,12 +2417,14 @@ app.post('/api/images/upload', async (c) => {
   return c.json({ path: key }, 201);
 });
 
-// ---------- Ingredients, Stock Logs & Recipes ----------
+// ---------- Ingredients, Stock Logs & Recipes (Managers Only) ----------
 
 app.get('/api/kitchens/:id/ingredients', async (c) => {
   const uid = c.get('userId');
   const kitchenId = Number(c.req.param('id'));
-  if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
   const rows = await c.env.DB.prepare(
     'SELECT * FROM ingredients WHERE kitchen_id = ? ORDER BY sort_order ASC, id ASC',
   )
@@ -1202,7 +2436,8 @@ app.get('/api/kitchens/:id/ingredients', async (c) => {
 app.post('/api/kitchens/:id/ingredients', async (c) => {
   const uid = c.get('userId');
   const kitchenId = Number(c.req.param('id'));
-  if (!(await getMembership(c.env.DB, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
 
   const body = await c.req.json<{
     name?: string;
@@ -1215,7 +2450,8 @@ app.post('/api/kitchens/:id/ingredients', async (c) => {
   if (!name) return c.json({ error: 'name_required' }, 400);
   const unit = (body.unit ?? '').trim() || '份';
   const initialStock = round1(Number(body.initialStock ?? 0));
-  const alertThreshold = round1(Number(body.alertThreshold ?? 0));
+  if (initialStock < 0) return c.json({ error: 'stock_negative' }, 400);
+  const alertThreshold = Math.max(0, round1(Number(body.alertThreshold ?? 0)));
   const countRow = await c.env.DB.prepare(
     'SELECT COUNT(*) AS cnt FROM ingredients WHERE kitchen_id = ?',
   )
@@ -1240,10 +2476,10 @@ app.post('/api/kitchens/:id/ingredients', async (c) => {
   const ingId = Number(res.meta.last_row_id);
   if (initialStock > 0) {
     await c.env.DB.prepare(
-      `INSERT INTO stock_logs (ingredient_id, mode, change, balance, reason, request_id, created_at)
-       VALUES (?, 'recount', ?, ?, '初始记录', ?, ?)`,
+      `INSERT INTO stock_logs (kitchen_id, actor_id, ingredient_id, mode, change, balance, reason, request_id, created_at)
+       VALUES (?, ?, ?, 'recount', ?, ?, '初始记录', ?, ?)`,
     )
-      .bind(ingId, initialStock, initialStock, `initial-${ingId}`, nowIso())
+      .bind(kitchenId, uid, ingId, initialStock, initialStock, `initial-${ingId}`, nowIso())
       .run();
   }
   const row = await c.env.DB.prepare('SELECT * FROM ingredients WHERE id = ?')
@@ -1259,9 +2495,9 @@ app.patch('/api/ingredients/:id', async (c) => {
     .bind(id)
     .first<Record<string, unknown>>();
   if (!existing) return c.json({ error: 'ingredient_not_found' }, 404);
-  if (!(await getMembership(c.env.DB, Number(existing.kitchen_id), uid))) {
-    return c.json({ error: 'forbidden' }, 403);
-  }
+  const m = await getMembership(c.env.DB, Number(existing.kitchen_id), uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
   const body = await c.req.json<{
     name?: string;
     unit?: string;
@@ -1281,7 +2517,7 @@ app.patch('/api/ingredients/:id', async (c) => {
     .bind(
       (body.name ?? String(existing.name)).trim(),
       (body.unit ?? String(existing.unit)).trim(),
-      round1(Number(body.alertThreshold ?? existing.alert_threshold ?? 0)),
+      Math.max(0, round1(Number(body.alertThreshold ?? existing.alert_threshold ?? 0))),
       expiresAt ?? null,
       id,
     )
@@ -1299,14 +2535,15 @@ app.delete('/api/ingredients/:id', async (c) => {
     .bind(id)
     .first<{ kitchen_id: number }>();
   if (!existing) return c.json({ error: 'ingredient_not_found' }, 404);
-  if (!(await getMembership(c.env.DB, existing.kitchen_id, uid))) {
-    return c.json({ error: 'forbidden' }, 403);
-  }
+  const m = await getMembership(c.env.DB, existing.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
   await c.env.DB.prepare('PRAGMA foreign_keys = ON').run();
   await c.env.DB.prepare('DELETE FROM ingredients WHERE id = ?').bind(id).run();
   return c.json({ ok: true });
 });
 
+// Atomic stock adjustment with idempotent requestId replay & optimistic locking on recount
 app.post('/api/ingredients/:id/stock', async (c) => {
   const uid = c.get('userId');
   const id = Number(c.req.param('id'));
@@ -1314,9 +2551,8 @@ app.post('/api/ingredients/:id/stock', async (c) => {
     .bind(id)
     .first<{ id: number; kitchen_id: number; stock: number }>();
   if (!ing) return c.json({ error: 'ingredient_not_found' }, 404);
-  if (!(await getMembership(c.env.DB, ing.kitchen_id, uid))) {
-    return c.json({ error: 'forbidden' }, 403);
-  }
+  const m = await getMembership(c.env.DB, ing.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
 
   const body = await c.req.json<{
     mode?: string;
@@ -1325,35 +2561,88 @@ app.post('/api/ingredients/:id/stock', async (c) => {
     reason?: string;
     requestId?: string | null;
   }>();
-  const mode = body.mode === 'recount' ? 'recount' : 'delta';
-  const value = round1(Number(body.value ?? 0));
-  const current = round1(Number(ing.stock));
+  const mode = body.mode === 'recount' ? 'recount' : body.mode === 'delta' ? 'delta' : '';
+  if (!mode) return c.json({ error: 'mode_invalid' }, 400);
 
-  let after: number;
-  let change: number;
-  if (mode === 'delta') {
-    if (value <= 0) return c.json({ error: 'value_invalid' }, 400);
-    change = value;
-    after = round1(current + value);
-  } else {
-    if (value < 0) return c.json({ error: 'stock_negative' }, 400);
-    if (body.expectedStock != null && round1(Number(body.expectedStock)) !== current) {
-      return c.json({ error: `stock_changed:${current}:${body.expectedStock}` }, 409);
+  const requestId = body.requestId?.trim() || null;
+  if (requestId) {
+    const existingLog = await c.env.DB.prepare(
+      'SELECT balance, change, mode FROM stock_logs WHERE ingredient_id = ? AND request_id = ?',
+    )
+      .bind(id, requestId)
+      .first<{ balance: number; change: number; mode: string }>();
+    if (existingLog) {
+      return c.json({
+        ok: true,
+        balance: Number(existingLog.balance),
+        change: Number(existingLog.change),
+        mode: existingLog.mode,
+        replayed: true,
+      });
     }
-    after = value;
-    change = round1(after - current);
-    if (change === 0) return c.json({ error: 'no_change' }, 400);
   }
 
+  const value = round1(Number(body.value ?? 0));
   const reason = (body.reason ?? '').trim() || (mode === 'delta' ? '买菜添置' : '核对余量');
-  await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE ingredients SET stock = ? WHERE id = ?').bind(after, id),
-    c.env.DB.prepare(
-      `INSERT INTO stock_logs (ingredient_id, mode, change, balance, reason, request_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, mode, change, after, reason, body.requestId ?? null, nowIso()),
-  ]);
-  return c.json({ balance: after });
+  const now = nowIso();
+
+  if (mode === 'delta') {
+    if (value <= 0) return c.json({ error: 'value_invalid' }, 400);
+    if (round1(Number(ing.stock) + value) > 1_000_000) {
+      return c.json({ error: 'stock_too_large' }, 400);
+    }
+
+    // Atomic relative update avoids lost updates under concurrent restocks
+    await c.env.DB.prepare(
+      'UPDATE ingredients SET stock = ROUND(stock + ?, 1) WHERE id = ?',
+    )
+      .bind(value, id)
+      .run();
+    const afterRow = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
+      .bind(id)
+      .first<{ stock: number }>();
+    const after = round1(Number(afterRow?.stock ?? 0));
+
+    await c.env.DB.prepare(
+      `INSERT INTO stock_logs (kitchen_id, actor_id, ingredient_id, mode, change, balance, reason, request_id, created_at)
+       VALUES (?, ?, ?, 'delta', ?, ?, ?, ?, ?)`,
+    )
+      .bind(ing.kitchen_id, uid, id, value, after, reason, requestId, now)
+      .run();
+
+    return c.json({ ok: true, balance: after, change: value, replayed: false });
+  } else {
+    if (value < 0) return c.json({ error: 'stock_negative' }, 400);
+    if (value > 1_000_000) return c.json({ error: 'stock_too_large' }, 400);
+    if (body.expectedStock == null) return c.json({ error: 'expected_stock_required' }, 400);
+
+    const expected = round1(Number(body.expectedStock));
+    const change = round1(value - expected);
+    if (change === 0) return c.json({ error: 'no_change' }, 400);
+
+    const upd = await c.env.DB.prepare(
+      'UPDATE ingredients SET stock = ? WHERE id = ? AND ROUND(stock, 1) = ?',
+    )
+      .bind(value, id, expected)
+      .run();
+
+    if ((upd.meta.changes ?? 0) === 0) {
+      const latest = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
+        .bind(id)
+        .first<{ stock: number }>();
+      const current = round1(Number(latest?.stock ?? 0));
+      return c.json({ error: `stock_changed:${current}:${expected}` }, 409);
+    }
+
+    await c.env.DB.prepare(
+      `INSERT INTO stock_logs (kitchen_id, actor_id, ingredient_id, mode, change, balance, reason, request_id, created_at)
+       VALUES (?, ?, ?, 'recount', ?, ?, ?, ?, ?)`,
+    )
+      .bind(ing.kitchen_id, uid, id, change, value, reason, requestId, now)
+      .run();
+
+    return c.json({ ok: true, balance: value, change, replayed: false });
+  }
 });
 
 app.get('/api/ingredients/:id/logs', async (c) => {
@@ -1363,9 +2652,9 @@ app.get('/api/ingredients/:id/logs', async (c) => {
     .bind(id)
     .first<{ kitchen_id: number }>();
   if (!ing) return c.json({ error: 'ingredient_not_found' }, 404);
-  if (!(await getMembership(c.env.DB, ing.kitchen_id, uid))) {
-    return c.json({ error: 'forbidden' }, 403);
-  }
+  const m = await getMembership(c.env.DB, ing.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
   const rows = await c.env.DB.prepare(
     'SELECT * FROM stock_logs WHERE ingredient_id = ? ORDER BY id DESC LIMIT 50',
   )
@@ -1383,9 +2672,10 @@ app.get('/api/recipes', async (c) => {
     const dish = await c.env.DB.prepare('SELECT kitchen_id FROM dishes WHERE id = ?')
       .bind(dishId)
       .first<{ kitchen_id: number }>();
-    if (!dish || !(await canViewKitchen(c.env, dish.kitchen_id, uid))) {
-      return c.json({ recipes: [] });
-    }
+    if (!dish) return c.json({ error: 'not_found' }, 404);
+    const m = await getMembership(c.env.DB, dish.kitchen_id, uid);
+    if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
     const rows = await c.env.DB.prepare(
       'SELECT * FROM dish_ingredients WHERE dish_id = ? ORDER BY id ASC',
     )
@@ -1395,7 +2685,9 @@ app.get('/api/recipes', async (c) => {
   }
 
   if (kitchenId != null) {
-    if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ recipes: [] });
+    const m = await getMembership(c.env.DB, kitchenId, uid);
+    if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
     const rows = await c.env.DB.prepare(
       'SELECT * FROM dish_ingredients WHERE kitchen_id = ? ORDER BY id ASC',
     )
@@ -1413,11 +2705,23 @@ app.put('/api/dishes/:id/ingredients', async (c) => {
     .bind(dishId)
     .first<{ kitchen_id: number }>();
   if (!dish) return c.json({ error: 'not_found' }, 404);
-  if (!(await getMembership(c.env.DB, dish.kitchen_id, uid))) {
-    return c.json({ error: 'forbidden' }, 403);
-  }
+  const m = await getMembership(c.env.DB, dish.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
   const body = await c.req.json<{ rows?: { ingredientId: number; amount: number }[] }>();
   const validRows = (body.rows ?? []).filter((r) => Number(r.amount) > 0);
+  if (validRows.length > 0) {
+    const ingIds = validRows.map((r) => Number(r.ingredientId));
+    const check = await c.env.DB.prepare(
+      `SELECT id FROM ingredients WHERE kitchen_id = ? AND id IN (${ingIds.map(() => '?').join(',')})`,
+    )
+      .bind(dish.kitchen_id, ...ingIds)
+      .all<{ id: number }>();
+    if (check.results.length !== new Set(ingIds).size) {
+      return c.json({ error: 'ingredient_not_in_kitchen' }, 400);
+    }
+  }
+
   await c.env.DB.batch([
     c.env.DB.prepare('DELETE FROM dish_ingredients WHERE dish_id = ?').bind(dishId),
     ...validRows.map((r) =>
@@ -1467,11 +2771,117 @@ async function hydrateOrders(db: D1Database, rawOrders: Record<string, unknown>[
   }));
 }
 
+async function createOrderInternal(
+  env: AppEnv,
+  params: {
+    uid: string;
+    kitchenId: number;
+    isManager: boolean;
+    items: { dishId: number; dishName?: string; quantity: number }[];
+    dinerName: string;
+    note: string;
+    orderDate: string;
+    mealTimeType: string;
+    mealTimeStart: string | null;
+    mealTimeEnd: string | null;
+  },
+): Promise<{ ok: true; order: Record<string, unknown> } | { ok: false; error: string; status: 400 | 403 | 404 }> {
+  const cleanItems = params.items.filter((i) => Number.isFinite(Number(i.dishId)) && Number(i.quantity) > 0);
+  if (cleanItems.length === 0) return { ok: false, error: 'order_items_required', status: 400 };
+  if (cleanItems.length > 50) return { ok: false, error: 'order_too_many_items', status: 400 };
+
+  const schedErr = validateOrderSchedule({
+    orderDate: params.orderDate,
+    mealTimeType: params.mealTimeType,
+    mealTimeStart: params.mealTimeStart,
+    mealTimeEnd: params.mealTimeEnd,
+  });
+  if (schedErr) return { ok: false, error: schedErr, status: 400 };
+
+  const kitchen = await env.DB.prepare('SELECT id, owner_id, name FROM kitchens WHERE id = ?')
+    .bind(params.kitchenId)
+    .first<{ id: number; owner_id: string; name: string }>();
+  if (!kitchen) return { ok: false, error: 'kitchen_not_found', status: 404 };
+
+  // Server-authoritative dish validation (belonging to kitchen, available, visible to diner)
+  const dishIds = Array.from(new Set(cleanItems.map((i) => Number(i.dishId))));
+  const dishRows = await env.DB.prepare(
+    `SELECT id, kitchen_id, name, is_available, is_public FROM dishes
+     WHERE id IN (${dishIds.map(() => '?').join(',')})`,
+  )
+    .bind(...dishIds)
+    .all<{ id: number; kitchen_id: number; name: string; is_available: number; is_public: number }>();
+  const dishById = new Map(dishRows.results.map((d) => [Number(d.id), d]));
+
+  const validatedItems: { dishId: number; dishName: string; quantity: number }[] = [];
+  for (const item of cleanItems) {
+    const qty = Math.floor(Number(item.quantity));
+    if (qty <= 0 || qty > 99) return { ok: false, error: 'quantity_invalid', status: 400 };
+    const dish = dishById.get(Number(item.dishId));
+    if (!dish || Number(dish.kitchen_id) !== params.kitchenId) {
+      return { ok: false, error: 'dish_not_in_kitchen', status: 400 };
+    }
+    if (!params.isManager && Number(dish.is_public) === 0) {
+      return { ok: false, error: 'dish_not_in_kitchen', status: 403 };
+    }
+    if (Number(dish.is_available) === 0) {
+      return { ok: false, error: `dish_not_orderable:${dish.name}`, status: 400 };
+    }
+    validatedItems.push({ dishId: dish.id, dishName: dish.name, quantity: qty });
+  }
+
+  const now = nowIso();
+  const orderRes = await env.DB.prepare(
+    `INSERT INTO orders
+     (kitchen_id, owner_id, diner_id, diner_name, status, note, order_date, meal_time_type, meal_time_start, meal_time_end, created_at)
+     VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      params.kitchenId,
+      kitchen.owner_id,
+      params.uid,
+      params.dinerName,
+      params.note,
+      params.orderDate,
+      params.mealTimeType,
+      params.mealTimeStart,
+      params.mealTimeEnd,
+      now,
+    )
+    .run();
+  const orderId = Number(orderRes.meta.last_row_id);
+
+  await env.DB.batch(
+    validatedItems.map((i) =>
+      env.DB.prepare(
+        'INSERT INTO order_items (order_id, dish_id, dish_name, quantity) VALUES (?, ?, ?, ?)',
+      ).bind(orderId, i.dishId, i.dishName, i.quantity),
+    ),
+  );
+
+  const summary = validatedItems.map((i) => `${i.dishName}×${i.quantity}`).join('、');
+  await notifyKitchenManagers(
+    env.DB,
+    params.kitchenId,
+    params.uid,
+    orderId,
+    `${params.dinerName} 刚点了菜`,
+    summary,
+    now,
+  );
+
+  const created = await env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+  const [hydrated] = await hydrateOrders(env.DB, [created!]);
+  return { ok: true, order: hydrated };
+}
+
 app.post('/api/orders', async (c) => {
   const uid = c.get('userId');
   const body = await c.req.json<{
     kitchenId?: number;
-    items?: { dishId: number; dishName: string; quantity: number }[];
+    items?: { dishId: number; dishName?: string; quantity: number }[];
     dinerName?: string;
     note?: string;
     orderDate?: string;
@@ -1480,63 +2890,25 @@ app.post('/api/orders', async (c) => {
     mealTimeEnd?: string | null;
   }>();
   const kitchenId = Number(body.kitchenId);
-  const items = (body.items ?? []).filter((i) => Number(i.quantity) > 0);
-  if (items.length === 0) return c.json({ error: 'order_items_required' }, 400);
-
-  // Friends-only protection: must be a member to place orders when public mode is off
-  const membership = await getMembership(c.env.DB, kitchenId, uid);
-  if (!membership && !isPublicEnabled(c.env)) {
+  if (!(await canViewKitchen(c.env, kitchenId, uid))) {
     return c.json({ error: 'forbidden' }, 403);
   }
+  const membership = await getMembership(c.env.DB, kitchenId, uid);
 
-  const kitchen = await c.env.DB.prepare('SELECT id, owner_id, name FROM kitchens WHERE id = ?')
-    .bind(kitchenId)
-    .first<{ id: number; owner_id: string; name: string }>();
-  if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
-
-  const dinerName = (body.dinerName ?? '').trim() || c.get('userName') || '朋友';
-  const now = nowIso();
-  const orderRes = await c.env.DB.prepare(
-    `INSERT INTO orders
-     (kitchen_id, owner_id, diner_id, diner_name, status, note, order_date, meal_time_type, meal_time_start, meal_time_end, created_at)
-     VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      kitchenId,
-      kitchen.owner_id,
-      uid,
-      dinerName,
-      (body.note ?? '').trim(),
-      body.orderDate || todayIsoDate(),
-      body.mealTimeType || 'asap',
-      body.mealTimeStart ?? null,
-      body.mealTimeEnd ?? null,
-      now,
-    )
-    .run();
-  const orderId = Number(orderRes.meta.last_row_id);
-
-  const summary = items.map((i) => `${i.dishName}×${i.quantity}`).join('、');
-  const statements: D1PreparedStatement[] = items.map((i) =>
-    c.env.DB.prepare(
-      'INSERT INTO order_items (order_id, dish_id, dish_name, quantity) VALUES (?, ?, ?, ?)',
-    ).bind(orderId, Number(i.dishId), i.dishName, Number(i.quantity)),
-  );
-  if (kitchen.owner_id !== uid) {
-    statements.push(
-      c.env.DB.prepare(
-        `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).bind(kitchen.owner_id, kitchenId, orderId, `${dinerName} 刚点了菜`, summary, now),
-    );
-  }
-  await c.env.DB.batch(statements);
-
-  const created = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
-    .bind(orderId)
-    .first<Record<string, unknown>>();
-  const [hydrated] = await hydrateOrders(c.env.DB, [created!]);
-  return c.json({ order: hydrated }, 201);
+  const result = await createOrderInternal(c.env, {
+    uid,
+    kitchenId,
+    isManager: membership?.canManage === true,
+    items: body.items ?? [],
+    dinerName: (body.dinerName ?? '').trim() || c.get('userName') || '朋友',
+    note: (body.note ?? '').trim(),
+    orderDate: body.orderDate || todayBeijingDate(),
+    mealTimeType: body.mealTimeType || 'asap',
+    mealTimeStart: body.mealTimeStart ?? null,
+    mealTimeEnd: body.mealTimeEnd ?? null,
+  });
+  if (!result.ok) return c.json({ error: result.error }, result.status);
+  return c.json({ order: result.order }, 201);
 });
 
 app.get('/api/orders/mine', async (c) => {
@@ -1557,9 +2929,11 @@ app.get('/api/orders/received', async (c) => {
     .filter(Number.isFinite);
   if (rawIds.length === 0) return c.json({ orders: [] });
 
-  // Restrict to kitchens the caller is a member of
+  // Restrict strictly to kitchens the caller manages (owner / chef)
   const memberRows = await c.env.DB.prepare(
-    `SELECT kitchen_id FROM kitchen_members WHERE user_id = ? AND kitchen_id IN (${rawIds.map(() => '?').join(',')})`,
+    `SELECT kitchen_id FROM kitchen_members
+     WHERE user_id = ? AND role IN ('owner', 'chef', 'member')
+       AND kitchen_id IN (${rawIds.map(() => '?').join(',')})`,
   )
     .bind(uid, ...rawIds)
     .all<{ kitchen_id: number }>();
@@ -1583,8 +2957,9 @@ app.get('/api/orders/:id', async (c) => {
     .first<Record<string, unknown>>();
   if (!order) return c.json({ error: 'order_not_found' }, 404);
   const isDiner = String(order.diner_id) === uid;
-  const isMember = (await getMembership(c.env.DB, Number(order.kitchen_id), uid)) != null;
-  if (!isDiner && !isMember) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, Number(order.kitchen_id), uid);
+  // Guests cannot inspect other diners' orders
+  if (!isDiner && !m?.canManage) return c.json({ error: 'forbidden' }, 403);
   const [hydrated] = await hydrateOrders(c.env.DB, [order]);
   return c.json({ order: hydrated });
 });
@@ -1592,19 +2967,33 @@ app.get('/api/orders/:id', async (c) => {
 app.post('/api/orders/:id/ack', async (c) => {
   const uid = c.get('userId');
   const id = Number(c.req.param('id'));
-  const order = await c.env.DB.prepare('SELECT kitchen_id, status, acked_at FROM orders WHERE id = ?')
+  const order = await c.env.DB.prepare(
+    'SELECT kitchen_id, diner_id, status, acked_at FROM orders WHERE id = ?',
+  )
     .bind(id)
-    .first<{ kitchen_id: number; status: string; acked_at: string | null }>();
+    .first<{ kitchen_id: number; diner_id: string; status: string; acked_at: string | null }>();
   if (!order) return c.json({ error: 'order_not_found' }, 404);
-  if (!(await getMembership(c.env.DB, order.kitchen_id, uid))) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, order.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
   if (order.status !== 'pending') return c.json({ error: 'order_not_pending' }, 400);
 
-  await c.env.DB.prepare('UPDATE orders SET acked_at = COALESCE(acked_at, ?) WHERE id = ?')
-    .bind(nowIso(), id)
-    .run();
+  const now = nowIso();
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare('UPDATE orders SET acked_at = COALESCE(acked_at, ?) WHERE id = ?').bind(now, id),
+  ];
+  if (!order.acked_at && order.diner_id !== uid) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
+         VALUES (?, ?, ?, '大厨已看到你的点单', '正在安排中', ?)`,
+      ).bind(order.diner_id, order.kitchen_id, id, now),
+    );
+  }
+  await c.env.DB.batch(stmts);
   return c.json({ ok: true });
 });
 
+// Concurrency-safe order acceptance with atomic order claim & conditional stock deduction + rollback
 app.post('/api/orders/:id/accept', async (c) => {
   const uid = c.get('userId');
   const id = Number(c.req.param('id'));
@@ -1619,115 +3008,203 @@ app.post('/api/orders/:id/accept', async (c) => {
       acked_at: string | null;
     }>();
   if (!order) return c.json({ error: 'order_not_found' }, 404);
-  if (!(await getMembership(c.env.DB, order.kitchen_id, uid))) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, order.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
   if (order.status !== 'pending') return c.json({ error: 'order_not_pending' }, 400);
 
-  const kitchen = await c.env.DB.prepare('SELECT name, link_ingredients FROM kitchens WHERE id = ?')
-    .bind(order.kitchen_id)
-    .first<{ name: string; link_ingredients: number }>();
-  const linkIngredients = (kitchen?.link_ingredients ?? 1) !== 0;
+  // Step 1: Atomically claim this pending order so concurrent accept calls cannot double-deduct
+  const claim = await c.env.DB.prepare(
+    `UPDATE orders SET status = 'accepting' WHERE id = ? AND status = 'pending'`,
+  )
+    .bind(id)
+    .run();
+  if ((claim.meta.changes ?? 0) === 0) {
+    return c.json({ error: 'order_not_pending' }, 400);
+  }
 
-  const deductStatements: D1PreparedStatement[] = [];
-  if (linkIngredients) {
-    const items = await c.env.DB.prepare('SELECT dish_id, dish_name, quantity FROM order_items WHERE order_id = ?')
+  const restorePending = async () => {
+    await c.env.DB.prepare(`UPDATE orders SET status = 'pending' WHERE id = ? AND status = 'accepting'`)
       .bind(id)
-      .all<{ dish_id: number | null; dish_name: string; quantity: number }>();
-    const recipes = await c.env.DB.prepare('SELECT dish_id, ingredient_id, amount FROM dish_ingredients WHERE kitchen_id = ?')
+      .run();
+  };
+
+  try {
+    const kitchen = await c.env.DB.prepare('SELECT name, link_ingredients FROM kitchens WHERE id = ?')
       .bind(order.kitchen_id)
-      .all<{ dish_id: number; ingredient_id: number; amount: number }>();
-    const ings = await c.env.DB.prepare('SELECT * FROM ingredients WHERE kitchen_id = ?')
-      .bind(order.kitchen_id)
-      .all<{ id: number; name: string; unit: string; stock: number; expires_at: string | null }>();
+      .first<{ name: string; link_ingredients: number }>();
+    const linkIngredients = (kitchen?.link_ingredients ?? 1) !== 0;
 
-    const wanted = new Map<number, number>();
-    const dishNameById = new Map<number, string>();
-    for (const item of items.results) {
-      if (item.dish_id != null) {
-        wanted.set(item.dish_id, (wanted.get(item.dish_id) ?? 0) + item.quantity);
-        dishNameById.set(item.dish_id, item.dish_name);
+    const deductedLogEntries: { ingId: number; need: number; after: number }[] = [];
+
+    if (linkIngredients) {
+      const items = await c.env.DB.prepare(
+        'SELECT dish_id, dish_name, quantity FROM order_items WHERE order_id = ?',
+      )
+        .bind(id)
+        .all<{ dish_id: number | null; dish_name: string; quantity: number }>();
+      const recipes = await c.env.DB.prepare(
+        'SELECT dish_id, ingredient_id, amount FROM dish_ingredients WHERE kitchen_id = ?',
+      )
+        .bind(order.kitchen_id)
+        .all<{ dish_id: number; ingredient_id: number; amount: number }>();
+      const ings = await c.env.DB.prepare('SELECT * FROM ingredients WHERE kitchen_id = ?')
+        .bind(order.kitchen_id)
+        .all<{ id: number; name: string; unit: string; stock: number; expires_at: string | null }>();
+
+      const wanted = new Map<number, number>();
+      const dishNameById = new Map<number, string>();
+      for (const item of items.results) {
+        if (item.dish_id != null) {
+          wanted.set(item.dish_id, (wanted.get(item.dish_id) ?? 0) + item.quantity);
+          dishNameById.set(item.dish_id, item.dish_name);
+        }
+      }
+
+      const needed = new Map<number, number>();
+      const dishNames = new Map<number, string[]>();
+      for (const r of recipes.results) {
+        const qty = wanted.get(r.dish_id) ?? 0;
+        if (qty > 0 && r.amount > 0) {
+          needed.set(r.ingredient_id, (needed.get(r.ingredient_id) ?? 0) + r.amount * qty);
+          const list = dishNames.get(r.ingredient_id) ?? [];
+          const dn = dishNameById.get(r.dish_id);
+          if (dn && !list.includes(dn)) list.push(dn);
+          dishNames.set(r.ingredient_id, list);
+        }
+      }
+
+      const ingById = new Map(ings.results.map((i) => [i.id, i]));
+      const today = todayBeijingDate();
+      const problems: {
+        ingredient_id: number;
+        ingredient_name: string;
+        unit: string;
+        needed: number;
+        stock: number;
+        short: number;
+        dishes: string;
+      }[] = [];
+
+      const sortedNeeded = Array.from(needed.entries()).sort((a, b) => a[0] - b[0]);
+      for (const [ingId, rawNeed] of sortedNeeded) {
+        const ing = ingById.get(ingId);
+        if (!ing) continue;
+        const need = round1(rawNeed);
+        const stock = round1(ing.stock);
+        const isExpired = ing.expires_at != null && ing.expires_at.slice(0, 10) < today;
+        if (isExpired || need > stock) {
+          problems.push({
+            ingredient_id: ing.id,
+            ingredient_name: isExpired ? `${ing.name}（已过期）` : ing.name,
+            unit: ing.unit,
+            needed: need,
+            stock,
+            short: round1(Math.max(0, need - stock)),
+            dishes: (dishNames.get(ingId) ?? []).join('、'),
+          });
+        }
+      }
+
+      if (problems.length > 0) {
+        await restorePending();
+        return c.json({ ok: false, problems });
+      }
+
+      // Step 2: Conditional atomic deduction per ingredient; rollback already-deducted items if contention occurs
+      for (const [ingId, rawNeed] of sortedNeeded) {
+        const ing = ingById.get(ingId);
+        if (!ing) continue;
+        const need = round1(rawNeed);
+        const upd = await c.env.DB.prepare(
+          'UPDATE ingredients SET stock = ROUND(stock - ?, 1) WHERE id = ? AND ROUND(stock, 1) >= ?',
+        )
+          .bind(need, ingId, need)
+          .run();
+
+        if ((upd.meta.changes ?? 0) === 0) {
+          // Roll back any already-deducted ingredients
+          if (deductedLogEntries.length > 0) {
+            await c.env.DB.batch(
+              deductedLogEntries.map((d) =>
+                c.env.DB.prepare('UPDATE ingredients SET stock = ROUND(stock + ?, 1) WHERE id = ?').bind(
+                  d.need,
+                  d.ingId,
+                ),
+              ),
+            );
+          }
+          await restorePending();
+          const latest = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
+            .bind(ingId)
+            .first<{ stock: number }>();
+          const curStock = round1(Number(latest?.stock ?? 0));
+          return c.json({
+            ok: false,
+            problems: [
+              {
+                ingredient_id: ing.id,
+                ingredient_name: ing.name,
+                unit: ing.unit,
+                needed: need,
+                stock: curStock,
+                short: round1(Math.max(0, need - curStock)),
+                dishes: (dishNames.get(ingId) ?? []).join('、'),
+              },
+            ],
+          });
+        }
+
+        const afterRow = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
+          .bind(ingId)
+          .first<{ stock: number }>();
+        deductedLogEntries.push({ ingId, need, after: round1(Number(afterRow?.stock ?? 0)) });
       }
     }
 
-    const needed = new Map<number, number>();
-    const dishNames = new Map<number, string[]>();
-    for (const r of recipes.results) {
-      const qty = wanted.get(r.dish_id) ?? 0;
-      if (qty > 0 && r.amount > 0) {
-        needed.set(r.ingredient_id, (needed.get(r.ingredient_id) ?? 0) + r.amount * qty);
-        const list = dishNames.get(r.ingredient_id) ?? [];
-        const dn = dishNameById.get(r.dish_id);
-        if (dn && !list.includes(dn)) list.push(dn);
-        dishNames.set(r.ingredient_id, list);
-      }
-    }
-
-    const ingById = new Map(ings.results.map((i) => [i.id, i]));
-    const today = todayIsoDate();
-    const problems: {
-      ingredient_id: number;
-      ingredient_name: string;
-      unit: string;
-      needed: number;
-      stock: number;
-      short: number;
-      dishes: string;
-    }[] = [];
-
-    for (const [ingId, rawNeed] of needed.entries()) {
-      const ing = ingById.get(ingId);
-      if (!ing) continue;
-      const need = round1(rawNeed);
-      const stock = round1(ing.stock);
-      const isExpired = ing.expires_at != null && ing.expires_at.slice(0, 10) < today;
-      if (isExpired || need > stock) {
-        problems.push({
-          ingredient_id: ing.id,
-          ingredient_name: isExpired ? `${ing.name}（已过期）` : ing.name,
-          unit: ing.unit,
-          needed: need,
-          stock,
-          short: round1(Math.max(0, need - stock)),
-          dishes: (dishNames.get(ingId) ?? []).join('、'),
-        });
-      }
-    }
-
-    if (problems.length > 0) {
-      return c.json({ ok: false, problems });
-    }
-
+    // Step 3: Finalize accepted order + stock logs + diner notification
     const now = nowIso();
-    for (const [ingId, rawNeed] of needed.entries()) {
-      const ing = ingById.get(ingId);
-      if (!ing) continue;
-      const after = round1(ing.stock - rawNeed);
-      deductStatements.push(
-        c.env.DB.prepare('UPDATE ingredients SET stock = ? WHERE id = ?').bind(after, ingId),
+    const finalStatements: D1PreparedStatement[] = [
+      ...deductedLogEntries.map((d) =>
         c.env.DB.prepare(
-          `INSERT INTO stock_logs (ingredient_id, mode, change, balance, reason, created_at)
-           VALUES (?, 'order', ?, ?, ?, ?)`,
-        ).bind(ingId, -round1(rawNeed), after, `做菜用掉（${order.diner_name}点的）`, now),
+          `INSERT INTO stock_logs (kitchen_id, actor_id, order_id, ingredient_id, mode, change, balance, reason, created_at)
+           VALUES (?, ?, ?, ?, 'order', ?, ?, ?, ?)`,
+        ).bind(
+          order.kitchen_id,
+          uid,
+          id,
+          d.ingId,
+          -d.need,
+          d.after,
+          `做菜用掉（${order.diner_name}点的）`,
+          now,
+        ),
+      ),
+      c.env.DB.prepare(
+        `UPDATE orders SET status = 'accepted', acked_at = COALESCE(acked_at, ?), decided_at = ?
+         WHERE id = ? AND status = 'accepting'`,
+      ).bind(now, now, id),
+    ];
+    if (order.diner_id !== uid) {
+      finalStatements.push(
+        c.env.DB.prepare(
+          `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          order.diner_id,
+          order.kitchen_id,
+          id,
+          `${kitchen?.name ?? '厨房'}开始做了`,
+          '主厨已接单，正在准备中',
+          now,
+        ),
       );
     }
+    await c.env.DB.batch(finalStatements);
+    return c.json({ ok: true, problems: [] });
+  } catch (err) {
+    await restorePending();
+    throw err;
   }
-
-  const now = nowIso();
-  const statements: D1PreparedStatement[] = [
-    ...deductStatements,
-    c.env.DB.prepare(
-      `UPDATE orders SET status = 'accepted', acked_at = COALESCE(acked_at, ?), decided_at = ? WHERE id = ?`,
-    ).bind(now, now, id),
-  ];
-  if (order.diner_id !== uid) {
-    statements.push(
-      c.env.DB.prepare(
-        `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).bind(order.diner_id, order.kitchen_id, id, `${kitchen?.name ?? '厨房'}开始做了`, '主厨已接单，正在准备中', now),
-    );
-  }
-  await c.env.DB.batch(statements);
-  return c.json({ ok: true, problems: [] });
 });
 
 app.post('/api/orders/:id/finish', async (c) => {
@@ -1737,33 +3214,58 @@ app.post('/api/orders/:id/finish', async (c) => {
     .bind(id)
     .first<{ kitchen_id: number; diner_id: string; status: string }>();
   if (!order) return c.json({ error: 'order_not_found' }, 404);
-  if (!(await getMembership(c.env.DB, order.kitchen_id, uid))) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, order.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
   if (order.status === 'done') return c.json({ ok: true });
   if (order.status !== 'accepted') return c.json({ error: 'order_not_accepted' }, 400);
 
   const now = nowIso();
-  await c.env.DB.prepare(`UPDATE orders SET status = 'done', done_at = ? WHERE id = ?`)
-    .bind(now, id)
-    .run();
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(`UPDATE orders SET status = 'done', done_at = ? WHERE id = ? AND status = 'accepted'`).bind(
+      now,
+      id,
+    ),
+  ];
+  if (order.diner_id !== uid) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
+         VALUES (?, ?, ?, '已出餐，快来开饭！', '大厨已经做好了', ?)`,
+      ).bind(order.diner_id, order.kitchen_id, id, now),
+    );
+  }
+  await c.env.DB.batch(stmts);
   return c.json({ ok: true });
 });
 
 app.post('/api/orders/:id/reject', async (c) => {
   const uid = c.get('userId');
   const id = Number(c.req.param('id'));
-  const order = await c.env.DB.prepare('SELECT kitchen_id, status FROM orders WHERE id = ?')
+  const order = await c.env.DB.prepare('SELECT kitchen_id, diner_id, status FROM orders WHERE id = ?')
     .bind(id)
-    .first<{ kitchen_id: number; status: string }>();
+    .first<{ kitchen_id: number; diner_id: string; status: string }>();
   if (!order) return c.json({ error: 'order_not_found' }, 404);
-  if (!(await getMembership(c.env.DB, order.kitchen_id, uid))) return c.json({ error: 'forbidden' }, 403);
+  const m = await getMembership(c.env.DB, order.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
   if (order.status !== 'pending') return c.json({ error: 'order_not_pending' }, 400);
 
   const body = await c.req.json<{ reason?: string }>();
-  await c.env.DB.prepare(
-    `UPDATE orders SET status = 'rejected', reject_reason = ?, decided_at = ? WHERE id = ?`,
-  )
-    .bind((body.reason ?? '').trim(), nowIso(), id)
-    .run();
+  const reason = (body.reason ?? '').trim();
+  const now = nowIso();
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE orders SET status = 'rejected', reject_reason = ?, decided_at = ? WHERE id = ? AND status = 'pending'`,
+    ).bind(reason, now, id),
+  ];
+  if (order.diner_id !== uid) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
+         VALUES (?, ?, ?, '大厨回复暂时做不了', ?, ?)`,
+      ).bind(order.diner_id, order.kitchen_id, id, reason || '可以换一道菜试试看', now),
+    );
+  }
+  await c.env.DB.batch(stmts);
   return c.json({ ok: true });
 });
 
@@ -1778,11 +3280,12 @@ app.post('/api/orders/:id/cancel', async (c) => {
   if (order.status === 'accepted') return c.json({ error: 'order_already_accepted' }, 400);
   if (order.status !== 'pending') return c.json({ error: 'order_not_cancelable' }, 400);
 
-  await c.env.DB.prepare(
-    `UPDATE orders SET status = 'cancelled', cancelled_at = ? WHERE id = ?`,
+  const res = await c.env.DB.prepare(
+    `UPDATE orders SET status = 'cancelled', cancelled_at = ? WHERE id = ? AND status = 'pending'`,
   )
     .bind(nowIso(), id)
     .run();
+  if ((res.meta.changes ?? 0) === 0) return c.json({ error: 'order_not_cancelable' }, 400);
   return c.json({ ok: true });
 });
 
@@ -1803,7 +3306,7 @@ app.post('/api/shortages', async (c) => {
   const kitchenId = Number(body.kitchenId);
   if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
 
-  const problems = body.problems ?? [];
+  const problems = (body.problems ?? []).slice(0, 20);
   if (problems.length === 0) return c.json({ ok: true });
   const dinerName = (body.dinerName ?? '').trim() || c.get('userName') || '朋友';
   const now = nowIso();
@@ -1823,6 +3326,16 @@ app.post('/api/shortages', async (c) => {
       ),
     ),
   );
+  const firstDish = problems[0]?.dishes || '菜品';
+  await notifyKitchenManagers(
+    c.env.DB,
+    kitchenId,
+    uid,
+    null,
+    `${dinerName} 想点「${firstDish}」，厨房缺料`,
+    problems.map((p) => p.ingredientName || '食材').join('、'),
+    now,
+  );
   return c.json({ ok: true }, 201);
 });
 
@@ -1830,7 +3343,8 @@ app.get('/api/shortages', async (c) => {
   const uid = c.get('userId');
   const kitchenId = c.req.query('kitchenId') ? Number(c.req.query('kitchenId')) : null;
   if (kitchenId != null) {
-    if (!(await getMembership(c.env.DB, kitchenId, uid))) return c.json({ alerts: [] });
+    const m = await getMembership(c.env.DB, kitchenId, uid);
+    if (!m?.canManage) return c.json({ alerts: [] });
     const rows = await c.env.DB.prepare(
       'SELECT * FROM shortage_alerts WHERE kitchen_id = ? AND is_read = 0 ORDER BY id DESC',
     )
@@ -1841,21 +3355,29 @@ app.get('/api/shortages', async (c) => {
   const rows = await c.env.DB.prepare(
     `SELECT s.* FROM shortage_alerts s
      JOIN kitchen_members m ON m.kitchen_id = s.kitchen_id AND m.user_id = ?
-     WHERE s.is_read = 0 ORDER BY s.id DESC`,
+     WHERE m.role IN ('owner', 'chef', 'member') AND s.is_read = 0
+     ORDER BY s.id DESC`,
   )
     .bind(uid)
     .all();
   return c.json({ alerts: rows.results });
 });
 
+// Restricted strictly to shortage alerts in kitchens managed by caller
 app.post('/api/shortages/read', async (c) => {
+  const uid = c.get('userId');
   const body = await c.req.json<{ ids?: number[] }>();
   const ids = (body.ids ?? []).map(Number).filter(Number.isFinite);
   if (ids.length === 0) return c.json({ ok: true });
   await c.env.DB.prepare(
-    `UPDATE shortage_alerts SET is_read = 1 WHERE id IN (${ids.map(() => '?').join(',')})`,
+    `UPDATE shortage_alerts SET is_read = 1
+     WHERE id IN (${ids.map(() => '?').join(',')})
+       AND kitchen_id IN (
+         SELECT kitchen_id FROM kitchen_members
+         WHERE user_id = ? AND role IN ('owner', 'chef', 'member')
+       )`,
   )
-    .bind(...ids)
+    .bind(...ids, uid)
     .run();
   return c.json({ ok: true });
 });
@@ -1881,9 +3403,7 @@ app.post('/api/notifications/read', async (c) => {
       .bind(uid, ...ids)
       .run();
   } else {
-    await c.env.DB.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?')
-      .bind(uid)
-      .run();
+    await c.env.DB.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').bind(uid).run();
   }
   return c.json({ ok: true });
 });
@@ -1904,6 +3424,13 @@ app.post('/api/ratings', async (c) => {
   const dishId = Number(body.dishId);
   const orderId = body.orderId != null ? Number(body.orderId) : null;
   if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
+
+  const dish = await c.env.DB.prepare('SELECT kitchen_id FROM dishes WHERE id = ?')
+    .bind(dishId)
+    .first<{ kitchen_id: number }>();
+  if (!dish || Number(dish.kitchen_id) !== kitchenId) {
+    return c.json({ error: 'dish_not_in_kitchen' }, 400);
+  }
 
   const score = Math.max(1, Math.min(5, Math.round(Number(body.score ?? 5))));
   const raterName = (body.raterName ?? '').trim() || c.get('userName') || '朋友';
@@ -1941,34 +3468,68 @@ app.post('/api/ratings', async (c) => {
     ratingId = Number(res.meta.last_row_id);
   }
 
-  const row = await c.env.DB.prepare('SELECT * FROM dish_ratings WHERE id = ?')
-    .bind(ratingId)
-    .first();
+  const row = await c.env.DB.prepare('SELECT * FROM dish_ratings WHERE id = ?').bind(ratingId).first();
   return c.json({ rating: row }, 201);
 });
 
+// Scoped strictly to kitchens the caller is authorized to view
 app.get('/api/ratings', async (c) => {
+  const uid = c.get('userId');
   const kitchenId = c.req.query('kitchenId') ? Number(c.req.query('kitchenId')) : null;
   const dishId = c.req.query('dishId') ? Number(c.req.query('dishId')) : null;
   const orderId = c.req.query('orderId') ? Number(c.req.query('orderId')) : null;
 
+  if (kitchenId != null && !(await canViewKitchen(c.env, kitchenId, uid))) {
+    return c.json({ error: 'forbidden' }, 403);
+  }
+  if (dishId != null) {
+    const dish = await c.env.DB.prepare('SELECT kitchen_id FROM dishes WHERE id = ?')
+      .bind(dishId)
+      .first<{ kitchen_id: number }>();
+    if (!dish || !(await canViewKitchen(c.env, Number(dish.kitchen_id), uid))) {
+      return c.json({ error: 'forbidden' }, 403);
+    }
+  }
+  if (orderId != null) {
+    const ord = await c.env.DB.prepare('SELECT kitchen_id, diner_id FROM orders WHERE id = ?')
+      .bind(orderId)
+      .first<{ kitchen_id: number; diner_id: string }>();
+    if (!ord) return c.json({ ratings: [] });
+    const m = await getMembership(c.env.DB, Number(ord.kitchen_id), uid);
+    if (ord.diner_id !== uid && !m?.canManage) return c.json({ error: 'forbidden' }, 403);
+  }
+
+  const allowPublic = isPublicEnabled(c.env);
   const clauses: string[] = [];
   const params: unknown[] = [];
+
+  if (allowPublic) {
+    clauses.push(
+      '(k.is_public = 1 OR EXISTS (SELECT 1 FROM kitchen_members m WHERE m.kitchen_id = r.kitchen_id AND m.user_id = ?))',
+    );
+    params.push(uid);
+  } else {
+    clauses.push('EXISTS (SELECT 1 FROM kitchen_members m WHERE m.kitchen_id = r.kitchen_id AND m.user_id = ?)');
+    params.push(uid);
+  }
   if (kitchenId != null) {
-    clauses.push('kitchen_id = ?');
+    clauses.push('r.kitchen_id = ?');
     params.push(kitchenId);
   }
   if (dishId != null) {
-    clauses.push('dish_id = ?');
+    clauses.push('r.dish_id = ?');
     params.push(dishId);
   }
   if (orderId != null) {
-    clauses.push('order_id = ?');
+    clauses.push('r.order_id = ?');
     params.push(orderId);
   }
-  const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+
   const rows = await c.env.DB.prepare(
-    `SELECT * FROM dish_ratings ${where} ORDER BY created_at DESC LIMIT 100`,
+    `SELECT r.* FROM dish_ratings r
+     JOIN kitchens k ON k.id = r.kitchen_id
+     WHERE ${clauses.join(' AND ')}
+     ORDER BY r.created_at DESC LIMIT 100`,
   )
     .bind(...params)
     .all();
@@ -1983,10 +3544,12 @@ app.get('/api/stats/dishes', async (c) => {
   let dishRows: D1Result<{ id: number; kitchen_id: number; name: string; kitchen_name: string }>;
   if (kitchenId != null) {
     if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ stats: [] });
+    const m = await getMembership(c.env.DB, kitchenId, uid);
+    const canManage = m?.canManage === true;
     dishRows = await c.env.DB.prepare(
       `SELECT d.id, d.kitchen_id, d.name, k.name AS kitchen_name
        FROM dishes d JOIN kitchens k ON k.id = d.kitchen_id
-       WHERE d.kitchen_id = ?`,
+       WHERE d.kitchen_id = ? ${canManage ? '' : 'AND d.is_public = 1'}`,
     )
       .bind(kitchenId)
       .all();
@@ -1996,7 +3559,9 @@ app.get('/api/stats/dishes', async (c) => {
        FROM dishes d
        JOIN kitchens k ON k.id = d.kitchen_id
        LEFT JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?
-       WHERE (k.is_public = 1 AND d.is_public = 1) OR m.id IS NOT NULL`,
+       WHERE (m.role IN ('owner', 'chef', 'member'))
+          OR (m.id IS NOT NULL AND d.is_public = 1)
+          OR (k.is_public = 1 AND d.is_public = 1)`,
     )
       .bind(uid)
       .all();
@@ -2005,7 +3570,8 @@ app.get('/api/stats/dishes', async (c) => {
       `SELECT d.id, d.kitchen_id, d.name, k.name AS kitchen_name
        FROM dishes d
        JOIN kitchens k ON k.id = d.kitchen_id
-       JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?`,
+       JOIN kitchen_members m ON m.kitchen_id = d.kitchen_id AND m.user_id = ?
+       WHERE m.role IN ('owner', 'chef', 'member') OR d.is_public = 1`,
     )
       .bind(uid)
       .all();
@@ -2094,7 +3660,7 @@ app.get('/api/stats/kitchens', async (c) => {
 
   const dAgg = await c.env.DB.prepare(
     `SELECT kitchen_id, COUNT(*) AS cnt FROM dishes
-     WHERE kitchen_id IN (${ph}) GROUP BY kitchen_id`,
+     WHERE kitchen_id IN (${ph}) AND is_public = 1 GROUP BY kitchen_id`,
   )
     .bind(...ids)
     .all<{ kitchen_id: number; cnt: number }>();
@@ -2127,4 +3693,4 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<AppEnv>;

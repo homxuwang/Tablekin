@@ -1,15 +1,15 @@
 # Tablekin 2.0 开发进度追踪（PROGRESS）
 
 - **最后更新**：2026-12-06
-- **当前阶段**：Phase 0 已完成，等待确认后进入 Phase 1
+- **当前阶段**：Phase 1 开发与自动化测试已完成，等待验收确认后进入 Phase 2
 
-## 阶段进度表（1 / 9）
+## 阶段进度表（2 / 9）
 
 | 阶段 | 名称 | 优先级 | 状态 | 验收状态 | 备注 |
 | --- | --- | --- | --- | --- | --- |
-| Phase 0 | 项目审计与架构梳理 | P0 | **已完成** | 待人工审阅 | 已输出 `AUDIT.md`、`ROADMAP.md`、`PROGRESS.md` |
-| Phase 1 | 基础体验、权限安全与跨端架构 | P0 | 未开始 | — | 需先处理本地 `ios` 未提交改动基线 |
-| Phase 2 | 私人餐厅与整体 UI/UX 升级 | P0 | 未开始 | — | 需将本地黑白主题升级为复古暖色 Design System |
+| Phase 0 | 项目审计与架构梳理 | P0 | **已完成** | 已确认 | 见 [AUDIT.md](./AUDIT.md) |
+| Phase 1 | 基础体验、权限安全与跨端架构 | P0 | **已完成** | 待人工验收 | 见 [PHASE1_REPORT.md](./PHASE1_REPORT.md)；后端 9/9 + Flutter 14/14 通过 |
+| Phase 2 | 私人餐厅与整体 UI/UX 升级 | P0 | 未开始 | — | 现代复古小馆 Design System、厨房个性化与分享卡 |
 | Phase 3 | AI 极速创建菜单 | P0 | 未开始 | — | 优先自然语言批量建菜 + 拍照识菜 |
 | Phase 4 | 轻量化库存、智能备菜与采购 | P1 | 未开始 | — | 复用已有 `link_ingredients` 与 `expires_at` |
 | Phase 5 | 好友厨房与熟人美食互动 | P1 | 未开始 | — | 复用已有 `dish_ratings` |
@@ -19,20 +19,17 @@
 
 ---
 
-## Phase 0 完成记录（2026-12-06）
+## 阶段完成记录
 
-### 已完成工作
-- 已执行 `git fetch --all --prune`，核实本地 `ios`（`381cda1`）与 `wechat`（`072f089`）均已同步远端最新提交；保护了本地 `ios` 分支上的 44 个未提交修改文件及新增 `backend/` 目录。
-- 已完成 `ios`（含本地未提交改动与 `backend/` Cloudflare Workers 后端）和 `wechat` 双分支源码审计。
-- 已运行基线静态检查与单元测试：
-  - `flutter test`：13/13 通过
-  - `cd backend && npx tsc --noEmit`：0 错误通过
-- 已生成：
-  - [AUDIT.md](./AUDIT.md)
-  - [ROADMAP.md](./ROADMAP.md)
-  - [PROGRESS.md](./PROGRESS.md)
+### Phase 0（2026-12-06）
+- 完成双端代码与本地未提交改动审计，整理基线提交 `0a05e4e` 并推送至 `origin/ios`。
+- 输出 `AUDIT.md`、`ROADMAP.md`、`PROGRESS.md`。
 
-### 待决策事项（进入 Phase 1 前）
-1. **本地未提交改动处理**：是否先将当前 `ios` 分支上未提交的本地迭代（Cloudflare 后端 + Apple/Google 登录 + 评分 + 食材开关/保质期等）整理提交为一个基线 commit，再基于其创建 `feat/tablekin-v2-phase-1` 分支？
-2. **统一后端确认**：是否确认以 `backend/`（Cloudflare Workers + D1 + R2）作为 iOS、微信小程序与 H5 的唯一长期统一后端（并保留 `wechat` 现网 WorkBuddy Cloud 不擅自迁移，待联调验证后再切流）？
-3. **视觉方向确认**：当前本地 `ios` 分支已改为纯黑白极简风，Phase 2 是否按参考对话切换为「现代复古小馆」暖色系（奶油白、暖棕、橄榄绿）？
+### Phase 1（2026-12-06）
+- 新增 D1 增量迁移 `backend/migrations/0002_phase1_roles_invites_and_auth.sql`（仅本地验证，未动生产库）。
+- 修复全部 P0 IDOR / OIDC / 权限越权问题，落地 `owner`/`chef`/`guest` 三角色与派生可用性接口 `/api/kitchens/:id/availability`。
+- 加固 D1 `acceptOrder` 并发防超扣、`adjustStock` 幂等重放与乐观锁、`reorder` 冲突检测。
+- 实现分角色/有效期/可撤销邀请链接及 H5 免下载点餐入口（`/invite/:code` + `/h5/api/*`），撤销立即失效。
+- 新增 `/auth/wechat`、`/api/auth/link-code`、`/api/auth/link-claim`、`/api/push-tokens` 与完整订单/成员通知。
+- 更新 Flutter 客户端模型、三套 Backend 适配器与成员/邀请/菜单/下厨/点单页面。
+- 测试结果：`tsc --noEmit` 0 错误、后端集成测试 **9/9 通过**、`flutter analyze` 0 Error、`flutter test` **14/14 通过**。

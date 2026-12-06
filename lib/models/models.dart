@@ -41,9 +41,25 @@ class Kitchen {
     this.isOwner = false,
   });
 
+  String get normalizedRole {
+    if (isOwner || role == 'owner') return 'owner';
+    if (role == 'chef' || role == 'member') return 'chef';
+    if (role == 'guest') return 'guest';
+    return '';
+  }
+
+  bool get isChef => normalizedRole == 'chef';
+  bool get isGuest => normalizedRole == 'guest';
+  bool get canManage => isOwner || isChef;
+
   String get initial => name.trim().isEmpty ? '厨' : name.trim().substring(0, 1);
 
-  String get roleText => isOwner ? '主厨' : '搭档';
+  String get roleText {
+    if (isOwner) return '店主';
+    if (isChef) return '共同主厨';
+    if (isGuest) return '食客';
+    return '访客';
+  }
 
   String get scopeText => isPublic ? '公开厨房' : '私密厨房';
 
@@ -125,6 +141,67 @@ class KitchenInvite {
   }
 }
 
+class KitchenInviteLink {
+  final int id;
+  final int kitchenId;
+  final String code;
+  final String role; // 'guest' | 'chef'
+  final String scope; // 'h5_order' | 'join'
+  final String label;
+  final DateTime? expiresAt;
+  final int? maxUses;
+  final int useCount;
+  final DateTime? revokedAt;
+  final DateTime? createdAt;
+  final bool isActive;
+  final String shareUrl;
+
+  const KitchenInviteLink({
+    required this.id,
+    required this.kitchenId,
+    required this.code,
+    this.role = 'guest',
+    this.scope = 'h5_order',
+    this.label = '',
+    this.expiresAt,
+    this.maxUses,
+    this.useCount = 0,
+    this.revokedAt,
+    this.createdAt,
+    this.isActive = true,
+    this.shareUrl = '',
+  });
+
+  bool get isChefInvite => role == 'chef';
+  bool get isGuestInvite => role != 'chef';
+  String get roleLabel => isChefInvite ? '共同主厨' : '食客点菜';
+
+  factory KitchenInviteLink.fromJson(Map<String, dynamic> json) {
+    final revoked = DateTime.tryParse((json['revoked_at'] ?? '').toString());
+    final expires = DateTime.tryParse((json['expires_at'] ?? '').toString());
+    final maxUses = (json['max_uses'] as num?)?.toInt();
+    final useCount = (json['use_count'] as num?)?.toInt() ?? 0;
+    final computedActive = revoked == null &&
+        (expires == null || expires.isAfter(DateTime.now())) &&
+        (maxUses == null || useCount < maxUses);
+    return KitchenInviteLink(
+      id: (json['id'] as num).toInt(),
+      kitchenId: (json['kitchen_id'] as num).toInt(),
+      code: (json['code'] ?? '').toString(),
+      role: (json['role'] ?? 'guest').toString(),
+      scope: (json['scope'] ?? 'h5_order').toString(),
+      label: (json['label'] ?? '').toString(),
+      expiresAt: expires,
+      maxUses: maxUses,
+      useCount: useCount,
+      revokedAt: revoked,
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()),
+      isActive: json['is_active'] != null ? json['is_active'] == true : computedActive,
+      shareUrl: (json['share_url'] ?? '').toString(),
+    );
+  }
+}
+
 class KitchenMember {
   final int id;
   final int kitchenId;
@@ -142,8 +219,26 @@ class KitchenMember {
     required this.createdAt,
   });
 
-  bool get isOwner => role == 'owner';
-  String get displayName => nickname.trim().isEmpty ? (isOwner ? '主厨' : '家人') : nickname.trim();
+  String get normalizedRole {
+    if (role == 'owner') return 'owner';
+    if (role == 'chef' || role == 'member') return 'chef';
+    return 'guest';
+  }
+
+  bool get isOwner => normalizedRole == 'owner';
+  bool get isChef => normalizedRole == 'chef';
+  bool get isGuest => normalizedRole == 'guest';
+  bool get canManage => isOwner || isChef;
+
+  String get roleText {
+    if (isOwner) return '店主';
+    if (isChef) return '共同主厨';
+    return '食客';
+  }
+
+  String get displayName => nickname.trim().isEmpty
+      ? (isOwner ? '店主' : (isChef ? '共同主厨' : '食客'))
+      : nickname.trim();
   String get initial => displayName.substring(0, 1);
 
   factory KitchenMember.fromJson(Map<String, dynamic> json) {
@@ -857,6 +952,8 @@ class DishAvailability {
   final List<DishShortageDetail> lacks;
   final List<Ingredient> expiredIngredients;
   final List<Ingredient> expiringSoonIngredients;
+  final bool expiredFlag;
+  final bool expiringSoonFlag;
 
   const DishAvailability({
     required this.hasRecipe,
@@ -864,11 +961,13 @@ class DishAvailability {
     this.lacks = const [],
     this.expiredIngredients = const [],
     this.expiringSoonIngredients = const [],
+    this.expiredFlag = false,
+    this.expiringSoonFlag = false,
   });
 
   bool get soldOut => canMake != null && canMake! <= 0;
-  bool get hasExpired => expiredIngredients.isNotEmpty;
-  bool get hasExpiringSoon => expiringSoonIngredients.isNotEmpty;
+  bool get hasExpired => expiredFlag || expiredIngredients.isNotEmpty;
+  bool get hasExpiringSoon => expiringSoonFlag || expiringSoonIngredients.isNotEmpty;
   bool get blocked => soldOut || hasExpired;
 
   String get text {

@@ -57,11 +57,26 @@ class _MenuScreenState extends State<MenuScreen> {
     try {
       final backend = AppStateScope.read(context).backend;
       final kitchen = await backend.fetchKitchen(widget.kitchenId);
-      final isMember = kitchen?.memberId != null;
-      final cats = await backend.fetchCategories(widget.kitchenId, publicOnly: !isMember);
-      final dishes = await backend.fetchDishes(widget.kitchenId, publicOnly: !isMember);
-      final ings = await backend.fetchIngredients(widget.kitchenId);
-      final recipes = await backend.fetchRecipes(kitchenId: widget.kitchenId);
+      final canManage = kitchen?.canManage == true;
+      final cats = await backend.fetchCategories(widget.kitchenId, publicOnly: !canManage);
+      final dishes = await backend.fetchDishes(widget.kitchenId, publicOnly: !canManage);
+      final List<Ingredient> ings;
+      final List<DishIngredient> recipes;
+      final Map<int, DishAvailability> avail;
+      if (canManage) {
+        ings = await backend.fetchIngredients(widget.kitchenId);
+        recipes = await backend.fetchRecipes(kitchenId: widget.kitchenId);
+        avail = buildAvailability(
+          dishes,
+          ings,
+          recipes,
+          linkIngredients: kitchen?.linkIngredients ?? true,
+        );
+      } else {
+        ings = const <Ingredient>[];
+        recipes = const <DishIngredient>[];
+        avail = await backend.fetchKitchenAvailability(widget.kitchenId);
+      }
       final tags = await backend.listKitchenTags(kitchenId: widget.kitchenId);
       final stats = await backend.fetchDishStats(kitchenId: widget.kitchenId);
 
@@ -72,12 +87,6 @@ class _MenuScreenState extends State<MenuScreen> {
       final signed = imagePaths.isNotEmpty
           ? await backend.signImageUrls(imagePaths)
           : <String, String>{};
-      final avail = buildAvailability(
-        dishes,
-        ings,
-        recipes,
-        linkIngredients: kitchen?.linkIngredients ?? true,
-      );
 
       if (!mounted) return;
       setState(() {
@@ -137,12 +146,12 @@ class _MenuScreenState extends State<MenuScreen> {
       ...expired.map((i) => '• ${i.name}：${i.expiryStatusText}（${i.expiryDateText}）'),
       ...lacks.map((l) => '• ${l.ingredientName}：需要 ${l.needed}${l.unit}，目前剩 ${l.stock}${l.unit}'),
     ];
-    final title = expired.isNotEmpty && lacks.isNotEmpty
+    final title = (expired.isNotEmpty || avail?.hasExpired == true) && lacks.isNotEmpty
         ? '「${dish.name}」食材过期且不足'
-        : expired.isNotEmpty
-            ? '「${dish.name}」食材已过期'
-            : '「${dish.name}」食材不够';
-    final text = lines.isEmpty ? '这道菜暂时无法点单。' : lines.join('\n');
+        : (expired.isNotEmpty || avail?.hasExpired == true)
+            ? '「${dish.name}」食材暂不可用'
+            : '「${dish.name}」食材暂时不够';
+    final text = lines.isEmpty ? '这道菜当前暂时缺料，可以提醒大厨提前备菜。' : lines.join('\n');
 
     final reportItems = <DishShortageDetail>[
       ...lacks,
@@ -157,6 +166,16 @@ class _MenuScreenState extends State<MenuScreen> {
             short: 1,
             dishes: dish.name,
           ),
+      if (lacks.isEmpty && expired.isEmpty)
+        DishShortageDetail(
+          ingredientId: 0,
+          ingredientName: '所需食材',
+          unit: '份',
+          needed: 1,
+          stock: 0,
+          short: 1,
+          dishes: dish.name,
+        ),
     ];
 
     final report = await showCupertinoDialog<bool>(
@@ -196,7 +215,7 @@ class _MenuScreenState extends State<MenuScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
-    final isMember = _kitchen?.memberId != null;
+    final canManage = _kitchen?.canManage == true;
     final isOwner = _kitchen?.isOwner == true;
     final cartCount = state.cartTotalCount(widget.kitchenId);
     final shown = _filteredDishes;
@@ -259,7 +278,7 @@ class _MenuScreenState extends State<MenuScreen> {
                           ),
                         ),
                       ),
-                      if (isOwner)
+                      if (canManage)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
                           child: CircleIconButton(
@@ -483,7 +502,7 @@ class _MenuScreenState extends State<MenuScreen> {
                       child: EmptyStateView(
                         icon: CupertinoIcons.square_list,
                         title: _pickedTags.isNotEmpty ? '没有符合所选标签的菜' : '这个分类下还没有菜',
-                        subtitle: isMember ? '点右上角管理按钮即可添加新菜' : '试试切换其他分类或标签',
+                        subtitle: canManage ? '点右上角管理按钮即可添加新菜' : '试试切换其他分类或标签',
                       ),
                     )
                   else
@@ -492,7 +511,7 @@ class _MenuScreenState extends State<MenuScreen> {
                       sliver: SliverList.separated(
                         itemCount: shown.length,
                         separatorBuilder: (_, _) => const Divider(),
-                        itemBuilder: (_, idx) => _buildDishRow(shown[idx], isMember),
+                        itemBuilder: (_, idx) => _buildDishRow(shown[idx], canManage),
                       ),
                     ),
                 ],
@@ -619,7 +638,7 @@ class _MenuScreenState extends State<MenuScreen> {
             : '缺料';
     final count = state.dishCartCount(widget.kitchenId, dish.id);
     final imageUrl = dish.coverImage != null ? _signedUrls[dish.coverImage!] : null;
-    final isNew = state.isDishUnseen(dish, isOwnKitchen: _kitchen?.isOwner == true);
+    final isNew = state.isDishUnseen(dish, isOwnKitchen: _kitchen?.canManage == true);
     final stat = _dishStats[dish.id];
 
     final metaParts = <String>[
@@ -639,7 +658,7 @@ class _MenuScreenState extends State<MenuScreen> {
         }
         final res = await pushCupertino(
           context,
-          DishDetailScreen(dishId: dish.id, canEdit: _kitchen?.isOwner == true),
+          DishDetailScreen(dishId: dish.id, canEdit: _kitchen?.canManage == true),
         );
         if (res != null) _load();
       },

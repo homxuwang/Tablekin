@@ -24,6 +24,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
 
   final List<Kitchen> _kitchens = [];
   final Map<int, KitchenInvite> _invites = {};
+  final List<KitchenInviteLink> _inviteLinks = [];
   final List<KitchenMember> _members = [];
   final List<Category> _categories = [];
   final List<Dish> _dishes = [];
@@ -140,6 +141,39 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       createdAt: now.subtract(const Duration(days: 5)),
     );
 
+    _inviteLinks.addAll([
+      KitchenInviteLink(
+        id: 501,
+        kitchenId: 1,
+        code: 'HOME8888',
+        role: 'guest',
+        scope: 'h5_order',
+        label: '亲友点菜邀请',
+        createdAt: now.subtract(const Duration(days: 14)),
+        shareUrl: 'https://tablekin.app/invite/HOME8888',
+      ),
+      KitchenInviteLink(
+        id: 502,
+        kitchenId: 2,
+        code: 'MING2026',
+        role: 'guest',
+        scope: 'h5_order',
+        label: '亲友点菜邀请',
+        createdAt: now.subtract(const Duration(days: 9)),
+        shareUrl: 'https://tablekin.app/invite/MING2026',
+      ),
+      KitchenInviteLink(
+        id: 503,
+        kitchenId: 3,
+        code: 'RAIN6666',
+        role: 'guest',
+        scope: 'h5_order',
+        label: '亲友点菜邀请',
+        createdAt: now.subtract(const Duration(days: 5)),
+        shareUrl: 'https://tablekin.app/invite/RAIN6666',
+      ),
+    ]);
+
     _members.addAll([
       KitchenMember(
         id: 1,
@@ -153,7 +187,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         id: 2,
         kitchenId: 1,
         userId: _friendYuId,
-        role: 'member',
+        role: 'chef',
         nickname: '小雨',
         createdAt: now.subtract(const Duration(days: 7)),
       ),
@@ -173,12 +207,12 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         nickname: '小雨',
         createdAt: now.subtract(const Duration(days: 5)),
       ),
-      // In friends-only v1 mode, user already joined two friends' kitchens via invite code
+      // In friends-only v1 mode, user already joined two friends' kitchens as guest diner
       KitchenMember(
         id: 5,
         kitchenId: 2,
         userId: _meId,
-        role: 'member',
+        role: 'guest',
         nickname: '我',
         createdAt: now.subtract(const Duration(days: 4)),
       ),
@@ -186,7 +220,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         id: 6,
         kitchenId: 3,
         userId: _meId,
-        role: 'member',
+        role: 'guest',
         nickname: '我',
         createdAt: now.subtract(const Duration(days: 3)),
       ),
@@ -802,21 +836,107 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<List<KitchenInviteLink>> fetchKitchenInvites(int kitchenId) async {
+    return _inviteLinks.where((l) => l.kitchenId == kitchenId).toList().reversed.toList();
+  }
+
+  @override
+  Future<KitchenInviteLink> createKitchenInvite(
+    int kitchenId, {
+    String role = 'guest',
+    String label = '',
+    int? expiresInDays,
+    int? maxUses,
+  }) async {
+    final normalizedRole = role == 'chef' ? 'chef' : 'guest';
+    final code = _randomCode();
+    final now = DateTime.now();
+    final link = KitchenInviteLink(
+      id: _nextId(),
+      kitchenId: kitchenId,
+      code: code,
+      role: normalizedRole,
+      scope: normalizedRole == 'guest' ? 'h5_order' : 'join',
+      label: label.trim().isNotEmpty
+          ? label.trim()
+          : (normalizedRole == 'chef' ? '共同主厨邀请' : '亲友点菜邀请'),
+      expiresAt: expiresInDays != null ? now.add(Duration(days: expiresInDays)) : null,
+      maxUses: maxUses,
+      createdAt: now,
+      isActive: true,
+      shareUrl: 'https://tablekin.app/invite/$code',
+    );
+    _inviteLinks.add(link);
+    _notify();
+    return link;
+  }
+
+  @override
+  Future<void> revokeKitchenInvite(int inviteId) async {
+    final idx = _inviteLinks.indexWhere((l) => l.id == inviteId);
+    if (idx < 0) throw Exception('invite_code_not_found');
+    final old = _inviteLinks[idx];
+    _inviteLinks[idx] = KitchenInviteLink(
+      id: old.id,
+      kitchenId: old.kitchenId,
+      code: old.code,
+      role: old.role,
+      scope: old.scope,
+      label: old.label,
+      expiresAt: old.expiresAt,
+      maxUses: old.maxUses,
+      useCount: old.useCount,
+      revokedAt: DateTime.now(),
+      createdAt: old.createdAt,
+      isActive: false,
+      shareUrl: old.shareUrl,
+    );
+    if (_invites[old.kitchenId]?.inviteCode == old.code) {
+      _invites.remove(old.kitchenId);
+    }
+    _notify();
+  }
+
+  @override
   Future<Kitchen> joinKitchenByCode(String code, {String nickname = ''}) async {
     final normalized = code.trim().toUpperCase();
-    final match = _invites.values.where((e) => e.inviteCode.toUpperCase() == normalized).firstOrNull;
-    if (match == null) throw Exception('invite_code_not_found');
-    final kitchen = _kitchens.where((k) => k.id == match.kitchenId).firstOrNull;
+    int? kitchenId;
+    String joinRole = 'guest';
+
+    final link = _inviteLinks.where((l) => l.code.toUpperCase() == normalized).firstOrNull;
+    if (link != null) {
+      if (link.revokedAt != null) throw Exception('invite_revoked');
+      if (link.expiresAt != null && !link.expiresAt!.isAfter(DateTime.now())) {
+        throw Exception('invite_expired');
+      }
+      if (link.maxUses != null && link.useCount >= link.maxUses!) {
+        throw Exception('invite_exhausted');
+      }
+      kitchenId = link.kitchenId;
+      joinRole = link.role;
+    } else {
+      final match = _invites.values.where((e) => e.inviteCode.toUpperCase() == normalized).firstOrNull;
+      if (match == null) throw Exception('invite_code_not_found');
+      kitchenId = match.kitchenId;
+      joinRole = 'guest';
+    }
+
+    final kitchen = _kitchens.where((k) => k.id == kitchenId).firstOrNull;
     if (kitchen == null) throw Exception('kitchen_not_found');
     final existing = _members.indexWhere((m) => m.kitchenId == kitchen.id && m.userId == _user.id);
-    final nick = nickname.trim().isEmpty ? '家人' : nickname.trim();
+    final nick = nickname.trim().isEmpty ? (joinRole == 'chef' ? '共同主厨' : '食客') : nickname.trim();
     if (existing >= 0) {
       final old = _members[existing];
+      final nextRole = old.isOwner
+          ? 'owner'
+          : (old.isChef || joinRole == 'chef')
+              ? 'chef'
+              : 'guest';
       _members[existing] = KitchenMember(
         id: old.id,
         kitchenId: old.kitchenId,
         userId: old.userId,
-        role: old.role,
+        role: nextRole,
         nickname: nick,
         createdAt: old.createdAt,
       );
@@ -826,14 +946,20 @@ class LocalDemoKitchenBackend implements KitchenBackend {
           id: _nextId(),
           kitchenId: kitchen.id,
           userId: _user.id,
-          role: 'member',
+          role: joinRole,
           nickname: nick,
           createdAt: DateTime.now(),
         ),
       );
     }
     _notify();
-    return kitchen;
+    final myMem = _members.where((m) => m.kitchenId == kitchen.id && m.userId == _user.id).firstOrNull;
+    return kitchen.copyWith(
+      memberId: myMem?.id,
+      role: myMem?.role,
+      myNickname: myMem?.nickname,
+      isOwner: myMem?.isOwner ?? false,
+    );
   }
 
   @override
@@ -860,9 +986,45 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<KitchenMember> updateMemberRole(int memberId, String role) async {
+    final idx = _members.indexWhere((m) => m.id == memberId);
+    if (idx < 0) throw Exception('member_not_found');
+    final old = _members[idx];
+    if (old.isOwner) throw Exception('cannot_change_owner_role');
+    if (role != 'chef' && role != 'guest') throw Exception('invalid_role');
+    final updated = KitchenMember(
+      id: old.id,
+      kitchenId: old.kitchenId,
+      userId: old.userId,
+      role: role,
+      nickname: old.nickname,
+      createdAt: old.createdAt,
+    );
+    _members[idx] = updated;
+    _notify();
+    return updated;
+  }
+
+  @override
   Future<void> removeMember(int memberId) async {
+    final target = _members.where((m) => m.id == memberId).firstOrNull;
+    if (target != null && target.isOwner) throw Exception('cannot_remove_owner');
     _members.removeWhere((m) => m.id == memberId);
     _notify();
+  }
+
+  @override
+  Future<Map<int, DishAvailability>> fetchKitchenAvailability(int kitchenId) async {
+    final kitchen = _kitchens.where((k) => k.id == kitchenId).firstOrNull;
+    final dishes = _dishes.where((d) => d.kitchenId == kitchenId).toList();
+    final ings = _ingredients.where((i) => i.kitchenId == kitchenId).toList();
+    final recipes = _recipes.where((r) => r.kitchenId == kitchenId).toList();
+    return buildAvailability(
+      dishes,
+      ings,
+      recipes,
+      linkIngredients: kitchen?.linkIngredients ?? true,
+    );
   }
 
   @override

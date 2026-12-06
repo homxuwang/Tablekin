@@ -318,6 +318,68 @@ void main() {
       final acceptRes = await backend.acceptOrder(order.id);
       expect(acceptRes.ok, true);
     });
+
+    test('Phase 1 RBAC roles, scoped invite links, revocation, and derived availability', () async {
+      final backend = LocalDemoKitchenBackend();
+
+      // Verify seeded roles: owner on kitchen 1, guest on friend kitchens 2 & 3
+      final myKitchens = await backend.fetchMyKitchens();
+      final k1 = myKitchens.firstWhere((k) => k.id == 1);
+      final k2 = myKitchens.firstWhere((k) => k.id == 2);
+      expect(k1.isOwner, true);
+      expect(k1.canManage, true);
+      expect(k1.roleText, '店主');
+      expect(k2.isGuest, true);
+      expect(k2.canManage, false);
+      expect(k2.roleText, '食客');
+
+      // Backward compatibility: legacy 'member' role maps to 'chef'
+      final legacyChef = KitchenMember(
+        id: 99,
+        kitchenId: 1,
+        userId: 'u-legacy',
+        role: 'member',
+        nickname: '老搭档',
+        createdAt: DateTime.now(),
+      );
+      expect(legacyChef.isChef, true);
+      expect(legacyChef.canManage, true);
+      expect(legacyChef.roleText, '共同主厨');
+
+      // Create guest & chef invite links and revoke one
+      final guestLink = await backend.createKitchenInvite(1, role: 'guest', expiresInDays: 7);
+      final chefLink = await backend.createKitchenInvite(1, role: 'chef', expiresInDays: 7);
+      expect(guestLink.isGuestInvite, true);
+      expect(chefLink.isChefInvite, true);
+      expect(guestLink.shareUrl.contains(guestLink.code), true);
+
+      await backend.revokeKitchenInvite(guestLink.id);
+      await expectLater(
+        () => backend.joinKitchenByCode(guestLink.code),
+        throwsA(predicate((e) => e.toString().contains('invite_revoked'))),
+      );
+
+      // Update member role chef -> guest -> chef, and protect owner role
+      final members = await backend.fetchMembers(1);
+      final partner = members.firstWhere((m) => !m.isOwner);
+      final demoted = await backend.updateMemberRole(partner.id, 'guest');
+      expect(demoted.isGuest, true);
+      expect(demoted.canManage, false);
+
+      final promoted = await backend.updateMemberRole(partner.id, 'chef');
+      expect(promoted.isChef, true);
+      expect(promoted.canManage, true);
+
+      final owner = members.firstWhere((m) => m.isOwner);
+      await expectLater(
+        () => backend.updateMemberRole(owner.id, 'guest'),
+        throwsA(predicate((e) => e.toString().contains('cannot_change_owner_role'))),
+      );
+
+      // Derived availability works for guest without raw pantry exposure
+      final avail = await backend.fetchKitchenAvailability(1);
+      expect(avail.isNotEmpty, true);
+    });
   });
 
   testWidgets('TablekinApp renders 3 iOS tabs and switches cleanly', (tester) async {

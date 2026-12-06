@@ -53,24 +53,24 @@ class _OrdersScreenState extends State<OrdersScreen> {
     try {
       final backend = state.backend;
       final kitchens = await backend.fetchMyKitchens();
-      final ownedKitchens = kitchens.where((k) => k.isOwner).toList();
+      final managedKitchens = kitchens.where((k) => k.canManage).toList();
       final myOrders = await backend.fetchMyOrders();
-      final received = await backend.fetchReceivedOrders(ownedKitchens.map((k) => k.id).toList());
+      final received = await backend.fetchReceivedOrders(managedKitchens.map((k) => k.id).toList());
       final notices = await backend.fetchUnreadNotifications();
-      final alerts = ownedKitchens.isNotEmpty
-          ? (await Future.wait(ownedKitchens.map((k) => backend.fetchShortageAlerts(kitchenId: k.id))))
+      final alerts = managedKitchens.isNotEmpty
+          ? (await Future.wait(managedKitchens.map((k) => backend.fetchShortageAlerts(kitchenId: k.id))))
               .expand((e) => e)
               .toList()
           : <ShortageAlert>[];
 
       if (!mounted) return;
       setState(() {
-        _myKitchens = ownedKitchens;
+        _myKitchens = managedKitchens;
         _myOrders = myOrders;
         _receivedOrders = received;
         _notices = notices;
         _alerts = alerts;
-        if (ownedKitchens.isEmpty && _segment == 'received') {
+        if (managedKitchens.isEmpty && _segment == 'received') {
           _segment = 'mine';
         }
       });

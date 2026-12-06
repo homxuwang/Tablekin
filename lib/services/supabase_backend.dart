@@ -322,6 +322,49 @@ class SupabaseKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<List<KitchenInviteLink>> fetchKitchenInvites(int kitchenId) async {
+    final inv = await getKitchenInvite(kitchenId);
+    return [
+      KitchenInviteLink(
+        id: kitchenId,
+        kitchenId: kitchenId,
+        code: inv.inviteCode,
+        role: 'guest',
+        scope: 'join',
+        label: '默认邀请码',
+        createdAt: inv.createdAt,
+        isActive: true,
+      ),
+    ];
+  }
+
+  @override
+  Future<KitchenInviteLink> createKitchenInvite(
+    int kitchenId, {
+    String role = 'guest',
+    String label = '',
+    int? expiresInDays,
+    int? maxUses,
+  }) async {
+    final inv = await resetKitchenInvite(kitchenId);
+    return KitchenInviteLink(
+      id: kitchenId,
+      kitchenId: kitchenId,
+      code: inv.inviteCode,
+      role: role,
+      scope: 'join',
+      label: label,
+      createdAt: inv.createdAt,
+      isActive: true,
+    );
+  }
+
+  @override
+  Future<void> revokeKitchenInvite(int inviteId) async {
+    await resetKitchenInvite(inviteId);
+  }
+
+  @override
   Future<Kitchen> joinKitchenByCode(String code, {String nickname = ''}) async {
     _requireUid();
     final data = await client.rpc('join_kitchen_by_code', params: {
@@ -361,9 +404,35 @@ class SupabaseKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<KitchenMember> updateMemberRole(int memberId, String role) async {
+    _requireUid();
+    final rows = await client
+        .from('kitchen_members')
+        .update({'role': role})
+        .eq('id', memberId)
+        .select();
+    if ((rows as List).isEmpty) throw Exception('没有成员被修改');
+    return KitchenMember.fromJson(Map<String, dynamic>.from(rows.first as Map));
+  }
+
+  @override
   Future<void> removeMember(int memberId) async {
     _requireUid();
     await client.from('kitchen_members').delete().eq('id', memberId);
+  }
+
+  @override
+  Future<Map<int, DishAvailability>> fetchKitchenAvailability(int kitchenId) async {
+    final kitchen = await fetchKitchen(kitchenId);
+    final dishes = await fetchDishes(kitchenId);
+    final ings = await fetchIngredients(kitchenId);
+    final recipes = await fetchRecipes(kitchenId: kitchenId);
+    return buildAvailability(
+      dishes,
+      ings,
+      recipes,
+      linkIngredients: kitchen?.linkIngredients ?? true,
+    );
   }
 
   @override

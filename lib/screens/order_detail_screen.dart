@@ -44,7 +44,7 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       final ratingMap = <int, DishRating>{};
       if (order != null) {
         final myKitchens = await backend.fetchMyKitchens();
-        isChef = myKitchens.any((k) => k.id == order.kitchenId);
+        isChef = myKitchens.any((k) => k.id == order.kitchenId && k.canManage);
         final myUid = backend.currentUser?.id;
         final ratings = await backend.fetchDishRatings(orderId: order.id);
         for (final r in ratings) {

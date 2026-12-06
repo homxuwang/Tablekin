@@ -21,7 +21,13 @@
     // iOS Bundle ID，用于校验 Sign in with Apple 的 audience
     "APPLE_BUNDLE_ID": "com.tablekin.tablekin",
     // Google Sign-In Client IDs（多个用逗号分隔，iOS / Web Client ID）
-    "GOOGLE_CLIENT_IDS": ""
+    "GOOGLE_CLIENT_IDS": "",
+    // 微信小程序 AppID（用于 /auth/wechat；AppSecret 必须通过 wrangler secret put WECHAT_APP_SECRET 配置）
+    "WECHAT_APP_ID": "",
+    // 可选：H5 点餐与邀请链接自定义域名（留空则自动使用当前请求 Origin）
+    "PUBLIC_WEB_ORIGIN": "",
+    // 是否已完成 APNs 系统推送配置（未配置时诚实降级为站内通知）
+    "APNS_ENABLED": "false"
   },
   "d1_databases": [
     {

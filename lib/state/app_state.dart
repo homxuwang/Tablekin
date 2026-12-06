@@ -214,8 +214,8 @@ class AppState extends ChangeNotifier {
     }
     try {
       final kitchens = await _backend.fetchMyKitchens();
-      final ownedIds = kitchens.where((k) => k.isOwner).map((k) => k.id).toList();
-      final badges = await _backend.fetchKitchenBadges(ownedIds);
+      final managedIds = kitchens.where((k) => k.canManage).map((k) => k.id).toList();
+      final badges = await _backend.fetchKitchenBadges(managedIds);
       final notices = await _backend.fetchUnreadNotifications();
       pendingOrdersCount = badges.values.fold<int>(0, (s, b) => s + b.pending);
       unreadNotificationsCount = notices.length;

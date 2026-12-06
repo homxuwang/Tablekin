@@ -74,6 +74,10 @@ export interface SessionJwtPayload {
   sub: string;
   email: string;
   name: string;
+  scope?: 'user' | 'h5_guest';
+  kitchenId?: number;
+  inviteId?: number;
+  sessionId?: string;
   iat: number;
   exp: number;
 }
@@ -86,6 +90,7 @@ export async function signJwt(
   const now = Math.floor(Date.now() / 1000);
   const fullPayload: SessionJwtPayload = {
     ...payload,
+    scope: payload.scope ?? 'user',
     iat: now,
     exp: now + expiresInSeconds,
   };
@@ -117,7 +122,12 @@ export async function verifyJwt(token: string, secret: string): Promise<SessionJ
   const expectedSig = new Uint8Array(
     await crypto.subtle.sign('HMAC', key, te.encode(`${headerB64}.${payloadB64}`)),
   );
-  const actualSig = base64UrlToBytes(sigB64);
+  let actualSig: Uint8Array;
+  try {
+    actualSig = base64UrlToBytes(sigB64);
+  } catch {
+    return null;
+  }
   if (!constantTimeEqual(expectedSig, actualSig)) return null;
   try {
     const parsed = JSON.parse(td.decode(base64UrlToBytes(payloadB64))) as SessionJwtPayload;
@@ -138,6 +148,7 @@ interface JwkKey extends JsonWebKey {
 interface OidcClaims {
   sub: string;
   email?: string;
+  email_verified?: boolean | string;
   name?: string;
   iss?: string;
   aud?: string | string[];
@@ -150,6 +161,10 @@ async function verifyRs256OidcToken(
   validIssuers: string[],
   allowedAudiences: string[],
 ): Promise<OidcClaims> {
+  if (allowedAudiences.length === 0) {
+    throw new Error('oidc_not_configured');
+  }
+
   const parts = idToken.split('.');
   if (parts.length !== 3) throw new Error('invalid_id_token');
   const [headerB64, payloadB64, sigB64] = parts;
@@ -185,18 +200,17 @@ async function verifyRs256OidcToken(
   if (typeof claims.exp !== 'number' || claims.exp <= now) throw new Error('token_expired');
   if (!claims.iss || !validIssuers.includes(claims.iss)) throw new Error('invalid_issuer');
 
-  if (allowedAudiences.length > 0) {
-    const auds = Array.isArray(claims.aud) ? claims.aud : claims.aud ? [claims.aud] : [];
-    const matched = auds.some((a) => allowedAudiences.includes(a));
-    if (!matched) throw new Error('invalid_audience');
-  }
+  const auds = Array.isArray(claims.aud) ? claims.aud : claims.aud ? [claims.aud] : [];
+  const matched = auds.some((a) => allowedAudiences.includes(a));
+  if (!matched) throw new Error('invalid_audience');
+
   return claims;
 }
 
 export async function verifyAppleIdentityToken(
   identityToken: string,
   appleBundleId: string,
-): Promise<{ sub: string; email?: string }> {
+): Promise<{ sub: string; email?: string; emailVerified: boolean }> {
   const audiences = appleBundleId
     .split(',')
     .map((s) => s.trim())
@@ -207,13 +221,14 @@ export async function verifyAppleIdentityToken(
     ['https://appleid.apple.com'],
     audiences,
   );
-  return { sub: claims.sub, email: claims.email };
+  const emailVerified = claims.email_verified === true || claims.email_verified === 'true';
+  return { sub: claims.sub, email: claims.email, emailVerified };
 }
 
 export async function verifyGoogleIdentityToken(
   idToken: string,
   googleClientIds: string,
-): Promise<{ sub: string; email?: string; name?: string }> {
+): Promise<{ sub: string; email?: string; emailVerified: boolean; name?: string }> {
   const audiences = googleClientIds
     .split(',')
     .map((s) => s.trim())
@@ -224,5 +239,6 @@ export async function verifyGoogleIdentityToken(
     ['https://accounts.google.com', 'accounts.google.com'],
     audiences,
   );
-  return { sub: claims.sub, email: claims.email, name: claims.name };
+  const emailVerified = claims.email_verified === true || claims.email_verified === 'true';
+  return { sub: claims.sub, email: claims.email, emailVerified, name: claims.name };
 }

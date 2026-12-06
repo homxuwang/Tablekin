@@ -34,10 +34,28 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
     super.dispose();
   }
 
+  String _extractInviteCode(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    // Support pasting full invite URLs like https://.../invite/CODE, /k/CODE, or tablekin://join?code=CODE
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && (uri.hasScheme || trimmed.contains('/'))) {
+      final qCode = uri.queryParameters['code'];
+      if (qCode != null && qCode.trim().isNotEmpty) return qCode.trim().toUpperCase();
+      if (uri.pathSegments.length >= 2) {
+        final idx = uri.pathSegments.indexWhere((s) => s == 'invite' || s == 'k');
+        if (idx >= 0 && idx + 1 < uri.pathSegments.length) {
+          return uri.pathSegments[idx + 1].trim().toUpperCase();
+        }
+      }
+    }
+    return trimmed.toUpperCase();
+  }
+
   Future<void> _submit() async {
-    final code = _codeCtrl.text.trim();
+    final code = _extractInviteCode(_codeCtrl.text);
     if (code.isEmpty) {
-      setState(() => _error = '请输入邀请码');
+      setState(() => _error = '请输入邀请码或粘贴邀请链接');
       return;
     }
     setState(() {
@@ -77,12 +95,12 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '输入邀请码',
+                  '输入邀请码或粘贴邀请链接',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  '加入后可一起管理菜单和食材，并查看私密菜品。',
+                  '食客邀请码可浏览授权菜单并点菜；共同主厨邀请码可一起打理菜单、食材与接单。',
                   style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.5),
                 ),
                 const SizedBox(height: 16),
@@ -90,8 +108,8 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
                   controller: _codeCtrl,
                   textCapitalization: TextCapitalization.characters,
                   decoration: const InputDecoration(
-                    labelText: '邀请码',
-                    hintText: '例如：MING2026',
+                    labelText: '邀请码或邀请链接',
+                    hintText: '例如：MING2026 或 https://.../invite/MING2026',
                   ),
                 ),
                 const SizedBox(height: 12),

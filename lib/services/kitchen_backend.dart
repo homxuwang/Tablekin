@@ -60,10 +60,23 @@ abstract class KitchenBackend {
   // Invites & Members
   Future<KitchenInvite> getKitchenInvite(int kitchenId);
   Future<KitchenInvite> resetKitchenInvite(int kitchenId);
+  Future<List<KitchenInviteLink>> fetchKitchenInvites(int kitchenId);
+  Future<KitchenInviteLink> createKitchenInvite(
+    int kitchenId, {
+    String role = 'guest',
+    String label = '',
+    int? expiresInDays,
+    int? maxUses,
+  });
+  Future<void> revokeKitchenInvite(int inviteId);
   Future<Kitchen> joinKitchenByCode(String code, {String nickname = ''});
   Future<List<KitchenMember>> fetchMembers(int kitchenId);
   Future<KitchenMember> updateMemberNickname(int memberId, String nickname);
+  Future<KitchenMember> updateMemberRole(int memberId, String role);
   Future<void> removeMember(int memberId);
+
+  // Derived dish availability (safe for guests without exposing raw pantry inventory)
+  Future<Map<int, DishAvailability>> fetchKitchenAvailability(int kitchenId);
 
   // Categories
   Future<List<Category>> fetchCategories(int kitchenId, {bool publicOnly = false});
