@@ -1,17 +1,17 @@
 # Tablekin 2.0 开发进度追踪（PROGRESS）
 
 - **最后更新**：2026-12-07
-- **当前阶段**：Phase 3 开发与自动化测试已完成，等待验收确认后进入 Phase 4
+- **当前阶段**：Phase 4 开发与自动化测试已完成，等待验收确认后进入 Phase 5
 
-## 阶段进度表（4 / 9）
+## 阶段进度表（5 / 9）
 
 | 阶段 | 名称 | 优先级 | 状态 | 验收状态 | 备注 |
 | --- | --- | --- | --- | --- | --- |
 | Phase 0 | 项目审计与架构梳理 | P0 | **已完成** | 已确认 | 见 [AUDIT.md](./AUDIT.md) |
 | Phase 1 | 基础体验、权限安全与跨端架构 | P0 | **已完成** | 已推 `origin/ios` (`50d45cd`) | 见 [PHASE1_REPORT.md](./PHASE1_REPORT.md) |
 | Phase 2 | 私人餐厅与整体 UI/UX 升级 | P0 | **已完成** | 已推 `origin/ios` (`9fc70e4`) | 见 [PHASE2_REPORT.md](./PHASE2_REPORT.md) |
-| Phase 3 | AI 极速创建菜单 | P0 | **已完成** | 待人工验收 | 见 [PHASE3_REPORT.md](./PHASE3_REPORT.md)；后端 11/11 + Flutter 17/17 通过 |
-| Phase 4 | 轻量化库存、智能备菜与采购 | P1 | 未开始 | — | 复用已有 `link_ingredients` 与 `expires_at` |
+| Phase 3 | AI 极速创建菜单 | P0 | **已完成** | 已推 `origin/ios` (`ca93f4c`) | 见 [PHASE3_REPORT.md](./PHASE3_REPORT.md) |
+| Phase 4 | 轻量化库存、智能备菜与采购 | P1 | **已完成** | 待人工验收 | 见 [PHASE4_REPORT.md](./PHASE4_REPORT.md)；后端 12/12 + Flutter 19/19 通过 |
 | Phase 5 | 好友厨房与熟人美食互动 | P1 | 未开始 | — | 复用已有 `dish_ratings` |
 | Phase 6 | 多人饭局与聚餐协作 | P1 | 未开始 | — | 依赖 Phase 4 & 5 |
 | Phase 7 | 美食回忆录与生活记录 | P2 | 未开始 | — | 依赖 Phase 5 & 6 |
@@ -37,4 +37,10 @@
 - 新增 D1 增量迁移 `0004_phase3_ai_menu_drafts.sql`（`ai_menu_batches`、`ai_dish_drafts`、`ai_usage_logs`），确保未确认 AI 草稿与正式菜单/库存表严格隔离。
 - 新增服务端 Provider 抽象 AI 引擎 `backend/src/ai.ts`（支持 OpenAI-compatible 云端模型与本地中式家常菜兜底解析），托管密钥、严格 JSON Schema 校验、跨用户 R2 路径隔离、突发限流与每日配额控制，并修复 `/api/images/upload` 无 `Content-Length` 流上传问题。
 - 落地 `AiMenuWizardScreen`（一句话批量建菜、拍照/批量导图识菜、菜谱提取、草稿断点续审、显式确认落库且默认不自动关联库存扣减），并接入厨房管理页与菜品管理页。
-- 测试结果：`tsc --noEmit` 0 错误、后端测试 **11/11 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **17/17 通过**。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **11/11 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **17/17 通过**；已推送至 `origin/ios` (`ca93f4c`)。
+
+### Phase 4（2026-12-07）
+- 新增 D1 增量迁移 `0005_phase4_inventory_prep_procurement.sql`（`inventory_mode`、`prep_status`、`stock_status`、`stock_reservations`、`shopping_list_items`）及确定性备菜与安全采购合并引擎 `backend/src/inventory.ts`。
+- 落地厨房级三库存模式（新厨房表单默认轻量模式）、未来预约单缺料放行与库存预留/核销/释放闭环、临期优先与只差 1–2 样可做菜推荐，以及不强行合并异构单位的多订单采购清单。
+- 新增 Flutter `PrepShoppingScreen` 并升级厨房管理、食材页、新建厨房表单与购物车预约放行逻辑。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **12/12 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **19/19 通过**。

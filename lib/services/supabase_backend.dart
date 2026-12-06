@@ -251,6 +251,7 @@ class SupabaseKitchenBackend implements KitchenBackend {
     String openStatus = 'open',
     String bookingHours = '',
     String menuStyle = 'list',
+    String? inventoryMode,
     bool isPublic = false,
     bool linkIngredients = true,
     String nickname = '',
@@ -282,6 +283,7 @@ class SupabaseKitchenBackend implements KitchenBackend {
     required String description,
     required bool isPublic,
     bool? linkIngredients,
+    String? inventoryMode,
     String? coverPath,
     bool clearCover = false,
     String? avatarPath,
@@ -1273,6 +1275,82 @@ class SupabaseKitchenBackend implements KitchenBackend {
   ) async {
     throw Exception('AI 极速建菜需要连接 Cloudflare 统一后端');
   }
+
+  @override
+  Future<Kitchen> updateKitchenInventoryMode(int kitchenId, String inventoryMode) async {
+    final k = await fetchKitchen(kitchenId);
+    if (k == null) throw Exception('kitchen_not_found');
+    return updateKitchen(
+      kitchenId,
+      name: k.name,
+      description: k.description,
+      isPublic: k.isPublic,
+      linkIngredients: inventoryMode != 'light',
+      inventoryMode: inventoryMode,
+    );
+  }
+
+  @override
+  Future<Dish> updateDishPrepStatus(int dishId, String prepStatus) async {
+    final d = await fetchDish(dishId);
+    if (d == null) throw Exception('not_found');
+    return d.copyWith(prepStatus: prepStatus);
+  }
+
+  @override
+  Future<Ingredient> updateIngredientStatus(int ingredientId, String stockStatus) async {
+    throw Exception('智能库存状态切换需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> releaseOrder(int orderId, {String reason = ''}) async {
+    await rejectOrder(orderId, reason: reason);
+  }
+
+  @override
+  Future<PrepRecommendations> fetchPrepRecommendations(int kitchenId) async {
+    return const PrepRecommendations();
+  }
+
+  @override
+  Future<ShoppingListBundle> fetchShoppingList(int kitchenId) async {
+    return const ShoppingListBundle();
+  }
+
+  @override
+  Future<ShoppingListBundle> generateShoppingList(int kitchenId, {List<int>? orderIds}) async {
+    return const ShoppingListBundle();
+  }
+
+  @override
+  Future<ShoppingListItem> addShoppingListItem(
+    int kitchenId, {
+    required String name,
+    double? amount,
+    String unit = '',
+    String note = '',
+    int? ingredientId,
+  }) async {
+    throw Exception('采购清单需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<ShoppingListItem> updateShoppingListItem(
+    int itemId, {
+    bool? checked,
+    double? amount,
+    String? unit,
+    String? note,
+    bool restock = false,
+  }) async {
+    throw Exception('采购清单需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> deleteShoppingListItem(int itemId) async {}
+
+  @override
+  Future<void> clearCheckedShoppingItems(int kitchenId) async {}
 
   @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;

@@ -305,6 +305,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
     String openStatus = 'open',
     String bookingHours = '',
     String menuStyle = 'list',
+    String? inventoryMode,
     bool isPublic = false,
     bool linkIngredients = true,
     String nickname = '',
@@ -320,6 +321,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'openStatus': openStatus,
       'bookingHours': bookingHours.trim(),
       'menuStyle': menuStyle,
+      if (inventoryMode != null) 'inventoryMode': inventoryMode,
       'isPublic': isPublic,
       'linkIngredients': linkIngredients,
       'nickname': nickname.trim(),
@@ -334,6 +336,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
     required String description,
     required bool isPublic,
     bool? linkIngredients,
+    String? inventoryMode,
     String? coverPath,
     bool clearCover = false,
     String? avatarPath,
@@ -350,6 +353,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'description': description.trim(),
       'isPublic': isPublic,
       if (linkIngredients != null) 'linkIngredients': linkIngredients,
+      if (inventoryMode != null) 'inventoryMode': inventoryMode,
       if (clearCover) 'clearCover': true else if (coverPath != null) 'coverPath': coverPath,
       if (clearAvatar) 'clearAvatar': true else if (avatarPath != null) 'avatarPath': avatarPath,
       if (themeId != null) 'themeId': themeId,
@@ -371,6 +375,14 @@ class CloudflareKitchenBackend implements KitchenBackend {
     final data = await _request('PATCH', '/api/kitchens/$kitchenId/status', body: {
       'openStatus': openStatus,
       if (bookingHours != null) 'bookingHours': bookingHours.trim(),
+    });
+    return _parseKitchen(Map<String, dynamic>.from(data['kitchen'] as Map));
+  }
+
+  @override
+  Future<Kitchen> updateKitchenInventoryMode(int kitchenId, String inventoryMode) async {
+    final data = await _request('PATCH', '/api/kitchens/$kitchenId/inventory-mode', body: {
+      'inventoryMode': inventoryMode,
     });
     return _parseKitchen(Map<String, dynamic>.from(data['kitchen'] as Map));
   }
@@ -896,7 +908,13 @@ class CloudflareKitchenBackend implements KitchenBackend {
         dishes: (m['dishes'] ?? '').toString(),
       );
     }).toList();
-    return AcceptOrderResult(ok: ok, problems: problems);
+    return AcceptOrderResult(
+      ok: ok,
+      problems: problems,
+      isReservation: data['is_reservation'] == true,
+      reservedCount: (data['reserved_count'] as num?)?.toInt() ?? 0,
+      shoppingAdded: (data['shopping_added'] as num?)?.toInt() ?? 0,
+    );
   }
 
   @override
@@ -1163,6 +1181,114 @@ class CloudflareKitchenBackend implements KitchenBackend {
           .toList(),
       linkedRecipeCount: (data['linked_recipe_count'] as num?)?.toInt() ?? 0,
     );
+  }
+
+  @override
+  Future<Dish> updateDishPrepStatus(int dishId, String prepStatus) async {
+    final data = await _request('PATCH', '/api/dishes/$dishId/prep-status', body: {
+      'prepStatus': prepStatus,
+    });
+    return Dish.fromJson(Map<String, dynamic>.from(data['dish'] as Map));
+  }
+
+  @override
+  Future<Ingredient> updateIngredientStatus(int ingredientId, String stockStatus) async {
+    final data = await _request('PATCH', '/api/ingredients/$ingredientId/status', body: {
+      'stockStatus': stockStatus,
+    });
+    return Ingredient.fromJson(Map<String, dynamic>.from(data['ingredient'] as Map));
+  }
+
+  @override
+  Future<void> releaseOrder(int orderId, {String reason = ''}) async {
+    await _request('POST', '/api/orders/$orderId/release', body: {'reason': reason.trim()});
+  }
+
+  @override
+  Future<PrepRecommendations> fetchPrepRecommendations(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/prep/recommendations');
+    return PrepRecommendations.fromJson(data);
+  }
+
+  ShoppingListBundle _parseShoppingBundle(Map<String, dynamic> data) {
+    final rawMerged = (data['merged_order_needs'] as List?) ?? const [];
+    final rawItems = (data['items'] as List?) ?? const [];
+    return ShoppingListBundle(
+      inventoryMode: (data['inventory_mode'] ?? 'exact').toString(),
+      activeOrderCount: (data['active_order_count'] as num?)?.toInt() ?? 0,
+      mergedOrderNeeds: rawMerged
+          .whereType<Map>()
+          .map((e) => MergedProcurementItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      items: rawItems
+          .whereType<Map>()
+          .map((e) => ShoppingListItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+
+  @override
+  Future<ShoppingListBundle> fetchShoppingList(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/shopping-list');
+    return _parseShoppingBundle(data);
+  }
+
+  @override
+  Future<ShoppingListBundle> generateShoppingList(int kitchenId, {List<int>? orderIds}) async {
+    final data = await _request(
+      'POST',
+      '/api/kitchens/$kitchenId/shopping-list/generate',
+      body: {if (orderIds != null) 'orderIds': orderIds},
+    );
+    return _parseShoppingBundle(data);
+  }
+
+  @override
+  Future<ShoppingListItem> addShoppingListItem(
+    int kitchenId, {
+    required String name,
+    double? amount,
+    String unit = '',
+    String note = '',
+    int? ingredientId,
+  }) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/shopping-list/items', body: {
+      'name': name.trim(),
+      if (amount != null) 'amount': amount,
+      'unit': unit.trim(),
+      'note': note.trim(),
+      if (ingredientId != null) 'ingredientId': ingredientId,
+    });
+    return ShoppingListItem.fromJson(Map<String, dynamic>.from(data['item'] as Map));
+  }
+
+  @override
+  Future<ShoppingListItem> updateShoppingListItem(
+    int itemId, {
+    bool? checked,
+    double? amount,
+    String? unit,
+    String? note,
+    bool restock = false,
+  }) async {
+    final data = await _request('PATCH', '/api/shopping-list/items/$itemId', body: {
+      if (checked != null) 'checked': checked,
+      if (amount != null) 'amount': amount,
+      if (unit != null) 'unit': unit.trim(),
+      if (note != null) 'note': note.trim(),
+      if (restock) 'restock': true,
+    });
+    return ShoppingListItem.fromJson(Map<String, dynamic>.from(data['item'] as Map));
+  }
+
+  @override
+  Future<void> deleteShoppingListItem(int itemId) async {
+    await _request('DELETE', '/api/shopping-list/items/$itemId');
+  }
+
+  @override
+  Future<void> clearCheckedShoppingItems(int kitchenId) async {
+    await _request('POST', '/api/kitchens/$kitchenId/shopping-list/clear-checked');
   }
 
   @override

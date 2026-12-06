@@ -19,6 +19,16 @@ import {
   sanitizeImagePaths,
   validateAiDishDraftList,
 } from './ai';
+import {
+  type InventoryMode,
+  type RawProcurementNeed,
+  computePrepRecommendations,
+  deriveStockStatusFromNumbers,
+  mergeProcurementNeeds,
+  normalizeInventoryMode,
+  normalizePrepStatus,
+  normalizeStockStatus,
+} from './inventory';
 
 export type KitchenRole = 'owner' | 'chef' | 'guest';
 
@@ -132,6 +142,8 @@ function normalizeMenuStyle(raw: unknown): string {
 
 function mapKitchenRow(row: Record<string, unknown>) {
   const role = row.role != null ? normalizeRole(row.role) : null;
+  const linkIng = Number(row.link_ingredients ?? 1) !== 0;
+  const inventoryMode = normalizeInventoryMode(row.inventory_mode, linkIng);
   return {
     id: Number(row.id),
     owner_id: String(row.owner_id ?? ''),
@@ -145,8 +157,9 @@ function mapKitchenRow(row: Record<string, unknown>) {
     open_status: normalizeOpenStatus(row.open_status),
     booking_hours: String(row.booking_hours ?? ''),
     menu_style: normalizeMenuStyle(row.menu_style),
+    inventory_mode: inventoryMode,
     is_public: Number(row.is_public ?? 0) !== 0,
-    link_ingredients: Number(row.link_ingredients ?? 1) !== 0,
+    link_ingredients: inventoryMode !== 'light',
     created_at: String(row.created_at ?? nowIso()),
     member_id: row.member_id != null ? Number(row.member_id) : null,
     role,
@@ -195,6 +208,7 @@ function mapDishRow(row: Record<string, unknown>, options?: { includePrivateReci
     is_recipe_public: isRecipePublic,
     is_available: Number(row.is_available ?? 1) !== 0,
     is_signature: Number(row.is_signature ?? 0) !== 0,
+    prep_status: normalizePrepStatus(row.prep_status),
     sort_order: Number(row.sort_order ?? 0),
     created_at: row.created_at ? String(row.created_at) : null,
     updated_at: row.updated_at ? String(row.updated_at) : null,
@@ -202,13 +216,19 @@ function mapDishRow(row: Record<string, unknown>, options?: { includePrivateReci
 }
 
 function mapIngredientRow(row: Record<string, unknown>) {
+  const stock = Number(row.stock ?? 0);
+  const alertThreshold = Number(row.alert_threshold ?? 0);
   return {
     id: Number(row.id),
     kitchen_id: Number(row.kitchen_id),
     name: String(row.name ?? ''),
     unit: String(row.unit ?? '份'),
-    stock: Number(row.stock ?? 0),
-    alert_threshold: Number(row.alert_threshold ?? 0),
+    stock,
+    reserved_stock: round1(Number(row.reserved_stock ?? 0)),
+    alert_threshold: alertThreshold,
+    stock_status: row.stock_status
+      ? normalizeStockStatus(row.stock_status)
+      : deriveStockStatusFromNumbers(stock, alertThreshold),
     expires_at: row.expires_at ? String(row.expires_at) : null,
     sort_order: Number(row.sort_order ?? 0),
   };
@@ -467,26 +487,56 @@ interface DerivedDishAvailability {
   can_make: number | null;
   has_expired: boolean;
   has_expiring_soon: boolean;
+  prep_status: string;
+}
+
+async function getReservedStockMap(db: D1Database, kitchenId: number): Promise<Map<number, number>> {
+  const rows = await db
+    .prepare(
+      `SELECT ingredient_id, SUM(amount) AS total
+       FROM stock_reservations
+       WHERE kitchen_id = ? AND status = 'reserved'
+       GROUP BY ingredient_id`,
+    )
+    .bind(kitchenId)
+    .all<{ ingredient_id: number; total: number }>();
+  const map = new Map<number, number>();
+  for (const r of rows.results) {
+    map.set(Number(r.ingredient_id), round1(Number(r.total ?? 0)));
+  }
+  return map;
 }
 
 /**
  * Computes derived dish availability without exposing raw ingredient stocks, thresholds, or recipes.
+ * Respects kitchen inventory_mode ('light' | 'smart' | 'exact') and active stock reservations.
  */
 async function computeDishAvailabilityMap(
   db: D1Database,
   kitchenId: number,
-  linkIngredients: boolean,
+  inventoryMode: InventoryMode,
   dishIds: number[],
 ): Promise<Record<string, DerivedDishAvailability>> {
   const result: Record<string, DerivedDishAvailability> = {};
-  if (!linkIngredients || dishIds.length === 0) {
+  if (dishIds.length === 0) return result;
+
+  const ph = dishIds.map(() => '?').join(',');
+  const dishStatusRows = await db
+    .prepare(`SELECT id, prep_status FROM dishes WHERE kitchen_id = ? AND id IN (${ph})`)
+    .bind(kitchenId, ...dishIds)
+    .all<{ id: number; prep_status: string }>();
+  const prepByDish = new Map(dishStatusRows.results.map((d) => [Number(d.id), normalizePrepStatus(d.prep_status)]));
+
+  if (inventoryMode === 'light') {
     for (const id of dishIds) {
+      const ps = prepByDish.get(id) ?? 'ready';
       result[String(id)] = {
         dish_id: id,
         has_recipe: false,
-        can_make: null,
+        can_make: ps === 'unavailable' ? 0 : null,
         has_expired: false,
         has_expiring_soon: false,
+        prep_status: ps,
       };
     }
     return result;
@@ -497,9 +547,10 @@ async function computeDishAvailabilityMap(
     .bind(kitchenId)
     .all<{ dish_id: number; ingredient_id: number; amount: number }>();
   const ings = await db
-    .prepare('SELECT id, stock, expires_at FROM ingredients WHERE kitchen_id = ?')
+    .prepare('SELECT id, stock, stock_status, expires_at FROM ingredients WHERE kitchen_id = ?')
     .bind(kitchenId)
-    .all<{ id: number; stock: number; expires_at: string | null }>();
+    .all<{ id: number; stock: number; stock_status: string; expires_at: string | null }>();
+  const reservedMap = inventoryMode === 'exact' ? await getReservedStockMap(db, kitchenId) : new Map<number, number>();
 
   const ingById = new Map(ings.results.map((i) => [Number(i.id), i]));
   const byDish = new Map<number, { ingredient_id: number; amount: number }[]>();
@@ -513,10 +564,12 @@ async function computeDishAvailabilityMap(
   const soonLimit = addDaysIso(today, 2);
 
   for (const dishId of dishIds) {
+    const ps = prepByDish.get(dishId) ?? 'ready';
     const rows = byDish.get(dishId) ?? [];
     let canMake: number | null = null;
     let hasExpired = false;
     let hasExpiringSoon = false;
+    let smartOut = false;
 
     for (const row of rows) {
       const ing = ingById.get(Number(row.ingredient_id));
@@ -526,8 +579,20 @@ async function computeDishAvailabilityMap(
         if (expDay < today) hasExpired = true;
         else if (expDay <= soonLimit) hasExpiringSoon = true;
       }
-      const possible = Math.floor(Number(ing.stock) / Number(row.amount));
-      canMake = canMake === null ? possible : Math.min(canMake, possible);
+      if (inventoryMode === 'smart') {
+        if (normalizeStockStatus(ing.stock_status) === 'out') {
+          smartOut = true;
+        }
+      } else {
+        const reserved = reservedMap.get(Number(ing.id)) ?? 0;
+        const available = Math.max(0, round1(Number(ing.stock) - reserved));
+        const possible = Math.floor(available / Number(row.amount));
+        canMake = canMake === null ? possible : Math.min(canMake, possible);
+      }
+    }
+
+    if (inventoryMode === 'smart') {
+      canMake = smartOut || hasExpired ? 0 : null;
     }
 
     result[String(dishId)] = {
@@ -536,6 +601,7 @@ async function computeDishAvailabilityMap(
       can_make: canMake,
       has_expired: hasExpired,
       has_expiring_soon: hasExpiringSoon,
+      prep_status: ps,
     };
   }
   return result;
@@ -769,7 +835,7 @@ app.use('/h5/api/*', async (c, next) => {
 app.get('/h5/api/menu', async (c) => {
   const kitchenId = c.get('h5KitchenId')!;
   const kitchen = await c.env.DB.prepare(
-    'SELECT id, name, description, cover_path, story, chef_bio, open_status, booking_hours, theme_id, menu_style, link_ingredients FROM kitchens WHERE id = ?',
+    'SELECT id, name, description, cover_path, story, chef_bio, open_status, booking_hours, theme_id, menu_style, inventory_mode, link_ingredients FROM kitchens WHERE id = ?',
   )
     .bind(kitchenId)
     .first<{
@@ -783,6 +849,7 @@ app.get('/h5/api/menu', async (c) => {
       booking_hours: string;
       theme_id: string;
       menu_style: string;
+      inventory_mode?: string;
       link_ingredients: number;
     }>();
   if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
@@ -812,7 +879,7 @@ app.get('/h5/api/menu', async (c) => {
   const availability = await computeDishAvailabilityMap(
     c.env.DB,
     kitchenId,
-    Number(kitchen.link_ingredients ?? 1) !== 0,
+    normalizeInventoryMode(kitchen.inventory_mode, Number(kitchen.link_ingredients ?? 1) !== 0),
     mappedDishes.map((d) => d.id),
   );
 
@@ -1512,9 +1579,9 @@ app.get('/api/kitchens/:id/availability', async (c) => {
   const id = Number(c.req.param('id'));
   if (!(await canViewKitchen(c.env, id, uid))) return c.json({ error: 'forbidden' }, 403);
 
-  const kitchen = await c.env.DB.prepare('SELECT link_ingredients FROM kitchens WHERE id = ?')
+  const kitchen = await c.env.DB.prepare('SELECT link_ingredients, inventory_mode FROM kitchens WHERE id = ?')
     .bind(id)
-    .first<{ link_ingredients: number }>();
+    .first<{ link_ingredients: number; inventory_mode?: string }>();
   if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
 
   const membership = await getMembership(c.env.DB, id, uid);
@@ -1528,7 +1595,7 @@ app.get('/api/kitchens/:id/availability', async (c) => {
   const availability = await computeDishAvailabilityMap(
     c.env.DB,
     id,
-    Number(kitchen.link_ingredients ?? 1) !== 0,
+    normalizeInventoryMode(kitchen.inventory_mode, Number(kitchen.link_ingredients ?? 1) !== 0),
     dishRows.results.map((r) => Number(r.id)),
   );
   return c.json({ availability });
@@ -1547,6 +1614,7 @@ app.post('/api/kitchens', async (c) => {
     openStatus?: string;
     bookingHours?: string;
     menuStyle?: string;
+    inventoryMode?: string;
     isPublic?: boolean;
     linkIngredients?: boolean;
     nickname?: string;
@@ -1557,7 +1625,10 @@ app.post('/api/kitchens', async (c) => {
 
   // New kitchens default to private (is_public = 0) unless public mode is explicitly enabled and requested
   const isPublic = isPublicEnabled(c.env) ? (body.isPublic ?? false) : false;
-  const linkIngredients = body.linkIngredients ?? true;
+  const inventoryMode = body.inventoryMode
+    ? normalizeInventoryMode(body.inventoryMode, body.linkIngredients ?? true)
+    : (body.linkIngredients === false ? 'light' : 'exact');
+  const linkIngredients = inventoryMode !== 'light';
   const themeId = normalizeThemeId(body.themeId);
   const openStatus = normalizeOpenStatus(body.openStatus);
   const menuStyle = normalizeMenuStyle(body.menuStyle);
@@ -1566,8 +1637,8 @@ app.post('/api/kitchens', async (c) => {
 
   const insertRes = await c.env.DB.prepare(
     `INSERT INTO kitchens
-     (owner_id, name, description, cover_path, avatar_path, theme_id, story, chef_bio, open_status, booking_hours, menu_style, is_public, link_ingredients, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     (owner_id, name, description, cover_path, avatar_path, theme_id, story, chef_bio, open_status, booking_hours, menu_style, inventory_mode, is_public, link_ingredients, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       uid,
@@ -1581,6 +1652,7 @@ app.post('/api/kitchens', async (c) => {
       openStatus,
       (body.bookingHours ?? '').trim().slice(0, 80),
       menuStyle,
+      inventoryMode,
       isPublic ? 1 : 0,
       linkIngredients ? 1 : 0,
       now,
@@ -1639,6 +1711,7 @@ app.patch('/api/kitchens/:id', async (c) => {
     openStatus?: string;
     bookingHours?: string;
     menuStyle?: string;
+    inventoryMode?: string;
   }>();
 
   const name = (body.name ?? String(existing.name)).trim();
@@ -1651,10 +1724,19 @@ app.patch('/api/kitchens/:id', async (c) => {
       ? body.isPublic
       : Number(existing.is_public) !== 0
     : Number(existing.is_public) !== 0;
-  const linkIngredients =
-    body.linkIngredients != null
-      ? body.linkIngredients
-      : Number(existing.link_ingredients ?? 1) !== 0;
+  const existingMode = normalizeInventoryMode(
+    existing.inventory_mode,
+    Number(existing.link_ingredients ?? 1) !== 0,
+  );
+  const inventoryMode =
+    body.inventoryMode !== undefined
+      ? normalizeInventoryMode(body.inventoryMode, true)
+      : body.linkIngredients !== undefined
+        ? body.linkIngredients
+          ? (existingMode === 'light' ? 'exact' : existingMode)
+          : 'light'
+        : existingMode;
+  const linkIngredients = inventoryMode !== 'light';
   let coverPath = existing.cover_path ? String(existing.cover_path) : null;
   if (body.clearCover) {
     coverPath = null;
@@ -1679,7 +1761,7 @@ app.patch('/api/kitchens/:id', async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE kitchens
-     SET name = ?, description = ?, is_public = ?, link_ingredients = ?,
+     SET name = ?, description = ?, is_public = ?, link_ingredients = ?, inventory_mode = ?,
          cover_path = ?, avatar_path = ?, theme_id = ?, story = ?, chef_bio = ?,
          open_status = ?, booking_hours = ?, menu_style = ?
      WHERE id = ?`,
@@ -1689,6 +1771,7 @@ app.patch('/api/kitchens/:id', async (c) => {
       description,
       isPublic ? 1 : 0,
       linkIngredients ? 1 : 0,
+      inventoryMode,
       coverPath,
       avatarPath,
       themeId,
@@ -1733,6 +1816,37 @@ app.patch('/api/kitchens/:id/status', async (c) => {
       .bind(openStatus, id)
       .run();
   }
+
+  const row = await c.env.DB.prepare(
+    `SELECT k.*, m.id AS member_id, m.role AS role, m.nickname AS my_nickname
+     FROM kitchens k
+     LEFT JOIN kitchen_members m ON m.kitchen_id = k.id AND m.user_id = ?
+     WHERE k.id = ?`,
+  )
+    .bind(uid, id)
+    .first<Record<string, unknown>>();
+  return c.json({ kitchen: mapKitchenRow(row!) });
+});
+
+// Phase 4: Switch kitchen inventory mode ('light' | 'smart' | 'exact') — owner only
+app.patch('/api/kitchens/:id/inventory-mode', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const existing = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
+    .bind(id)
+    .first<{ owner_id: string }>();
+  if (!existing) return c.json({ error: 'kitchen_not_found' }, 404);
+  if (existing.owner_id !== uid) return c.json({ error: 'not_kitchen_owner' }, 403);
+
+  const body = await c.req.json<{ inventoryMode?: string }>();
+  const raw = (body.inventoryMode ?? '').trim().toLowerCase();
+  if (!['light', 'smart', 'exact'].includes(raw)) {
+    return c.json({ error: 'invalid_inventory_mode' }, 400);
+  }
+  const linkIng = raw !== 'light' ? 1 : 0;
+  await c.env.DB.prepare('UPDATE kitchens SET inventory_mode = ?, link_ingredients = ? WHERE id = ?')
+    .bind(raw, linkIng, id)
+    .run();
 
   const row = await c.env.DB.prepare(
     `SELECT k.*, m.id AS member_id, m.role AS role, m.nickname AS my_nickname
@@ -2385,12 +2499,14 @@ app.post('/api/kitchens/:id/dishes', async (c) => {
     isRecipePublic?: boolean;
     isAvailable?: boolean;
     isSignature?: boolean;
+    prepStatus?: string;
   }>();
   const name = (body.name ?? '').trim();
   if (!name) return c.json({ error: 'dish_name_required' }, 400);
 
   const imagePaths = (body.imagePaths ?? []).filter(Boolean).slice(0, 9);
   const tags = (body.tags ?? []).map((t) => t.trim()).filter(Boolean).slice(0, 12);
+  const prepStatus = normalizePrepStatus(body.prepStatus);
   const now = nowIso();
   const countRow = await c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM dishes WHERE kitchen_id = ?')
     .bind(kitchenId)
@@ -2399,8 +2515,8 @@ app.post('/api/kitchens/:id/dishes', async (c) => {
   const res = await c.env.DB.prepare(
     `INSERT INTO dishes
      (kitchen_id, category_id, owner_id, name, description, recipe, image_path, image_paths, tags,
-      is_public, is_recipe_public, is_available, is_signature, sort_order, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      is_public, is_recipe_public, is_available, is_signature, prep_status, sort_order, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       kitchenId,
@@ -2416,6 +2532,7 @@ app.post('/api/kitchens/:id/dishes', async (c) => {
       (body.isRecipePublic ?? true) ? 1 : 0,
       (body.isAvailable ?? true) ? 1 : 0,
       body.isSignature ? 1 : 0,
+      prepStatus,
       Number(countRow?.cnt ?? 0) + 1,
       now,
       now,
@@ -2450,6 +2567,7 @@ app.patch('/api/dishes/:id', async (c) => {
     isRecipePublic?: boolean;
     isAvailable?: boolean;
     isSignature?: boolean;
+    prepStatus?: string;
   }>();
 
   const categoryId = body.clearCategory
@@ -2459,12 +2577,14 @@ app.patch('/api/dishes/:id', async (c) => {
       : existing.category_id;
   const imagePaths = (body.imagePaths !== undefined ? body.imagePaths : parseJsonArray(existing.image_paths)).slice(0, 9);
   const tags = (body.tags !== undefined ? body.tags : parseJsonArray(existing.tags)).slice(0, 12);
+  const prepStatus =
+    body.prepStatus !== undefined ? normalizePrepStatus(body.prepStatus) : normalizePrepStatus(existing.prep_status);
 
   await c.env.DB.prepare(
     `UPDATE dishes SET
       category_id = ?, name = ?, description = ?, recipe = ?,
       image_path = ?, image_paths = ?, tags = ?,
-      is_public = ?, is_recipe_public = ?, is_available = ?, is_signature = ?, updated_at = ?
+      is_public = ?, is_recipe_public = ?, is_available = ?, is_signature = ?, prep_status = ?, updated_at = ?
      WHERE id = ?`,
   )
     .bind(
@@ -2479,6 +2599,7 @@ app.patch('/api/dishes/:id', async (c) => {
       body.isRecipePublic !== undefined ? (body.isRecipePublic ? 1 : 0) : Number(existing.is_recipe_public),
       body.isAvailable !== undefined ? (body.isAvailable ? 1 : 0) : Number(existing.is_available),
       body.isSignature !== undefined ? (body.isSignature ? 1 : 0) : Number(existing.is_signature ?? 0),
+      prepStatus,
       nowIso(),
       id,
     )
@@ -2592,11 +2713,71 @@ app.get('/api/kitchens/:id/ingredients', async (c) => {
   if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
 
   const rows = await c.env.DB.prepare(
-    'SELECT * FROM ingredients WHERE kitchen_id = ? ORDER BY sort_order ASC, id ASC',
+    `SELECT i.*,
+            COALESCE((SELECT SUM(sr.amount) FROM stock_reservations sr
+                      WHERE sr.ingredient_id = i.id AND sr.status = 'reserved'), 0) AS reserved_stock
+     FROM ingredients i
+     WHERE i.kitchen_id = ?
+     ORDER BY i.sort_order ASC, i.id ASC`,
   )
     .bind(kitchenId)
     .all<Record<string, unknown>>();
   return c.json({ ingredients: rows.results.map(mapIngredientRow) });
+});
+
+// Phase 4: Quick dish prep status toggle for lightweight mode ('ready' | 'need_buy' | 'reservation' | 'unavailable')
+app.patch('/api/dishes/:id/prep-status', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const existing = await c.env.DB.prepare('SELECT kitchen_id FROM dishes WHERE id = ?')
+    .bind(id)
+    .first<{ kitchen_id: number }>();
+  if (!existing) return c.json({ error: 'not_found' }, 404);
+  const m = await getMembership(c.env.DB, Number(existing.kitchen_id), uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{ prepStatus?: string }>();
+  const raw = (body.prepStatus ?? '').trim().toLowerCase();
+  if (!['ready', 'need_buy', 'reservation', 'unavailable'].includes(raw)) {
+    return c.json({ error: 'invalid_prep_status' }, 400);
+  }
+  await c.env.DB.prepare('UPDATE dishes SET prep_status = ?, updated_at = ? WHERE id = ?')
+    .bind(raw, nowIso(), id)
+    .run();
+  const updated = await c.env.DB.prepare('SELECT * FROM dishes WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown>>();
+  return c.json({ dish: mapDishRow(updated!, { includePrivateRecipe: true }) });
+});
+
+// Phase 4: Quick ingredient qualitative status toggle for smart mode ('in_stock' | 'low' | 'out' | 'unknown')
+app.patch('/api/ingredients/:id/status', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const existing = await c.env.DB.prepare('SELECT kitchen_id FROM ingredients WHERE id = ?')
+    .bind(id)
+    .first<{ kitchen_id: number }>();
+  if (!existing) return c.json({ error: 'ingredient_not_found' }, 404);
+  const m = await getMembership(c.env.DB, Number(existing.kitchen_id), uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{ stockStatus?: string }>();
+  const raw = (body.stockStatus ?? '').trim().toLowerCase();
+  if (!['in_stock', 'low', 'out', 'unknown'].includes(raw)) {
+    return c.json({ error: 'invalid_stock_status' }, 400);
+  }
+  await c.env.DB.prepare('UPDATE ingredients SET stock_status = ? WHERE id = ?')
+    .bind(raw, id)
+    .run();
+  const updated = await c.env.DB.prepare(
+    `SELECT i.*,
+            COALESCE((SELECT SUM(sr.amount) FROM stock_reservations sr
+                      WHERE sr.ingredient_id = i.id AND sr.status = 'reserved'), 0) AS reserved_stock
+     FROM ingredients i WHERE i.id = ?`,
+  )
+    .bind(id)
+    .first<Record<string, unknown>>();
+  return c.json({ ingredient: mapIngredientRow(updated!) });
 });
 
 app.post('/api/kitchens/:id/ingredients', async (c) => {
@@ -2610,6 +2791,7 @@ app.post('/api/kitchens/:id/ingredients', async (c) => {
     unit?: string;
     initialStock?: number;
     alertThreshold?: number;
+    stockStatus?: string;
     expiresAt?: string | null;
   }>();
   const name = (body.name ?? '').trim();
@@ -2618,6 +2800,9 @@ app.post('/api/kitchens/:id/ingredients', async (c) => {
   const initialStock = round1(Number(body.initialStock ?? 0));
   if (initialStock < 0) return c.json({ error: 'stock_negative' }, 400);
   const alertThreshold = Math.max(0, round1(Number(body.alertThreshold ?? 0)));
+  const stockStatus = body.stockStatus
+    ? normalizeStockStatus(body.stockStatus)
+    : deriveStockStatusFromNumbers(initialStock, alertThreshold);
   const countRow = await c.env.DB.prepare(
     'SELECT COUNT(*) AS cnt FROM ingredients WHERE kitchen_id = ?',
   )
@@ -2625,8 +2810,8 @@ app.post('/api/kitchens/:id/ingredients', async (c) => {
     .first<{ cnt: number }>();
 
   const res = await c.env.DB.prepare(
-    `INSERT INTO ingredients (kitchen_id, owner_id, name, unit, stock, alert_threshold, expires_at, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ingredients (kitchen_id, owner_id, name, unit, stock, alert_threshold, stock_status, expires_at, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       kitchenId,
@@ -2635,6 +2820,7 @@ app.post('/api/kitchens/:id/ingredients', async (c) => {
       unit,
       initialStock,
       alertThreshold,
+      stockStatus,
       body.expiresAt ?? null,
       Number(countRow?.cnt ?? 0) + 1,
     )
@@ -2764,10 +2950,14 @@ app.post('/api/ingredients/:id/stock', async (c) => {
     )
       .bind(value, id)
       .run();
-    const afterRow = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
+    const afterRow = await c.env.DB.prepare('SELECT stock, alert_threshold FROM ingredients WHERE id = ?')
       .bind(id)
-      .first<{ stock: number }>();
+      .first<{ stock: number; alert_threshold: number }>();
     const after = round1(Number(afterRow?.stock ?? 0));
+    const nextStatus = deriveStockStatusFromNumbers(after, Number(afterRow?.alert_threshold ?? 0));
+    await c.env.DB.prepare('UPDATE ingredients SET stock_status = ? WHERE id = ?')
+      .bind(nextStatus, id)
+      .run();
 
     await c.env.DB.prepare(
       `INSERT INTO stock_logs (kitchen_id, actor_id, ingredient_id, mode, change, balance, reason, request_id, created_at)
@@ -2799,6 +2989,13 @@ app.post('/api/ingredients/:id/stock', async (c) => {
       const current = round1(Number(latest?.stock ?? 0));
       return c.json({ error: `stock_changed:${current}:${expected}` }, 409);
     }
+
+    const alertRow = await c.env.DB.prepare('SELECT alert_threshold FROM ingredients WHERE id = ?')
+      .bind(id)
+      .first<{ alert_threshold: number }>();
+    await c.env.DB.prepare('UPDATE ingredients SET stock_status = ? WHERE id = ?')
+      .bind(deriveStockStatusFromNumbers(value, Number(alertRow?.alert_threshold ?? 0)), id)
+      .run();
 
     await c.env.DB.prepare(
       `INSERT INTO stock_logs (kitchen_id, actor_id, ingredient_id, mode, change, balance, reason, request_id, created_at)
@@ -3162,7 +3359,11 @@ app.post('/api/orders/:id/ack', async (c) => {
   return c.json({ ok: true });
 });
 
-// Concurrency-safe order acceptance with atomic order claim & conditional stock deduction + rollback
+// Concurrency-safe order acceptance supporting Phase 4 inventory modes ('light' | 'smart' | 'exact'):
+// - light: accepts directly without stock blocking
+// - smart: accepts directly and auto-adds missing/out ingredients to shopping list
+// - exact + instant (order_date <= today): checks available stock (stock - reserved) and deducts atomically with rollback
+// - exact + future reservation (order_date > today): allows shortage! Reserves available stock in stock_reservations and adds shortfall to shopping_list_items
 app.post('/api/orders/:id/accept', async (c) => {
   const uid = c.get('userId');
   const id = Number(c.req.param('id'));
@@ -3174,6 +3375,7 @@ app.post('/api/orders/:id/accept', async (c) => {
       diner_id: string;
       diner_name: string;
       status: string;
+      order_date: string;
       acked_at: string | null;
     }>();
   if (!order) return c.json({ error: 'order_not_found' }, 404);
@@ -3181,7 +3383,7 @@ app.post('/api/orders/:id/accept', async (c) => {
   if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
   if (order.status !== 'pending') return c.json({ error: 'order_not_pending' }, 400);
 
-  // Step 1: Atomically claim this pending order so concurrent accept calls cannot double-deduct
+  // Step 1: Atomically claim this pending order so concurrent accept calls cannot double-deduct or double-reserve
   const claim = await c.env.DB.prepare(
     `UPDATE orders SET status = 'accepting' WHERE id = ? AND status = 'pending'`,
   )
@@ -3198,14 +3400,29 @@ app.post('/api/orders/:id/accept', async (c) => {
   };
 
   try {
-    const kitchen = await c.env.DB.prepare('SELECT name, link_ingredients FROM kitchens WHERE id = ?')
+    const kitchen = await c.env.DB.prepare(
+      'SELECT name, link_ingredients, inventory_mode FROM kitchens WHERE id = ?',
+    )
       .bind(order.kitchen_id)
-      .first<{ name: string; link_ingredients: number }>();
-    const linkIngredients = (kitchen?.link_ingredients ?? 1) !== 0;
+      .first<{ name: string; link_ingredients: number; inventory_mode?: string }>();
+    const inventoryMode = normalizeInventoryMode(
+      kitchen?.inventory_mode,
+      (kitchen?.link_ingredients ?? 1) !== 0,
+    );
+    const today = todayBeijingDate();
+    const isFutureReservation = String(order.order_date ?? '') > today;
 
-    const deductedLogEntries: { ingId: number; need: number; after: number }[] = [];
+    const deductedLogEntries: { ingId: number; need: number; after: number; alertThreshold: number }[] = [];
+    const reservationEntries: { ingId: number; amount: number }[] = [];
+    const autoShoppingEntries: {
+      ingId: number;
+      name: string;
+      amount: number | null;
+      unit: string;
+      note: string;
+    }[] = [];
 
-    if (linkIngredients) {
+    if (inventoryMode !== 'light') {
       const items = await c.env.DB.prepare(
         'SELECT dish_id, dish_name, quantity FROM order_items WHERE order_id = ?',
       )
@@ -3218,7 +3435,15 @@ app.post('/api/orders/:id/accept', async (c) => {
         .all<{ dish_id: number; ingredient_id: number; amount: number }>();
       const ings = await c.env.DB.prepare('SELECT * FROM ingredients WHERE kitchen_id = ?')
         .bind(order.kitchen_id)
-        .all<{ id: number; name: string; unit: string; stock: number; expires_at: string | null }>();
+        .all<{
+          id: number;
+          name: string;
+          unit: string;
+          stock: number;
+          alert_threshold: number;
+          stock_status: string;
+          expires_at: string | null;
+        }>();
 
       const wanted = new Map<number, number>();
       const dishNameById = new Map<number, string>();
@@ -3243,97 +3468,154 @@ app.post('/api/orders/:id/accept', async (c) => {
       }
 
       const ingById = new Map(ings.results.map((i) => [i.id, i]));
-      const today = todayBeijingDate();
-      const problems: {
-        ingredient_id: number;
-        ingredient_name: string;
-        unit: string;
-        needed: number;
-        stock: number;
-        short: number;
-        dishes: string;
-      }[] = [];
-
       const sortedNeeded = Array.from(needed.entries()).sort((a, b) => a[0] - b[0]);
-      for (const [ingId, rawNeed] of sortedNeeded) {
-        const ing = ingById.get(ingId);
-        if (!ing) continue;
-        const need = round1(rawNeed);
-        const stock = round1(ing.stock);
-        const isExpired = ing.expires_at != null && ing.expires_at.slice(0, 10) < today;
-        if (isExpired || need > stock) {
-          problems.push({
-            ingredient_id: ing.id,
-            ingredient_name: isExpired ? `${ing.name}（已过期）` : ing.name,
-            unit: ing.unit,
-            needed: need,
-            stock,
-            short: round1(Math.max(0, need - stock)),
-            dishes: (dishNames.get(ingId) ?? []).join('、'),
-          });
-        }
-      }
 
-      if (problems.length > 0) {
-        await restorePending();
-        return c.json({ ok: false, problems });
-      }
-
-      // Step 2: Conditional atomic deduction per ingredient; rollback already-deducted items if contention occurs
-      for (const [ingId, rawNeed] of sortedNeeded) {
-        const ing = ingById.get(ingId);
-        if (!ing) continue;
-        const need = round1(rawNeed);
-        const upd = await c.env.DB.prepare(
-          'UPDATE ingredients SET stock = ROUND(stock - ?, 1) WHERE id = ? AND ROUND(stock, 1) >= ?',
-        )
-          .bind(need, ingId, need)
-          .run();
-
-        if ((upd.meta.changes ?? 0) === 0) {
-          // Roll back any already-deducted ingredients
-          if (deductedLogEntries.length > 0) {
-            await c.env.DB.batch(
-              deductedLogEntries.map((d) =>
-                c.env.DB.prepare('UPDATE ingredients SET stock = ROUND(stock + ?, 1) WHERE id = ?').bind(
-                  d.need,
-                  d.ingId,
-                ),
-              ),
-            );
+      if (inventoryMode === 'smart') {
+        // Smart mode: never block acceptance; queue 'out' or expired ingredients into shopping list
+        for (const [ingId] of sortedNeeded) {
+          const ing = ingById.get(ingId);
+          if (!ing) continue;
+          const st = normalizeStockStatus(ing.stock_status);
+          const isExpired = ing.expires_at != null && ing.expires_at.slice(0, 10) < today;
+          if (st === 'out' || isExpired) {
+            autoShoppingEntries.push({
+              ingId: ing.id,
+              name: ing.name,
+              amount: null,
+              unit: ing.unit || '适量',
+              note: `来自${order.diner_name}的点单（${(dishNames.get(ingId) ?? []).join('、')}）`,
+            });
           }
+        }
+      } else if (inventoryMode === 'exact' && isFutureReservation) {
+        // Exact mode + future reservation: allow shortage! Reserve available stock & send shortfall to shopping list
+        const reservedMap = await getReservedStockMap(c.env.DB, order.kitchen_id);
+        for (const [ingId, rawNeed] of sortedNeeded) {
+          const ing = ingById.get(ingId);
+          if (!ing) continue;
+          const need = round1(rawNeed);
+          const alreadyReserved = reservedMap.get(ingId) ?? 0;
+          const isExpired = ing.expires_at != null && ing.expires_at.slice(0, 10) < order.order_date;
+          const available = isExpired ? 0 : Math.max(0, round1(ing.stock - alreadyReserved));
+          const toReserve = round1(Math.min(available, need));
+          const shortfall = round1(Math.max(0, need - toReserve));
+          if (toReserve > 0) {
+            reservationEntries.push({ ingId: ing.id, amount: toReserve });
+          }
+          if (shortfall > 0) {
+            autoShoppingEntries.push({
+              ingId: ing.id,
+              name: ing.name,
+              amount: shortfall,
+              unit: ing.unit,
+              note: `${order.order_date} 预约备菜（${(dishNames.get(ingId) ?? []).join('、')}）`,
+            });
+          }
+        }
+      } else if (inventoryMode === 'exact') {
+        // Exact mode + instant order (today): enforce stock + reservations and deduct atomically
+        const reservedMap = await getReservedStockMap(c.env.DB, order.kitchen_id);
+        const problems: {
+          ingredient_id: number;
+          ingredient_name: string;
+          unit: string;
+          needed: number;
+          stock: number;
+          short: number;
+          dishes: string;
+        }[] = [];
+
+        for (const [ingId, rawNeed] of sortedNeeded) {
+          const ing = ingById.get(ingId);
+          if (!ing) continue;
+          const need = round1(rawNeed);
+          const reserved = reservedMap.get(ingId) ?? 0;
+          const available = Math.max(0, round1(ing.stock - reserved));
+          const isExpired = ing.expires_at != null && ing.expires_at.slice(0, 10) < today;
+          if (isExpired || need > available) {
+            problems.push({
+              ingredient_id: ing.id,
+              ingredient_name: isExpired ? `${ing.name}（已过期）` : ing.name,
+              unit: ing.unit,
+              needed: need,
+              stock: available,
+              short: round1(Math.max(0, need - available)),
+              dishes: (dishNames.get(ingId) ?? []).join('、'),
+            });
+          }
+        }
+
+        if (problems.length > 0) {
           await restorePending();
-          const latest = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
+          return c.json({ ok: false, problems });
+        }
+
+        // Step 2: Conditional atomic deduction per ingredient respecting active reservations; rollback on contention
+        for (const [ingId, rawNeed] of sortedNeeded) {
+          const ing = ingById.get(ingId);
+          if (!ing) continue;
+          const need = round1(rawNeed);
+          const reserved = reservedMap.get(ingId) ?? 0;
+          const minRequiredStock = round1(need + reserved);
+          const upd = await c.env.DB.prepare(
+            'UPDATE ingredients SET stock = ROUND(stock - ?, 1) WHERE id = ? AND ROUND(stock, 1) >= ?',
+          )
+            .bind(need, ingId, minRequiredStock)
+            .run();
+
+          if ((upd.meta.changes ?? 0) === 0) {
+            if (deductedLogEntries.length > 0) {
+              await c.env.DB.batch(
+                deductedLogEntries.map((d) =>
+                  c.env.DB.prepare('UPDATE ingredients SET stock = ROUND(stock + ?, 1) WHERE id = ?').bind(
+                    d.need,
+                    d.ingId,
+                  ),
+                ),
+              );
+            }
+            await restorePending();
+            const latest = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
+              .bind(ingId)
+              .first<{ stock: number }>();
+            const curAvail = Math.max(0, round1(Number(latest?.stock ?? 0) - reserved));
+            return c.json({
+              ok: false,
+              problems: [
+                {
+                  ingredient_id: ing.id,
+                  ingredient_name: ing.name,
+                  unit: ing.unit,
+                  needed: need,
+                  stock: curAvail,
+                  short: round1(Math.max(0, need - curAvail)),
+                  dishes: (dishNames.get(ingId) ?? []).join('、'),
+                },
+              ],
+            });
+          }
+
+          const afterRow = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
             .bind(ingId)
             .first<{ stock: number }>();
-          const curStock = round1(Number(latest?.stock ?? 0));
-          return c.json({
-            ok: false,
-            problems: [
-              {
-                ingredient_id: ing.id,
-                ingredient_name: ing.name,
-                unit: ing.unit,
-                needed: need,
-                stock: curStock,
-                short: round1(Math.max(0, need - curStock)),
-                dishes: (dishNames.get(ingId) ?? []).join('、'),
-              },
-            ],
+          deductedLogEntries.push({
+            ingId,
+            need,
+            after: round1(Number(afterRow?.stock ?? 0)),
+            alertThreshold: Number(ing.alert_threshold ?? 0),
           });
         }
-
-        const afterRow = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
-          .bind(ingId)
-          .first<{ stock: number }>();
-        deductedLogEntries.push({ ingId, need, after: round1(Number(afterRow?.stock ?? 0)) });
       }
     }
 
-    // Step 3: Finalize accepted order + stock logs + diner notification
+    // Step 3: Finalize accepted order + stock logs / reservations / auto shopping items + diner notification
     const now = nowIso();
     const finalStatements: D1PreparedStatement[] = [
-      ...deductedLogEntries.map((d) =>
+      ...deductedLogEntries.flatMap((d) => [
+        c.env.DB.prepare('UPDATE ingredients SET stock_status = ? WHERE id = ?').bind(
+          deriveStockStatusFromNumbers(d.after, d.alertThreshold),
+          d.ingId,
+        ),
         c.env.DB.prepare(
           `INSERT INTO stock_logs (kitchen_id, actor_id, order_id, ingredient_id, mode, change, balance, reason, created_at)
            VALUES (?, ?, ?, ?, 'order', ?, ?, ?, ?)`,
@@ -3345,6 +3627,31 @@ app.post('/api/orders/:id/accept', async (c) => {
           -d.need,
           d.after,
           `做菜用掉（${order.diner_name}点的）`,
+          now,
+        ),
+      ]),
+      ...reservationEntries.map((r) =>
+        c.env.DB.prepare(
+          `INSERT INTO stock_reservations (kitchen_id, order_id, ingredient_id, amount, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'reserved', ?, ?)
+           ON CONFLICT(order_id, ingredient_id) DO UPDATE SET amount = excluded.amount, status = 'reserved', updated_at = excluded.updated_at`,
+        ).bind(order.kitchen_id, id, r.ingId, r.amount, now, now),
+      ),
+      ...autoShoppingEntries.map((s) =>
+        c.env.DB.prepare(
+          `INSERT INTO shopping_list_items
+             (kitchen_id, ingredient_id, name, amount, unit, source_type, source_order_ids, note, checked, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'order', ?, ?, 0, ?, ?, ?)`,
+        ).bind(
+          order.kitchen_id,
+          s.ingId,
+          s.name,
+          s.amount,
+          s.unit,
+          JSON.stringify([id]),
+          s.note,
+          uid,
+          now,
           now,
         ),
       ),
@@ -3362,14 +3669,22 @@ app.post('/api/orders/:id/accept', async (c) => {
           order.diner_id,
           order.kitchen_id,
           id,
-          `${kitchen?.name ?? '厨房'}开始做了`,
-          '主厨已接单，正在准备中',
+          isFutureReservation
+            ? `${kitchen?.name ?? '厨房'}已确认你的预约`
+            : `${kitchen?.name ?? '厨房'}开始做了`,
+          isFutureReservation ? `主厨已接下 ${order.order_date} 的预约，会提前备菜` : '主厨已接单，正在准备中',
           now,
         ),
       );
     }
     await c.env.DB.batch(finalStatements);
-    return c.json({ ok: true, problems: [] });
+    return c.json({
+      ok: true,
+      problems: [],
+      is_reservation: isFutureReservation,
+      reserved_count: reservationEntries.length,
+      shopping_added: autoShoppingEntries.length,
+    });
   } catch (err) {
     await restorePending();
     throw err;
@@ -3379,9 +3694,9 @@ app.post('/api/orders/:id/accept', async (c) => {
 app.post('/api/orders/:id/finish', async (c) => {
   const uid = c.get('userId');
   const id = Number(c.req.param('id'));
-  const order = await c.env.DB.prepare('SELECT kitchen_id, diner_id, status FROM orders WHERE id = ?')
+  const order = await c.env.DB.prepare('SELECT kitchen_id, diner_id, diner_name, status FROM orders WHERE id = ?')
     .bind(id)
-    .first<{ kitchen_id: number; diner_id: string; status: string }>();
+    .first<{ kitchen_id: number; diner_id: string; diner_name: string; status: string }>();
   if (!order) return c.json({ error: 'order_not_found' }, 404);
   const m = await getMembership(c.env.DB, order.kitchen_id, uid);
   if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
@@ -3389,12 +3704,56 @@ app.post('/api/orders/:id/finish', async (c) => {
   if (order.status !== 'accepted') return c.json({ error: 'order_not_accepted' }, 400);
 
   const now = nowIso();
+  // Idempotently consume any active stock reservations tied to this order upon completion
+  const activeRes = await c.env.DB.prepare(
+    `SELECT sr.id, sr.ingredient_id, sr.amount, i.stock, i.alert_threshold
+     FROM stock_reservations sr
+     JOIN ingredients i ON i.id = sr.ingredient_id
+     WHERE sr.order_id = ? AND sr.status = 'reserved'`,
+  )
+    .bind(id)
+    .all<{ id: number; ingredient_id: number; amount: number; stock: number; alert_threshold: number }>();
+
   const stmts: D1PreparedStatement[] = [
     c.env.DB.prepare(`UPDATE orders SET status = 'done', done_at = ? WHERE id = ? AND status = 'accepted'`).bind(
       now,
       id,
     ),
   ];
+
+  for (const r of activeRes.results) {
+    const deduct = round1(Math.min(Number(r.stock), Number(r.amount)));
+    const nextStock = Math.max(0, round1(Number(r.stock) - deduct));
+    const nextStatus = deriveStockStatusFromNumbers(nextStock, Number(r.alert_threshold ?? 0));
+    stmts.push(
+      c.env.DB.prepare(
+        `UPDATE stock_reservations SET status = 'consumed', updated_at = ? WHERE id = ? AND status = 'reserved'`,
+      ).bind(now, r.id),
+    );
+    if (deduct > 0) {
+      stmts.push(
+        c.env.DB.prepare('UPDATE ingredients SET stock = ?, stock_status = ? WHERE id = ?').bind(
+          nextStock,
+          nextStatus,
+          r.ingredient_id,
+        ),
+        c.env.DB.prepare(
+          `INSERT INTO stock_logs (kitchen_id, actor_id, order_id, ingredient_id, mode, change, balance, reason, created_at)
+           VALUES (?, ?, ?, ?, 'order', ?, ?, ?, ?)`,
+        ).bind(
+          order.kitchen_id,
+          uid,
+          id,
+          r.ingredient_id,
+          -deduct,
+          nextStock,
+          `预约出餐核销（${order.diner_name}）`,
+          now,
+        ),
+      );
+    }
+  }
+
   if (order.diner_id !== uid) {
     stmts.push(
       c.env.DB.prepare(
@@ -3404,7 +3763,53 @@ app.post('/api/orders/:id/finish', async (c) => {
     );
   }
   await c.env.DB.batch(stmts);
-  return c.json({ ok: true });
+  return c.json({ ok: true, consumed_reservations: activeRes.results.length });
+});
+
+// Phase 4: Manager cancels an accepted (e.g. future reservation) order before finishing and releases stock reservations
+app.post('/api/orders/:id/release', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const order = await c.env.DB.prepare('SELECT kitchen_id, diner_id, status FROM orders WHERE id = ?')
+    .bind(id)
+    .first<{ kitchen_id: number; diner_id: string; status: string }>();
+  if (!order) return c.json({ error: 'order_not_found' }, 404);
+  const m = await getMembership(c.env.DB, order.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+  if (order.status !== 'accepted') return c.json({ error: 'order_not_accepted' }, 400);
+
+  const body = await c.req.json<{ reason?: string }>().catch(() => ({ reason: '' }));
+  const reason = (body.reason ?? '').trim();
+  const now = nowIso();
+
+  const resCountRow = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS cnt FROM stock_reservations WHERE order_id = ? AND status = 'reserved'`,
+  )
+    .bind(id)
+    .first<{ cnt: number }>();
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE orders SET status = 'cancelled', reject_reason = ?, cancelled_at = ? WHERE id = ? AND status = 'accepted'`,
+    ).bind(reason, now, id),
+    c.env.DB.prepare(
+      `UPDATE stock_reservations SET status = 'released', updated_at = ? WHERE order_id = ? AND status = 'reserved'`,
+    ).bind(now, id),
+    c.env.DB.prepare(
+      `DELETE FROM shopping_list_items
+       WHERE kitchen_id = ? AND source_type = 'order' AND checked = 0 AND source_order_ids = ?`,
+    ).bind(order.kitchen_id, JSON.stringify([id])),
+  ];
+  if (order.diner_id !== uid) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
+         VALUES (?, ?, ?, '预约已取消', ?, ?)`,
+      ).bind(order.diner_id, order.kitchen_id, id, reason || '主厨已取消本次预约安排', now),
+    );
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, released_reservations: Number(resCountRow?.cnt ?? 0) });
 });
 
 app.post('/api/orders/:id/reject', async (c) => {
@@ -4585,6 +4990,502 @@ app.post('/api/kitchens/:id/ai/batches/:batchId/confirm', async (c) => {
     },
     201,
   );
+});
+
+// ---------- Phase 4: Prep Recommendations & Multi-Order Procurement List ----------
+
+function mapShoppingItemRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    kitchen_id: Number(row.kitchen_id),
+    ingredient_id: row.ingredient_id != null ? Number(row.ingredient_id) : null,
+    name: String(row.name ?? ''),
+    amount: row.amount != null ? round1(Number(row.amount)) : null,
+    unit: String(row.unit ?? ''),
+    source_type: String(row.source_type ?? 'manual'),
+    source_order_ids: parseJsonArray(row.source_order_ids)
+      .map((x) => Number(x))
+      .filter((x) => Number.isFinite(x)),
+    note: String(row.note ?? ''),
+    checked: Number(row.checked ?? 0) !== 0,
+    created_at: String(row.created_at ?? nowIso()),
+    updated_at: String(row.updated_at ?? nowIso()),
+  };
+}
+
+async function computeMultiOrderProcurementNeeds(
+  db: D1Database,
+  kitchenId: number,
+  inventoryMode: InventoryMode,
+  filterOrderIds?: number[],
+) {
+  const today = todayBeijingDate();
+  let ordersRows: D1Result<{ id: number; status: string; order_date: string; diner_name: string }>;
+  if (filterOrderIds && filterOrderIds.length > 0) {
+    const ph = filterOrderIds.map(() => '?').join(',');
+    ordersRows = await db
+      .prepare(
+        `SELECT id, status, order_date, diner_name FROM orders
+         WHERE kitchen_id = ? AND id IN (${ph}) AND status IN ('pending', 'accepted')`,
+      )
+      .bind(kitchenId, ...filterOrderIds)
+      .all();
+  } else {
+    ordersRows = await db
+      .prepare(
+        `SELECT id, status, order_date, diner_name FROM orders
+         WHERE kitchen_id = ? AND status IN ('pending', 'accepted')
+         ORDER BY order_date ASC, id ASC`,
+      )
+      .bind(kitchenId)
+      .all();
+  }
+
+  const orders = ordersRows.results;
+  if (orders.length === 0) {
+    return { activeOrders: orders, merged: [] };
+  }
+
+  const orderIds = orders.map((o) => Number(o.id));
+  const ph = orderIds.map(() => '?').join(',');
+  const orderItems = await db
+    .prepare(`SELECT order_id, dish_id, dish_name, quantity FROM order_items WHERE order_id IN (${ph})`)
+    .bind(...orderIds)
+    .all<{ order_id: number; dish_id: number | null; dish_name: string; quantity: number }>();
+
+  const recipes = await db
+    .prepare('SELECT dish_id, ingredient_id, amount FROM dish_ingredients WHERE kitchen_id = ?')
+    .bind(kitchenId)
+    .all<{ dish_id: number; ingredient_id: number; amount: number }>();
+  const ings = await db
+    .prepare('SELECT id, name, unit, stock, stock_status, expires_at FROM ingredients WHERE kitchen_id = ?')
+    .bind(kitchenId)
+    .all<{
+      id: number;
+      name: string;
+      unit: string;
+      stock: number;
+      stock_status: string;
+      expires_at: string | null;
+    }>();
+  const reservations = await db
+    .prepare(
+      `SELECT order_id, ingredient_id, amount FROM stock_reservations
+       WHERE kitchen_id = ? AND status = 'reserved'`,
+    )
+    .bind(kitchenId)
+    .all<{ order_id: number; ingredient_id: number; amount: number }>();
+
+  const ingById = new Map(ings.results.map((i) => [Number(i.id), i]));
+  const recipesByDish = new Map<number, { ingredient_id: number; amount: number }[]>();
+  for (const r of recipes.results) {
+    const list = recipesByDish.get(Number(r.dish_id)) ?? [];
+    list.push(r);
+    recipesByDish.set(Number(r.dish_id), list);
+  }
+
+  // Track already-reserved amount per (orderId, ingId) and total active reservations per ingId
+  const reservedByOrderIng = new Map<string, number>();
+  const totalReservedByIng = new Map<number, number>();
+  for (const r of reservations.results) {
+    const amt = round1(Number(r.amount));
+    reservedByOrderIng.set(`${r.order_id}:${r.ingredient_id}`, amt);
+    totalReservedByIng.set(r.ingredient_id, round1((totalReservedByIng.get(r.ingredient_id) ?? 0) + amt));
+  }
+
+  // Track remaining unreserved stock across pending orders so two pending orders don't double-count the same pantry stock
+  const freeStockPool = new Map<number, number>();
+  for (const ing of ings.results) {
+    const isExpired = ing.expires_at != null && ing.expires_at.slice(0, 10) < today;
+    const free = isExpired ? 0 : Math.max(0, round1(Number(ing.stock) - (totalReservedByIng.get(ing.id) ?? 0)));
+    freeStockPool.set(Number(ing.id), free);
+  }
+
+  const orderById = new Map(orders.map((o) => [Number(o.id), o]));
+  const rawNeeds: RawProcurementNeed[] = [];
+
+  for (const oid of orderIds) {
+    const ord = orderById.get(oid)!;
+    const items = orderItems.results.filter((it) => Number(it.order_id) === oid);
+    const needByIng = new Map<number, { amount: number; dishes: Set<string> }>();
+    for (const it of items) {
+      if (it.dish_id == null) continue;
+      for (const r of recipesByDish.get(Number(it.dish_id)) ?? []) {
+        if (Number(r.amount) <= 0) continue;
+        const entry = needByIng.get(Number(r.ingredient_id)) ?? { amount: 0, dishes: new Set<string>() };
+        entry.amount = round1(entry.amount + Number(r.amount) * Number(it.quantity));
+        entry.dishes.add(it.dish_name);
+        needByIng.set(Number(r.ingredient_id), entry);
+      }
+    }
+
+    for (const [ingId, entry] of needByIng.entries()) {
+      const ing = ingById.get(ingId);
+      if (!ing) continue;
+      if (inventoryMode === 'smart') {
+        const st = normalizeStockStatus(ing.stock_status);
+        const isExpired = ing.expires_at != null && ing.expires_at.slice(0, 10) < today;
+        if (st === 'out' || st === 'low' || isExpired) {
+          rawNeeds.push({
+            ingredientId: ing.id,
+            name: ing.name,
+            amount: null,
+            unit: ing.unit || '适量',
+            orderId: oid,
+            dishNames: Array.from(entry.dishes),
+          });
+        }
+      } else if (inventoryMode === 'exact') {
+        if (ord.status === 'accepted') {
+          // Accepted instant orders already deducted stock; accepted future reservations use stock_reservations
+          if (ord.order_date <= today) continue;
+          const alreadyCovered = reservedByOrderIng.get(`${oid}:${ingId}`) ?? 0;
+          const shortfall = round1(Math.max(0, entry.amount - alreadyCovered));
+          if (shortfall > 0) {
+            rawNeeds.push({
+              ingredientId: ing.id,
+              name: ing.name,
+              amount: shortfall,
+              unit: ing.unit,
+              orderId: oid,
+              dishNames: Array.from(entry.dishes),
+            });
+          }
+        } else {
+          // Pending order: consume from freeStockPool, remainder goes to procurement
+          const avail = freeStockPool.get(ingId) ?? 0;
+          const used = round1(Math.min(avail, entry.amount));
+          freeStockPool.set(ingId, round1(Math.max(0, avail - used)));
+          const shortfall = round1(Math.max(0, entry.amount - used));
+          if (shortfall > 0) {
+            rawNeeds.push({
+              ingredientId: ing.id,
+              name: ing.name,
+              amount: shortfall,
+              unit: ing.unit,
+              orderId: oid,
+              dishNames: Array.from(entry.dishes),
+            });
+          }
+        }
+      }
+    }
+  }
+
+  return {
+    activeOrders: orders,
+    merged: mergeProcurementNeeds(rawNeeds),
+  };
+}
+
+app.get('/api/kitchens/:id/prep/recommendations', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const kitchen = await c.env.DB.prepare('SELECT link_ingredients, inventory_mode FROM kitchens WHERE id = ?')
+    .bind(kitchenId)
+    .first<{ link_ingredients: number; inventory_mode?: string }>();
+  if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
+
+  const inventoryMode = normalizeInventoryMode(
+    kitchen.inventory_mode,
+    Number(kitchen.link_ingredients ?? 1) !== 0,
+  );
+  const dishes = await c.env.DB.prepare(
+    'SELECT id, name, category_id, image_path, is_available, is_signature, prep_status FROM dishes WHERE kitchen_id = ? ORDER BY sort_order ASC, id ASC',
+  )
+    .bind(kitchenId)
+    .all<{
+      id: number;
+      name: string;
+      category_id: number | null;
+      image_path: string | null;
+      is_available: number;
+      is_signature: number;
+      prep_status: string;
+    }>();
+  const ingredients = await c.env.DB.prepare(
+    'SELECT id, name, unit, stock, alert_threshold, stock_status, expires_at FROM ingredients WHERE kitchen_id = ?',
+  )
+    .bind(kitchenId)
+    .all<{
+      id: number;
+      name: string;
+      unit: string;
+      stock: number;
+      alert_threshold: number;
+      stock_status: string;
+      expires_at: string | null;
+    }>();
+  const recipes = await c.env.DB.prepare(
+    'SELECT dish_id, ingredient_id, amount FROM dish_ingredients WHERE kitchen_id = ?',
+  )
+    .bind(kitchenId)
+    .all<{ dish_id: number; ingredient_id: number; amount: number }>();
+
+  const reservedByIngredient =
+    inventoryMode === 'exact' ? await getReservedStockMap(c.env.DB, kitchenId) : new Map<number, number>();
+  const today = todayBeijingDate();
+  const soonLimit = addDaysIso(today, 2);
+
+  const buckets = computePrepRecommendations({
+    inventoryMode,
+    dishes: dishes.results,
+    ingredients: ingredients.results,
+    recipes: recipes.results,
+    reservedByIngredient,
+    today,
+    soonLimit,
+  });
+
+  return c.json({
+    inventory_mode: inventoryMode,
+    ...buckets,
+  });
+});
+
+app.get('/api/kitchens/:id/shopping-list', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const kitchen = await c.env.DB.prepare('SELECT link_ingredients, inventory_mode FROM kitchens WHERE id = ?')
+    .bind(kitchenId)
+    .first<{ link_ingredients: number; inventory_mode?: string }>();
+  if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
+  const inventoryMode = normalizeInventoryMode(
+    kitchen.inventory_mode,
+    Number(kitchen.link_ingredients ?? 1) !== 0,
+  );
+
+  const savedRows = await c.env.DB.prepare(
+    'SELECT * FROM shopping_list_items WHERE kitchen_id = ? ORDER BY checked ASC, id DESC LIMIT 200',
+  )
+    .bind(kitchenId)
+    .all<Record<string, unknown>>();
+
+  const computed = await computeMultiOrderProcurementNeeds(c.env.DB, kitchenId, inventoryMode);
+
+  return c.json({
+    inventory_mode: inventoryMode,
+    active_order_count: computed.activeOrders.length,
+    merged_order_needs: computed.merged,
+    items: savedRows.results.map(mapShoppingItemRow),
+  });
+});
+
+app.post('/api/kitchens/:id/shopping-list/generate', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{ orderIds?: number[] }>().catch(() => ({ orderIds: undefined }));
+  const filterIds = Array.isArray(body.orderIds)
+    ? body.orderIds.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0)
+    : undefined;
+
+  const kitchen = await c.env.DB.prepare('SELECT link_ingredients, inventory_mode FROM kitchens WHERE id = ?')
+    .bind(kitchenId)
+    .first<{ link_ingredients: number; inventory_mode?: string }>();
+  if (!kitchen) return c.json({ error: 'kitchen_not_found' }, 404);
+  const inventoryMode = normalizeInventoryMode(
+    kitchen.inventory_mode,
+    Number(kitchen.link_ingredients ?? 1) !== 0,
+  );
+
+  const computed = await computeMultiOrderProcurementNeeds(c.env.DB, kitchenId, inventoryMode, filterIds);
+  const now = nowIso();
+
+  // Replace previous unchecked auto-generated order items cleanly so regeneration is idempotent
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `DELETE FROM shopping_list_items WHERE kitchen_id = ? AND source_type = 'order' AND checked = 0`,
+    ).bind(kitchenId),
+  ];
+
+  for (const item of computed.merged) {
+    const noteParts: string[] = [];
+    if (item.dish_names.length > 0) noteParts.push(`用于：${item.dish_names.join('、')}`);
+    if (item.unit_unmerged) noteParts.push('单位不同未强合并');
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO shopping_list_items
+           (kitchen_id, ingredient_id, name, amount, unit, source_type, source_order_ids, note, checked, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'order', ?, ?, 0, ?, ?, ?)`,
+      ).bind(
+        kitchenId,
+        item.ingredient_id,
+        item.name,
+        item.amount,
+        item.unit,
+        JSON.stringify(item.order_ids),
+        noteParts.join(' · '),
+        uid,
+        now,
+        now,
+      ),
+    );
+  }
+  await c.env.DB.batch(stmts);
+
+  const savedRows = await c.env.DB.prepare(
+    'SELECT * FROM shopping_list_items WHERE kitchen_id = ? ORDER BY checked ASC, id DESC LIMIT 200',
+  )
+    .bind(kitchenId)
+    .all<Record<string, unknown>>();
+
+  return c.json(
+    {
+      generated_count: computed.merged.length,
+      merged_order_needs: computed.merged,
+      items: savedRows.results.map(mapShoppingItemRow),
+    },
+    201,
+  );
+});
+
+app.post('/api/kitchens/:id/shopping-list/items', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{
+    name?: string;
+    amount?: number | null;
+    unit?: string;
+    note?: string;
+    ingredientId?: number | null;
+  }>();
+  const name = (body.name ?? '').trim().slice(0, 40);
+  if (!name) return c.json({ error: 'name_required' }, 400);
+  const amount =
+    body.amount != null && Number.isFinite(Number(body.amount)) && Number(body.amount) > 0
+      ? round1(Number(body.amount))
+      : null;
+  const unit = (body.unit ?? '').trim().slice(0, 12);
+  const note = (body.note ?? '').trim().slice(0, 120);
+  const now = nowIso();
+
+  const res = await c.env.DB.prepare(
+    `INSERT INTO shopping_list_items
+       (kitchen_id, ingredient_id, name, amount, unit, source_type, source_order_ids, note, checked, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'manual', '[]', ?, 0, ?, ?, ?)`,
+  )
+    .bind(kitchenId, body.ingredientId ?? null, name, amount, unit, note, uid, now, now)
+    .run();
+  const row = await c.env.DB.prepare('SELECT * FROM shopping_list_items WHERE id = ?')
+    .bind(res.meta.last_row_id)
+    .first<Record<string, unknown>>();
+  return c.json({ item: mapShoppingItemRow(row!) }, 201);
+});
+
+app.patch('/api/shopping-list/items/:itemId', async (c) => {
+  const uid = c.get('userId');
+  const itemId = Number(c.req.param('itemId'));
+  const existing = await c.env.DB.prepare('SELECT * FROM shopping_list_items WHERE id = ?')
+    .bind(itemId)
+    .first<Record<string, unknown>>();
+  if (!existing) return c.json({ error: 'shopping_item_not_found' }, 404);
+
+  const kitchenId = Number(existing.kitchen_id);
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{
+    checked?: boolean;
+    amount?: number | null;
+    unit?: string;
+    note?: string;
+    restock?: boolean;
+  }>();
+
+  const wasChecked = Number(existing.checked ?? 0) !== 0;
+  const nextChecked = body.checked !== undefined ? body.checked : wasChecked;
+  const nextAmount =
+    body.amount !== undefined
+      ? body.amount != null && Number(body.amount) > 0
+        ? round1(Number(body.amount))
+        : null
+      : existing.amount != null
+        ? Number(existing.amount)
+        : null;
+  const nextUnit = body.unit !== undefined ? body.unit.trim().slice(0, 12) : String(existing.unit ?? '');
+  const nextNote = body.note !== undefined ? body.note.trim().slice(0, 120) : String(existing.note ?? '');
+  const now = nowIso();
+
+  await c.env.DB.prepare(
+    `UPDATE shopping_list_items SET checked = ?, amount = ?, unit = ?, note = ?, updated_at = ? WHERE id = ?`,
+  )
+    .bind(nextChecked ? 1 : 0, nextAmount, nextUnit, nextNote, now, itemId)
+    .run();
+
+  // Optional 1-tap restock when checking off an item linked to an existing kitchen ingredient
+  let restocked = false;
+  if (!wasChecked && nextChecked && body.restock === true && existing.ingredient_id != null) {
+    const ingId = Number(existing.ingredient_id);
+    const ing = await c.env.DB.prepare('SELECT id, stock, alert_threshold FROM ingredients WHERE id = ? AND kitchen_id = ?')
+      .bind(ingId, kitchenId)
+      .first<{ id: number; stock: number; alert_threshold: number }>();
+    if (ing) {
+      if (nextAmount != null && nextAmount > 0) {
+        const newStock = round1(Number(ing.stock) + nextAmount);
+        await c.env.DB.batch([
+          c.env.DB.prepare('UPDATE ingredients SET stock = ?, stock_status = ? WHERE id = ?').bind(
+            newStock,
+            deriveStockStatusFromNumbers(newStock, Number(ing.alert_threshold ?? 0)),
+            ingId,
+          ),
+          c.env.DB.prepare(
+            `INSERT INTO stock_logs (kitchen_id, actor_id, ingredient_id, mode, change, balance, reason, created_at)
+             VALUES (?, ?, ?, 'delta', ?, ?, '采购清单入库', ?)`,
+          ).bind(kitchenId, uid, ingId, nextAmount, newStock, now),
+        ]);
+      } else {
+        await c.env.DB.prepare("UPDATE ingredients SET stock_status = 'in_stock' WHERE id = ?")
+          .bind(ingId)
+          .run();
+      }
+      restocked = true;
+    }
+  }
+
+  const updated = await c.env.DB.prepare('SELECT * FROM shopping_list_items WHERE id = ?')
+    .bind(itemId)
+    .first<Record<string, unknown>>();
+  return c.json({ item: mapShoppingItemRow(updated!), restocked });
+});
+
+app.delete('/api/shopping-list/items/:itemId', async (c) => {
+  const uid = c.get('userId');
+  const itemId = Number(c.req.param('itemId'));
+  const existing = await c.env.DB.prepare('SELECT kitchen_id FROM shopping_list_items WHERE id = ?')
+    .bind(itemId)
+    .first<{ kitchen_id: number }>();
+  if (!existing) return c.json({ error: 'shopping_item_not_found' }, 404);
+  const m = await getMembership(c.env.DB, Number(existing.kitchen_id), uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  await c.env.DB.prepare('DELETE FROM shopping_list_items WHERE id = ?').bind(itemId).run();
+  return c.json({ ok: true });
+});
+
+app.post('/api/kitchens/:id/shopping-list/clear-checked', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const res = await c.env.DB.prepare(
+    'DELETE FROM shopping_list_items WHERE kitchen_id = ? AND checked = 1',
+  )
+    .bind(kitchenId)
+    .run();
+  return c.json({ ok: true, deleted: Number(res.meta.changes ?? 0) });
 });
 
 app.onError((err, c) => {

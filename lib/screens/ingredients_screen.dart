@@ -17,6 +17,7 @@ class IngredientsScreen extends StatefulWidget {
 }
 
 class _IngredientsScreenState extends State<IngredientsScreen> {
+  Kitchen? _kitchen;
   List<Ingredient> _list = [];
   bool _loading = true;
   String? _error;
@@ -33,12 +34,59 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
       _error = null;
     });
     try {
-      final rows = await AppStateScope.read(context).backend.fetchIngredients(widget.kitchenId);
-      if (mounted) setState(() => _list = rows);
+      final backend = AppStateScope.read(context).backend;
+      final kitchen = await backend.fetchKitchen(widget.kitchenId);
+      final rows = await backend.fetchIngredients(widget.kitchenId);
+      if (mounted) {
+        setState(() {
+          _kitchen = kitchen;
+          _list = rows;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _quickChangeSmartStatus(Ingredient item) async {
+    final picked = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: Text('更新「${item.name}」余量状态'),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'in_stock'),
+            child: const Text('家里有（充足）'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'low'),
+            child: const Text('快用完（提醒补货）'),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.pop(ctx, 'out'),
+            child: const Text('没有了（自动进采购清单）'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'unknown'),
+            child: const Text('不确定'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+      ),
+    );
+    if (picked == null || picked == item.stockStatus || !mounted) return;
+    try {
+      await AppStateScope.read(context).backend.updateIngredientStatus(item.id, picked);
+      await _load();
+      if (mounted) showAppToast(context, '已更新「${item.name}」状态');
+    } catch (e) {
+      if (mounted) showAppToast(context, friendlyError(e), isError: true);
     }
   }
 
@@ -675,15 +723,42 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
                   ],
                 ),
                 const SizedBox(height: 3),
-                Text(
-                  item.isLow
-                      ? '剩 ${item.stockText}${item.unit} · 低于 ${item.alertText}${item.unit}'
-                      : '剩 ${item.stockText}${item.unit}',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    color: item.isLow ? AppColors.accent : AppColors.textSecondary,
+                if (_kitchen?.isSmartMode == true)
+                  Row(
+                    children: [
+                      SmallTag(
+                        label: item.stockStatusText,
+                        bg: item.stockStatus == 'out'
+                            ? AppColors.dangerBg
+                            : (item.stockStatus == 'low' ? AppColors.amberSoft : AppColors.oliveSoft),
+                        fg: item.stockStatus == 'out'
+                            ? AppColors.danger
+                            : (item.stockStatus == 'low' ? AppColors.amber : AppColors.olive),
+                      ),
+                    ],
+                  )
+                else ...[
+                  Text(
+                    item.isLow
+                        ? '剩 ${item.stockText}${item.unit} · 低于 ${item.alertText}${item.unit}'
+                        : '剩 ${item.stockText}${item.unit}',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: item.isLow ? AppColors.accent : AppColors.textSecondary,
+                    ),
                   ),
-                ),
+                  if (item.reservedStock > 0) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '预约已预留 ${item.reservedText}${item.unit} · 当前可用 ${item.availableText}${item.unit}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.amber,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
                 if (item.expiresAt != null) ...[
                   const SizedBox(height: 2),
                   Text(
@@ -700,35 +775,52 @@ class _IngredientsScreenState extends State<IngredientsScreen> {
               ],
             ),
           ),
-          GestureDetector(
-            onTap: () => _adjustStock(item, 'delta'),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.primary,
-                borderRadius: BorderRadius.circular(9),
+          if (_kitchen?.isSmartMode == true)
+            GestureDetector(
+              onTap: () => _quickChangeSmartStatus(item),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Text(
+                  '改状态',
+                  style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
               ),
-              child: const Text(
-                '添食材',
-                style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+            )
+          else ...[
+            GestureDetector(
+              onTap: () => _adjustStock(item, 'delta'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.primary,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Text(
+                  '添食材',
+                  style: TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
               ),
             ),
-          ),
-          const SizedBox(width: 6),
-          GestureDetector(
-            onTap: () => _adjustStock(item, 'recount'),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.surfaceSoft,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: const Text(
-                '改余量',
-                style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w500),
+            const SizedBox(width: 6),
+            GestureDetector(
+              onTap: () => _adjustStock(item, 'recount'),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceSoft,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const Text(
+                  '改余量',
+                  style: TextStyle(color: AppColors.textPrimary, fontSize: 12.5, fontWeight: FontWeight.w500),
+                ),
               ),
             ),
-          ),
+          ],
           IconButton(
             icon: const Icon(CupertinoIcons.ellipsis, size: 18, color: AppColors.textMuted),
             onPressed: () => _showMoreSheet(item),

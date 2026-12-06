@@ -299,15 +299,19 @@ class _CartScreenState extends State<CartScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                check.hasExpired && check.hasShortage
-                                    ? '部分食材已过期或不够，请调整或提醒购买'
-                                    : check.hasExpired
-                                        ? '部分食材已过期，请调整或提醒换新'
-                                        : '部分食材不够，请调整份数或提醒购买',
+                                !_isToday
+                                    ? '未来预约放行：部分食材目前不足，主厨接单后会自动汇总进采购清单提前备齐'
+                                    : (check.hasExpired && check.hasShortage
+                                        ? '部分食材已过期或不够，请调整或提醒购买'
+                                        : check.hasExpired
+                                            ? '部分食材已过期，请调整或提醒换新'
+                                            : '部分食材不够，请调整份数或提醒购买'),
                                 style: TextStyle(
-                                  fontSize: 14.5,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
-                                  color: check.hasExpired ? AppColors.danger : AppColors.accent,
+                                  color: !_isToday
+                                      ? AppColors.amber
+                                      : (check.hasExpired ? AppColors.danger : AppColors.accent),
                                 ),
                               ),
                               const SizedBox(height: 8),
@@ -521,11 +525,11 @@ class _CartScreenState extends State<CartScreen> {
                       SizedBox(
                         width: 150,
                         child: PrimaryPillButton(
-                          label: check.ok
-                              ? '发送点单'
+                          label: (check.ok || !_isToday)
+                              ? (_isToday ? '发送点单' : '发送预约')
                               : (check.hasExpired ? '食材已过期' : '食材不够'),
                           loading: _submitting,
-                          onPressed: check.ok ? () => _submit(entries) : null,
+                          onPressed: (check.ok || !_isToday) ? () => _submit(entries) : null,
                         ),
                       ),
                     ],

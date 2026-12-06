@@ -72,6 +72,10 @@ const Map<String, String> _rpcErrors = {
   'ai_draft_not_found': '找不到这条草稿',
   'ai_drafts_required': '请至少保留一道有效菜品再确认加入菜单',
   'ai_too_many_drafts': '单次最多确认 20 道菜品',
+  'invalid_inventory_mode': '库存模式参数无效',
+  'invalid_prep_status': '菜品备菜状态无效',
+  'invalid_stock_status': '食材余量状态无效',
+  'shopping_item_not_found': '找不到这条采购项',
 };
 
 String friendlyError(Object error) {

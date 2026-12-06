@@ -13,6 +13,7 @@ import 'ingredients_screen.dart';
 import 'kitchen_form_screen.dart';
 import 'members_screen.dart';
 import 'menu_screen.dart';
+import 'prep_shopping_screen.dart';
 import 'stats_screen.dart';
 
 class ManageScreen extends StatefulWidget {
@@ -122,18 +123,40 @@ class _ManageScreenState extends State<ManageScreen> {
     }
   }
 
-  Future<void> _toggleLinkIngredients(bool value) async {
+  Future<void> _switchInventoryMode() async {
     final kitchen = _kitchen;
     if (kitchen == null || !kitchen.isOwner) return;
-    setState(() => _kitchen = kitchen.copyWith(linkIngredients: value));
+    final picked = await showCupertinoModalPopup<String>(
+      context: context,
+      builder: (ctx) => CupertinoActionSheet(
+        title: const Text('选择库存管理模式'),
+        message: const Text('新厨房推荐轻量模式；随时可在三种模式间切换，不丢数据。'),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'light'),
+            child: const Text('轻量模式 · 手动标可做/需买菜（推荐）'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'smart'),
+            child: const Text('智能模式 · 食材标有/快用完/没有'),
+          ),
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(ctx, 'exact'),
+            child: const Text('精确模式 · 数值余量、预约预留与核销'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('取消'),
+        ),
+      ),
+    );
+    if (picked == null || picked == kitchen.inventoryMode || !mounted) return;
     try {
-      final updated = await AppStateScope.read(context).backend.updateKitchen(
-            kitchen.id,
-            name: kitchen.name,
-            description: kitchen.description,
-            isPublic: kitchen.isPublic,
-            linkIngredients: value,
-          );
+      final updated = await AppStateScope.read(context)
+          .backend
+          .updateKitchenInventoryMode(kitchen.id, picked);
       if (!mounted) return;
       setState(
         () => _kitchen = updated.copyWith(
@@ -143,11 +166,9 @@ class _ManageScreenState extends State<ManageScreen> {
           isOwner: kitchen.isOwner,
         ),
       );
-      showAppToast(context, value ? '已开启菜单与食材关联' : '已关闭菜单与食材关联');
+      showAppToast(context, '已切换为「${updated.inventoryModeText}」');
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _kitchen = kitchen);
-      showAppToast(context, friendlyError(e), isError: true);
+      if (mounted) showAppToast(context, friendlyError(e), isError: true);
     }
   }
 
@@ -337,31 +358,32 @@ class _ManageScreenState extends State<ManageScreen> {
                           },
                         ),
                         const Divider(indent: 56),
-                        ListTile(
-                          leading: Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: AppColors.surfaceSoft,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: const Icon(CupertinoIcons.link, color: AppColors.textPrimary, size: 17),
-                          ),
-                          title: const Text(
-                            '菜单与食材关联',
-                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-                          ),
-                          subtitle: Text(
-                            (kitchen?.linkIngredients ?? true)
-                                ? '食材过期或不足时在菜单提示'
-                                : '已关闭，点菜不校验家里食材余量与保质期',
-                            style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                          ),
-                          trailing: CupertinoSwitch(
-                            value: kitchen?.linkIngredients ?? true,
-                            activeTrackColor: AppColors.primary,
-                            onChanged: kitchen?.isOwner == true ? _toggleLinkIngredients : null,
-                          ),
+                        _navRow(
+                          icon: CupertinoIcons.cart,
+                          title: '智能备菜与采购清单',
+                          subtitle: '今日可做推荐 · 临期优先 · 多订单合并采购',
+                          onTap: () async {
+                            await pushCupertino(
+                              context,
+                              PrepShoppingScreen(kitchenId: widget.kitchenId),
+                            );
+                            _load();
+                          },
+                        ),
+                        const Divider(indent: 56),
+                        _navRow(
+                          icon: CupertinoIcons.slider_horizontal_3,
+                          title: '库存管理模式',
+                          subtitle: kitchen != null
+                              ? '${kitchen.inventoryModeText} · ${kitchen.inventoryModeSubtitle}'
+                              : '轻量 / 智能 / 精确三模式',
+                          onTap: () {
+                            if (kitchen?.isOwner == true) {
+                              _switchInventoryMode();
+                            } else {
+                              showAppToast(context, '仅厨房主人可切换库存模式');
+                            }
+                          },
                         ),
                         const Divider(indent: 56),
                         _navRow(

@@ -23,6 +23,7 @@ class Kitchen {
   final String openStatus; // open | reservation | closed
   final String bookingHours;
   final String menuStyle; // list | card
+  final String inventoryMode; // light | smart | exact
   final bool isPublic;
   final bool linkIngredients;
   final DateTime createdAt;
@@ -46,6 +47,7 @@ class Kitchen {
     this.openStatus = 'open',
     this.bookingHours = '',
     this.menuStyle = 'list',
+    this.inventoryMode = 'exact',
     this.isPublic = true,
     this.linkIngredients = true,
     required this.createdAt,
@@ -54,6 +56,22 @@ class Kitchen {
     this.myNickname,
     this.isOwner = false,
   });
+
+  bool get isLightMode => inventoryMode == 'light' || !linkIngredients;
+  bool get isSmartMode => inventoryMode == 'smart';
+  bool get isExactMode => !isLightMode && !isSmartMode;
+
+  String get inventoryModeText {
+    if (isLightMode) return '轻量模式';
+    if (isSmartMode) return '智能模式';
+    return '精确模式';
+  }
+
+  String get inventoryModeSubtitle {
+    if (isLightMode) return '手动标记菜品可做/需买菜，不强制记录克数';
+    if (isSmartMode) return '食材仅标有/快用完/没有，自动推荐今日可做菜';
+    return '精确追踪余量、预约预留与出餐自动核销';
+  }
 
   bool get isOpenNow => openStatus == 'open';
   bool get isReservationOnly => openStatus == 'reservation';
@@ -105,6 +123,7 @@ class Kitchen {
     String? openStatus,
     String? bookingHours,
     String? menuStyle,
+    String? inventoryMode,
     bool? isPublic,
     bool? linkIngredients,
     int? memberId,
@@ -112,6 +131,10 @@ class Kitchen {
     String? myNickname,
     bool? isOwner,
   }) {
+    final nextMode = inventoryMode ??
+        (linkIngredients != null
+            ? (linkIngredients ? (this.inventoryMode == 'light' ? 'exact' : this.inventoryMode) : 'light')
+            : this.inventoryMode);
     return Kitchen(
       id: id,
       ownerId: ownerId,
@@ -125,8 +148,9 @@ class Kitchen {
       openStatus: openStatus ?? this.openStatus,
       bookingHours: bookingHours ?? this.bookingHours,
       menuStyle: menuStyle ?? this.menuStyle,
+      inventoryMode: nextMode,
       isPublic: isPublic ?? this.isPublic,
-      linkIngredients: linkIngredients ?? this.linkIngredients,
+      linkIngredients: nextMode != 'light',
       createdAt: createdAt,
       memberId: memberId ?? this.memberId,
       role: role ?? this.role,
@@ -143,6 +167,11 @@ class Kitchen {
     String? currentUserId,
   }) {
     final ownerId = (json['owner_id'] ?? '').toString();
+    final linkIng = json['link_ingredients'] != false;
+    final rawMode = (json['inventory_mode'] ?? '').toString().trim().toLowerCase();
+    final invMode = (rawMode == 'light' || rawMode == 'smart' || rawMode == 'exact')
+        ? rawMode
+        : (linkIng ? 'exact' : 'light');
     return Kitchen(
       id: (json['id'] as num).toInt(),
       ownerId: ownerId,
@@ -156,8 +185,9 @@ class Kitchen {
       openStatus: (json['open_status'] ?? 'open').toString(),
       bookingHours: (json['booking_hours'] ?? '').toString(),
       menuStyle: (json['menu_style'] ?? 'list').toString(),
+      inventoryMode: invMode,
       isPublic: json['is_public'] != false,
-      linkIngredients: json['link_ingredients'] != false,
+      linkIngredients: invMode != 'light',
       createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ??
           DateTime.now(),
       memberId: memberId,
@@ -355,6 +385,7 @@ class Dish {
   final bool isRecipePublic;
   final bool isAvailable;
   final bool isSignature;
+  final String prepStatus; // ready | need_buy | reservation | unavailable
   final int sortOrder;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -373,10 +404,24 @@ class Dish {
     this.isRecipePublic = true,
     this.isAvailable = true,
     this.isSignature = false,
+    this.prepStatus = 'ready',
     this.sortOrder = 0,
     this.createdAt,
     this.updatedAt,
   });
+
+  String get prepStatusText {
+    switch (prepStatus) {
+      case 'need_buy':
+        return '需买菜';
+      case 'reservation':
+        return '接受预约';
+      case 'unavailable':
+        return '暂不可做';
+      default:
+        return '今日可做';
+    }
+  }
 
   String get initial => name.trim().isEmpty ? '菜' : name.trim().substring(0, 1);
 
@@ -401,6 +446,7 @@ class Dish {
     bool? isRecipePublic,
     bool? isAvailable,
     bool? isSignature,
+    String? prepStatus,
     int? sortOrder,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -419,6 +465,7 @@ class Dish {
       isRecipePublic: isRecipePublic ?? this.isRecipePublic,
       isAvailable: isAvailable ?? this.isAvailable,
       isSignature: isSignature ?? this.isSignature,
+      prepStatus: prepStatus ?? this.prepStatus,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -454,6 +501,7 @@ class Dish {
       isRecipePublic: json['is_recipe_public'] != false,
       isAvailable: json['is_available'] != false,
       isSignature: json['is_signature'] == true || json['is_signature'] == 1,
+      prepStatus: (json['prep_status'] ?? 'ready').toString(),
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
       createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()),
       updatedAt: DateTime.tryParse((json['updated_at'] ?? '').toString()),
@@ -474,7 +522,9 @@ class Ingredient {
   final String name;
   final String unit;
   final double stock;
+  final double reservedStock;
   final double alertThreshold;
+  final String stockStatus; // in_stock | low | out | unknown
   final DateTime? expiresAt;
   final int sortOrder;
 
@@ -484,12 +534,31 @@ class Ingredient {
     required this.name,
     required this.unit,
     required this.stock,
+    this.reservedStock = 0,
     this.alertThreshold = 0,
+    this.stockStatus = 'in_stock',
     this.expiresAt,
     this.sortOrder = 0,
   });
 
-  bool get isLow => alertThreshold > 0 && stock <= alertThreshold;
+  double get availableStock => (stock - reservedStock) < 0 ? 0 : (stock - reservedStock);
+  String get reservedText => _formatNum(reservedStock);
+  String get availableText => _formatNum(availableStock);
+
+  String get stockStatusText {
+    switch (stockStatus) {
+      case 'low':
+        return '快用完';
+      case 'out':
+        return '没有了';
+      case 'unknown':
+        return '不确定';
+      default:
+        return '家里有';
+    }
+  }
+
+  bool get isLow => stockStatus == 'low' || (alertThreshold > 0 && availableStock <= alertThreshold);
 
   int? get daysUntilExpiry {
     final exp = expiresAt;
@@ -535,7 +604,9 @@ class Ingredient {
     String? name,
     String? unit,
     double? stock,
+    double? reservedStock,
     double? alertThreshold,
+    String? stockStatus,
     DateTime? expiresAt,
     bool clearExpiresAt = false,
     int? sortOrder,
@@ -546,20 +617,30 @@ class Ingredient {
       name: name ?? this.name,
       unit: unit ?? this.unit,
       stock: stock ?? this.stock,
+      reservedStock: reservedStock ?? this.reservedStock,
       alertThreshold: alertThreshold ?? this.alertThreshold,
+      stockStatus: stockStatus ?? this.stockStatus,
       expiresAt: clearExpiresAt ? null : (expiresAt ?? this.expiresAt),
       sortOrder: sortOrder ?? this.sortOrder,
     );
   }
 
   factory Ingredient.fromJson(Map<String, dynamic> json) {
+    final st = (json['stock'] as num?)?.toDouble() ?? 0;
+    final alert = (json['alert_threshold'] as num?)?.toDouble() ?? 0;
+    final rawStatus = (json['stock_status'] ?? '').toString().trim().toLowerCase();
+    final derivedStatus = (rawStatus == 'in_stock' || rawStatus == 'low' || rawStatus == 'out' || rawStatus == 'unknown')
+        ? rawStatus
+        : (st <= 0 ? 'out' : (alert > 0 && st <= alert ? 'low' : 'in_stock'));
     return Ingredient(
       id: (json['id'] as num).toInt(),
       kitchenId: (json['kitchen_id'] as num).toInt(),
       name: (json['name'] ?? '').toString(),
       unit: (json['unit'] ?? '份').toString(),
-      stock: (json['stock'] as num?)?.toDouble() ?? 0,
-      alertThreshold: (json['alert_threshold'] as num?)?.toDouble() ?? 0,
+      stock: st,
+      reservedStock: (json['reserved_stock'] as num?)?.toDouble() ?? 0,
+      alertThreshold: alert,
+      stockStatus: derivedStatus,
       expiresAt: DateTime.tryParse((json['expires_at'] ?? '').toString()),
       sortOrder: (json['sort_order'] as num?)?.toInt() ?? 0,
     );
@@ -1058,8 +1139,17 @@ class OrderAvailabilityCheck {
 class AcceptOrderResult {
   final bool ok;
   final List<DishShortageDetail> problems;
+  final bool isReservation;
+  final int reservedCount;
+  final int shoppingAdded;
 
-  const AcceptOrderResult({required this.ok, this.problems = const []});
+  const AcceptOrderResult({
+    required this.ok,
+    this.problems = const [],
+    this.isReservation = false,
+    this.reservedCount = 0,
+    this.shoppingAdded = 0,
+  });
 }
 
 class DishRating {
@@ -1426,6 +1516,236 @@ class AiConfirmResult {
     this.createdDishes = const [],
     this.createdCategories = const [],
     this.linkedRecipeCount = 0,
+  });
+}
+
+// ---------- Phase 4: Prep Recommendations & Multi-Order Procurement Models ----------
+
+class PrepMissingIngredient {
+  final int ingredientId;
+  final String name;
+  final double? shortAmount;
+  final String unit;
+
+  const PrepMissingIngredient({
+    required this.ingredientId,
+    required this.name,
+    this.shortAmount,
+    this.unit = '',
+  });
+
+  factory PrepMissingIngredient.fromJson(Map<String, dynamic> json) {
+    return PrepMissingIngredient(
+      ingredientId: (json['ingredient_id'] as num?)?.toInt() ?? 0,
+      name: (json['name'] ?? '').toString(),
+      shortAmount: (json['short'] as num?)?.toDouble(),
+      unit: (json['unit'] ?? '').toString(),
+    );
+  }
+}
+
+class PrepRecommendationItem {
+  final int dishId;
+  final String dishName;
+  final String? imagePath;
+  final bool isSignature;
+  final String prepStatus;
+  final String bucket; // expiring_priority | can_make_now | almost_ready | need_buy
+  final String reason;
+  final int? canMake;
+  final List<PrepMissingIngredient> missingIngredients;
+
+  const PrepRecommendationItem({
+    required this.dishId,
+    required this.dishName,
+    this.imagePath,
+    this.isSignature = false,
+    this.prepStatus = 'ready',
+    required this.bucket,
+    this.reason = '',
+    this.canMake,
+    this.missingIngredients = const [],
+  });
+
+  factory PrepRecommendationItem.fromJson(Map<String, dynamic> json) {
+    final rawMissing = (json['missing_ingredients'] as List?) ?? const [];
+    return PrepRecommendationItem(
+      dishId: (json['dish_id'] as num).toInt(),
+      dishName: (json['dish_name'] ?? '').toString(),
+      imagePath: json['image_path']?.toString(),
+      isSignature: json['is_signature'] == true || json['is_signature'] == 1,
+      prepStatus: (json['prep_status'] ?? 'ready').toString(),
+      bucket: (json['bucket'] ?? 'can_make_now').toString(),
+      reason: (json['reason'] ?? '').toString(),
+      canMake: (json['can_make'] as num?)?.toInt(),
+      missingIngredients: rawMissing
+          .whereType<Map>()
+          .map((e) => PrepMissingIngredient.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+    );
+  }
+}
+
+class PrepRecommendations {
+  final String inventoryMode;
+  final List<PrepRecommendationItem> expiringPriority;
+  final List<PrepRecommendationItem> canMakeNow;
+  final List<PrepRecommendationItem> almostReady;
+  final List<PrepRecommendationItem> needBuy;
+
+  const PrepRecommendations({
+    this.inventoryMode = 'exact',
+    this.expiringPriority = const [],
+    this.canMakeNow = const [],
+    this.almostReady = const [],
+    this.needBuy = const [],
+  });
+
+  bool get isEmpty =>
+      expiringPriority.isEmpty && canMakeNow.isEmpty && almostReady.isEmpty && needBuy.isEmpty;
+
+  factory PrepRecommendations.fromJson(Map<String, dynamic> json) {
+    List<PrepRecommendationItem> parseList(dynamic raw) {
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map>()
+          .map((e) => PrepRecommendationItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList();
+    }
+
+    return PrepRecommendations(
+      inventoryMode: (json['inventory_mode'] ?? 'exact').toString(),
+      expiringPriority: parseList(json['expiring_priority']),
+      canMakeNow: parseList(json['can_make_now']),
+      almostReady: parseList(json['almost_ready']),
+      needBuy: parseList(json['need_buy']),
+    );
+  }
+}
+
+class MergedProcurementItem {
+  final String key;
+  final int? ingredientId;
+  final String name;
+  final double? amount;
+  final String unit;
+  final List<int> orderIds;
+  final List<String> dishNames;
+  final bool unitUnmerged;
+
+  const MergedProcurementItem({
+    required this.key,
+    this.ingredientId,
+    required this.name,
+    this.amount,
+    this.unit = '',
+    this.orderIds = const [],
+    this.dishNames = const [],
+    this.unitUnmerged = false,
+  });
+
+  String get quantityText {
+    if (amount == null || amount! <= 0) return unit.isNotEmpty ? unit : '适量';
+    return '${_formatNum(amount!)}$unit';
+  }
+
+  factory MergedProcurementItem.fromJson(Map<String, dynamic> json) {
+    return MergedProcurementItem(
+      key: (json['key'] ?? '').toString(),
+      ingredientId: (json['ingredient_id'] as num?)?.toInt(),
+      name: (json['name'] ?? '').toString(),
+      amount: (json['amount'] as num?)?.toDouble(),
+      unit: (json['unit'] ?? '').toString(),
+      orderIds: ((json['order_ids'] as List?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      dishNames: ((json['dish_names'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      unitUnmerged: json['unit_unmerged'] == true,
+    );
+  }
+}
+
+class ShoppingListItem {
+  final int id;
+  final int kitchenId;
+  final int? ingredientId;
+  final String name;
+  final double? amount;
+  final String unit;
+  final String sourceType; // manual | order | shortage
+  final List<int> sourceOrderIds;
+  final String note;
+  final bool checked;
+
+  const ShoppingListItem({
+    required this.id,
+    required this.kitchenId,
+    this.ingredientId,
+    required this.name,
+    this.amount,
+    this.unit = '',
+    this.sourceType = 'manual',
+    this.sourceOrderIds = const [],
+    this.note = '',
+    this.checked = false,
+  });
+
+  String get quantityText {
+    if (amount == null || amount! <= 0) return unit.isNotEmpty ? unit : '';
+    return '${_formatNum(amount!)}$unit';
+  }
+
+  ShoppingListItem copyWith({
+    double? amount,
+    String? unit,
+    String? note,
+    bool? checked,
+  }) {
+    return ShoppingListItem(
+      id: id,
+      kitchenId: kitchenId,
+      ingredientId: ingredientId,
+      name: name,
+      amount: amount ?? this.amount,
+      unit: unit ?? this.unit,
+      sourceType: sourceType,
+      sourceOrderIds: sourceOrderIds,
+      note: note ?? this.note,
+      checked: checked ?? this.checked,
+    );
+  }
+
+  factory ShoppingListItem.fromJson(Map<String, dynamic> json) {
+    return ShoppingListItem(
+      id: (json['id'] as num).toInt(),
+      kitchenId: (json['kitchen_id'] as num).toInt(),
+      ingredientId: (json['ingredient_id'] as num?)?.toInt(),
+      name: (json['name'] ?? '').toString(),
+      amount: (json['amount'] as num?)?.toDouble(),
+      unit: (json['unit'] ?? '').toString(),
+      sourceType: (json['source_type'] ?? 'manual').toString(),
+      sourceOrderIds: ((json['source_order_ids'] as List?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      note: (json['note'] ?? '').toString(),
+      checked: json['checked'] == true || json['checked'] == 1,
+    );
+  }
+}
+
+class ShoppingListBundle {
+  final String inventoryMode;
+  final int activeOrderCount;
+  final List<MergedProcurementItem> mergedOrderNeeds;
+  final List<ShoppingListItem> items;
+
+  const ShoppingListBundle({
+    this.inventoryMode = 'exact',
+    this.activeOrderCount = 0,
+    this.mergedOrderNeeds = const [],
+    this.items = const [],
   });
 }
 

@@ -101,7 +101,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       } else {
         await AppStateScope.read(context).refreshBadges();
         await _load();
-        if (mounted) showAppToast(context, '已开始制作，食材已扣除');
+        if (mounted) {
+          final msg = res.isReservation
+              ? (res.shoppingAdded > 0
+                  ? '已接预约单，预留 ${res.reservedCount} 项并将 ${res.shoppingAdded} 项缺料加入采购清单'
+                  : '已接预约单，已为你预留所需食材')
+              : (res.shoppingAdded > 0
+                  ? '已接单，${res.shoppingAdded} 项缺料已加入采购清单'
+                  : '已开始制作');
+          showAppToast(context, msg);
+        }
       }
     } catch (e) {
       if (mounted) showAppToast(context, friendlyError(e), isError: true);

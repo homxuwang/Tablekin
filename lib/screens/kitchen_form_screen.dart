@@ -31,8 +31,8 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
   String _themeId = 'retro_bistro';
   String _openStatus = 'open';
   String _menuStyle = 'list';
+  String _inventoryMode = 'light'; // New kitchens default to lightweight mode
   bool _isPublic = false;
-  bool _linkIngredients = true;
   bool _saving = false;
   bool _uploadingCover = false;
   String? _error;
@@ -51,8 +51,8 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
     _themeId = widget.existing?.themeId ?? 'retro_bistro';
     _openStatus = widget.existing?.openStatus ?? 'open';
     _menuStyle = widget.existing?.menuStyle ?? 'list';
+    _inventoryMode = widget.existing?.inventoryMode ?? 'light';
     _isPublic = widget.existing?.isPublic ?? AppConfig.enablePublicKitchens;
-    _linkIngredients = widget.existing?.linkIngredients ?? true;
     _coverPath = widget.existing?.coverPath;
 
     if (_coverPath != null && _coverPath!.isNotEmpty) {
@@ -143,7 +143,8 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
           name: name,
           description: _descCtrl.text.trim(),
           isPublic: _isPublic,
-          linkIngredients: _linkIngredients,
+          linkIngredients: _inventoryMode != 'light',
+          inventoryMode: _inventoryMode,
           coverPath: _coverCleared ? null : _coverPath,
           clearCover: _coverCleared,
           themeId: _themeId,
@@ -167,8 +168,9 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
           openStatus: _openStatus,
           bookingHours: _bookingHoursCtrl.text.trim(),
           menuStyle: _menuStyle,
+          inventoryMode: _inventoryMode,
           isPublic: _isPublic,
-          linkIngredients: _linkIngredients,
+          linkIngredients: _inventoryMode != 'light',
           nickname: _nickCtrl.text.trim(),
         );
         await state.refreshBadges();
@@ -517,28 +519,42 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                     ],
                   ),
                 const Divider(height: 24),
-                Row(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('菜单与食材关联', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                          const SizedBox(height: 3),
-                          Text(
-                            _linkIngredients
-                                ? '开启后，食材过期或不足时在菜单提示'
-                                : '关闭后，菜单不校验家里食材余量与保质期',
-                            style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                          ),
-                        ],
-                      ),
+                    const Text('库存与备菜模式', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 3),
+                    Text(
+                      _inventoryMode == 'light'
+                          ? '轻量模式（新厨房推荐）：不强制维护克数，手动标可做/需买菜'
+                          : _inventoryMode == 'smart'
+                              ? '智能模式：食材仅标有/快用完/没有，自动推荐今日可做菜'
+                              : '精确模式：精确追踪余量、未来预约预留与出餐自动核销',
+                      style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                     ),
-                    const SizedBox(width: 12),
-                    CupertinoSwitch(
-                      value: _linkIngredients,
-                      activeTrackColor: AppColors.primary,
-                      onChanged: (v) => setState(() => _linkIngredients = v),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CupertinoSlidingSegmentedControl<String>(
+                        groupValue: _inventoryMode,
+                        children: const {
+                          'light': Padding(
+                            padding: EdgeInsets.symmetric(vertical: 6),
+                            child: Text('轻量', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          ),
+                          'smart': Padding(
+                            padding: EdgeInsets.symmetric(vertical: 6),
+                            child: Text('智能', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          ),
+                          'exact': Padding(
+                            padding: EdgeInsets.symmetric(vertical: 6),
+                            child: Text('精确', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          ),
+                        },
+                        onValueChanged: (v) {
+                          if (v != null) setState(() => _inventoryMode = v);
+                        },
+                      ),
                     ),
                   ],
                 ),

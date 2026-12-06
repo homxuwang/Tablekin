@@ -36,6 +36,8 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   final List<AppNotification> _notifications = [];
   final List<DishRating> _ratings = [];
   final List<AiMenuBatch> _aiBatches = [];
+  final List<ShoppingListItem> _shoppingItems = [];
+  final Map<int, Map<int, double>> _reservationsByOrder = {}; // orderId -> { ingId: amount }
   int _aiUsedToday = 0;
   final Map<String, Uint8List> _uploadedImages = {};
   final Map<String, String> _uploadedDataUris = {};
@@ -738,6 +740,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     String openStatus = 'open',
     String bookingHours = '',
     String menuStyle = 'list',
+    String? inventoryMode,
     bool isPublic = false,
     bool linkIngredients = true,
     String nickname = '',
@@ -747,6 +750,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     final id = _nextId();
     final now = DateTime.now();
     final cleanCover = (coverPath != null && coverPath.isNotEmpty) ? coverPath : null;
+    final resolvedMode = inventoryMode ?? (linkIngredients ? 'exact' : 'light');
     final kitchen = Kitchen(
       id: id,
       ownerId: _user.id,
@@ -760,8 +764,9 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       openStatus: openStatus,
       bookingHours: bookingHours.trim(),
       menuStyle: menuStyle,
+      inventoryMode: resolvedMode,
       isPublic: isPublic,
-      linkIngredients: linkIngredients,
+      linkIngredients: resolvedMode != 'light',
       createdAt: now,
       role: 'owner',
       myNickname: nickname.trim().isEmpty ? '主厨' : nickname.trim(),
@@ -812,6 +817,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     required String description,
     required bool isPublic,
     bool? linkIngredients,
+    String? inventoryMode,
     String? coverPath,
     bool clearCover = false,
     String? avatarPath,
@@ -830,6 +836,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       description: description.trim(),
       isPublic: isPublic,
       linkIngredients: linkIngredients,
+      inventoryMode: inventoryMode,
       coverPath: coverPath,
       clearCover: clearCover,
       avatarPath: avatarPath,
@@ -845,6 +852,22 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     if (clearCover || coverPath != null) {
       await _persistKitchenCover(kitchenId, updated.coverPath);
     }
+    _notify();
+    final m = _members.where((e) => e.kitchenId == kitchenId && e.userId == _user.id).firstOrNull;
+    return updated.copyWith(
+      memberId: m?.id,
+      role: m?.role,
+      myNickname: m?.nickname,
+      isOwner: m?.role == 'owner' || updated.ownerId == _user.id,
+    );
+  }
+
+  @override
+  Future<Kitchen> updateKitchenInventoryMode(int kitchenId, String inventoryMode) async {
+    final idx = _kitchens.indexWhere((k) => k.id == kitchenId);
+    if (idx < 0) throw Exception('kitchen_not_found');
+    final updated = _kitchens[idx].copyWith(inventoryMode: inventoryMode);
+    _kitchens[idx] = updated;
     _notify();
     final m = _members.where((e) => e.kitchenId == kitchenId && e.userId == _user.id).firstOrNull;
     return updated.copyWith(
@@ -1598,9 +1621,12 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     if (order.status != 'pending') throw Exception('order_not_pending');
 
     final kitchen = _kitchens.where((k) => k.id == order.kitchenId).firstOrNull;
-    final linkIngredients = kitchen?.linkIngredients ?? true;
+    final mode = kitchen?.inventoryMode ?? ((kitchen?.linkIngredients ?? true) ? 'exact' : 'light');
+    final isFuture = order.orderDate.compareTo(todayDateString()) > 0;
+    var reservedCount = 0;
+    var shoppingAdded = 0;
 
-    if (linkIngredients) {
+    if (mode != 'light') {
       final wanted = <int, int>{};
       for (final item in order.items) {
         if (item.dishId != null) {
@@ -1611,45 +1637,104 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       final kitchenIngredients = _ingredients.where((i) => i.kitchenId == order.kitchenId).toList();
       final kitchenRecipes = _recipes.where((r) => r.kitchenId == order.kitchenId).toList();
 
-      final check = checkOrderAvailability(
-        kitchenDishes,
-        kitchenIngredients,
-        kitchenRecipes,
-        wanted,
-        linkIngredients: true,
-      );
-      if (!check.ok) {
-        return AcceptOrderResult(ok: false, problems: check.problems);
-      }
-
-      // Deduct stock atomically
-      final deductByIng = <int, double>{};
+      final needByIng = <int, double>{};
       for (final r in kitchenRecipes) {
         final qty = wanted[r.dishId] ?? 0;
-        if (qty > 0) {
-          deductByIng[r.ingredientId] = (deductByIng[r.ingredientId] ?? 0) + r.amount * qty;
+        if (qty > 0 && r.amount > 0) {
+          needByIng[r.ingredientId] = round1((needByIng[r.ingredientId] ?? 0) + r.amount * qty);
         }
       }
-      deductByIng.forEach((ingId, amount) {
-        final iIdx = _ingredients.indexWhere((i) => i.id == ingId);
-        if (iIdx >= 0) {
-          final ing = _ingredients[iIdx];
-          final after = round1(ing.stock - amount);
-          _ingredients[iIdx] = ing.copyWith(stock: after);
-          _stockLogs.insert(
-            0,
-            StockLog(
-              id: _nextId(),
-              ingredientId: ingId,
-              mode: 'order',
-              change: -round1(amount),
-              balance: after,
-              reason: '做菜用掉（${order.dinerName}点的）',
-              createdAt: DateTime.now(),
-            ),
-          );
+
+      if (mode == 'smart') {
+        for (final entry in needByIng.entries) {
+          final ing = kitchenIngredients.where((i) => i.id == entry.key).firstOrNull;
+          if (ing != null && (ing.stockStatus == 'out' || ing.isExpired)) {
+            _shoppingItems.insert(
+              0,
+              ShoppingListItem(
+                id: _nextId(),
+                kitchenId: order.kitchenId,
+                ingredientId: ing.id,
+                name: ing.name,
+                unit: ing.unit,
+                sourceType: 'order',
+                sourceOrderIds: [orderId],
+                note: '来自${order.dinerName}的点单',
+              ),
+            );
+            shoppingAdded++;
+          }
         }
-      });
+      } else if (mode == 'exact' && isFuture) {
+        final resMap = <int, double>{};
+        for (final entry in needByIng.entries) {
+          final iIdx = _ingredients.indexWhere((i) => i.id == entry.key);
+          if (iIdx < 0) continue;
+          final ing = _ingredients[iIdx];
+          final avail = ing.availableStock;
+          final toReserve = round1(min(avail, entry.value));
+          final shortAmt = round1(max(0.0, entry.value - toReserve));
+          if (toReserve > 0) {
+            resMap[ing.id] = toReserve;
+            _ingredients[iIdx] = ing.copyWith(reservedStock: round1(ing.reservedStock + toReserve));
+            reservedCount++;
+          }
+          if (shortAmt > 0) {
+            _shoppingItems.insert(
+              0,
+              ShoppingListItem(
+                id: _nextId(),
+                kitchenId: order.kitchenId,
+                ingredientId: ing.id,
+                name: ing.name,
+                amount: shortAmt,
+                unit: ing.unit,
+                sourceType: 'order',
+                sourceOrderIds: [orderId],
+                note: '${order.orderDate} 预约备菜',
+              ),
+            );
+            shoppingAdded++;
+          }
+        }
+        if (resMap.isNotEmpty) _reservationsByOrder[orderId] = resMap;
+      } else {
+        final check = checkOrderAvailability(
+          kitchenDishes,
+          kitchenIngredients,
+          kitchenRecipes,
+          wanted,
+          linkIngredients: true,
+        );
+        if (!check.ok) {
+          return AcceptOrderResult(ok: false, problems: check.problems);
+        }
+        needByIng.forEach((ingId, amount) {
+          final iIdx = _ingredients.indexWhere((i) => i.id == ingId);
+          if (iIdx >= 0) {
+            final ing = _ingredients[iIdx];
+            final after = round1(ing.stock - amount);
+            _ingredients[iIdx] = ing.copyWith(
+              stock: after,
+              stockStatus: after <= 0
+                  ? 'out'
+                  : (ing.alertThreshold > 0 && after <= ing.alertThreshold ? 'low' : 'in_stock'),
+            );
+            _stockLogs.insert(
+              0,
+              StockLog(
+                id: _nextId(),
+                ingredientId: ingId,
+                mode: 'order',
+                change: -round1(amount),
+                balance: after,
+                reason: '做菜用掉（${order.dinerName}点的）',
+                createdAt: DateTime.now(),
+              ),
+            );
+          }
+        });
+      }
     }
 
     final now = DateTime.now();
@@ -1659,7 +1744,12 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       decidedAt: now,
     );
     _notify();
-    return const AcceptOrderResult(ok: true);
+    return AcceptOrderResult(
+      ok: true,
+      isReservation: isFuture,
+      reservedCount: reservedCount,
+      shoppingAdded: shoppingAdded,
+    );
   }
 
   @override
@@ -1668,6 +1758,18 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     if (idx < 0) throw Exception('order_not_found');
     if (_orders[idx].status == 'done') return;
     if (_orders[idx].status != 'accepted') throw Exception('order_not_accepted');
+    final reserved = _reservationsByOrder.remove(orderId);
+    if (reserved != null) {
+      reserved.forEach((ingId, amt) {
+        final iIdx = _ingredients.indexWhere((i) => i.id == ingId);
+        if (iIdx >= 0) {
+          final ing = _ingredients[iIdx];
+          final nextStock = max(0.0, round1(ing.stock - amt));
+          final nextRes = max(0.0, round1(ing.reservedStock - amt));
+          _ingredients[iIdx] = ing.copyWith(stock: nextStock, reservedStock: nextRes);
+        }
+      });
+    }
     _orders[idx] = _orders[idx].copyWith(status: 'done', doneAt: DateTime.now());
     _notify();
   }
@@ -2293,5 +2395,413 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       createdCategories: createdCategories,
       linkedRecipeCount: linkedCount,
     );
+  }
+
+  // ---------- Phase 4: Three Modes, Prep Recommendations & Shopping List (Demo) ----------
+
+  @override
+  Future<Dish> updateDishPrepStatus(int dishId, String prepStatus) async {
+    final idx = _dishes.indexWhere((d) => d.id == dishId);
+    if (idx < 0) throw Exception('not_found');
+    _dishes[idx] = _dishes[idx].copyWith(prepStatus: prepStatus);
+    _notify();
+    return _dishes[idx];
+  }
+
+  @override
+  Future<Ingredient> updateIngredientStatus(int ingredientId, String stockStatus) async {
+    final idx = _ingredients.indexWhere((i) => i.id == ingredientId);
+    if (idx < 0) throw Exception('ingredient_not_found');
+    _ingredients[idx] = _ingredients[idx].copyWith(stockStatus: stockStatus);
+    _notify();
+    return _ingredients[idx];
+  }
+
+  @override
+  Future<void> releaseOrder(int orderId, {String reason = ''}) async {
+    final idx = _orders.indexWhere((o) => o.id == orderId);
+    if (idx < 0) throw Exception('order_not_found');
+    if (_orders[idx].status != 'accepted') throw Exception('order_not_accepted');
+    final reserved = _reservationsByOrder.remove(orderId);
+    if (reserved != null) {
+      reserved.forEach((ingId, amt) {
+        final iIdx = _ingredients.indexWhere((i) => i.id == ingId);
+        if (iIdx >= 0) {
+          final ing = _ingredients[iIdx];
+          _ingredients[iIdx] = ing.copyWith(reservedStock: max(0.0, round1(ing.reservedStock - amt)));
+        }
+      });
+    }
+    _shoppingItems.removeWhere(
+      (s) => s.sourceType == 'order' && !s.checked && s.sourceOrderIds.length == 1 && s.sourceOrderIds.first == orderId,
+    );
+    _orders[idx] = _orders[idx].copyWith(
+      status: 'cancelled',
+      rejectReason: reason.trim(),
+      cancelledAt: DateTime.now(),
+    );
+    _notify();
+  }
+
+  @override
+  Future<PrepRecommendations> fetchPrepRecommendations(int kitchenId) async {
+    final kitchen = _kitchens.where((k) => k.id == kitchenId).firstOrNull;
+    final mode = kitchen?.inventoryMode ?? ((kitchen?.linkIngredients ?? true) ? 'exact' : 'light');
+    final dishes = _dishes.where((d) => d.kitchenId == kitchenId && d.isAvailable).toList();
+    final ings = _ingredients.where((i) => i.kitchenId == kitchenId).toList();
+    final ingById = {for (final i in ings) i.id: i};
+    final recipes = _recipes.where((r) => r.kitchenId == kitchenId).toList();
+
+    final expiringPriority = <PrepRecommendationItem>[];
+    final canMakeNow = <PrepRecommendationItem>[];
+    final almostReady = <PrepRecommendationItem>[];
+    final needBuy = <PrepRecommendationItem>[];
+
+    for (final d in dishes) {
+      if (d.prepStatus == 'unavailable') continue;
+      if (mode == 'light') {
+        if (d.prepStatus == 'ready') {
+          canMakeNow.add(PrepRecommendationItem(
+            dishId: d.id,
+            dishName: d.name,
+            imagePath: d.coverImage,
+            isSignature: d.isSignature,
+            prepStatus: d.prepStatus,
+            bucket: 'can_make_now',
+            reason: '已标记为今日可做',
+          ));
+        } else {
+          needBuy.add(PrepRecommendationItem(
+            dishId: d.id,
+            dishName: d.name,
+            imagePath: d.coverImage,
+            isSignature: d.isSignature,
+            prepStatus: d.prepStatus,
+            bucket: 'need_buy',
+            reason: d.prepStatus == 'reservation' ? '接受提前预约备菜' : '需提前买菜再做',
+          ));
+        }
+        continue;
+      }
+
+      final rows = recipes.where((r) => r.dishId == d.id).toList();
+      if (rows.isEmpty) {
+        canMakeNow.add(PrepRecommendationItem(
+          dishId: d.id,
+          dishName: d.name,
+          imagePath: d.coverImage,
+          isSignature: d.isSignature,
+          prepStatus: d.prepStatus,
+          bucket: 'can_make_now',
+          reason: '不限食材余量，随时可做',
+        ));
+        continue;
+      }
+
+      final missing = <PrepMissingIngredient>[];
+      final expiringNames = <String>[];
+      int? canMake;
+      for (final r in rows) {
+        final ing = ingById[r.ingredientId];
+        if (ing == null || r.amount <= 0) continue;
+        if (ing.isExpired) {
+          missing.add(PrepMissingIngredient(
+            ingredientId: ing.id,
+            name: '${ing.name}（已过期）',
+            shortAmount: mode == 'exact' ? round1(r.amount) : null,
+            unit: ing.unit,
+          ));
+          continue;
+        }
+        if (ing.isExpiringSoon) expiringNames.add(ing.name);
+        if (mode == 'smart') {
+          if (ing.stockStatus == 'out') {
+            missing.add(PrepMissingIngredient(ingredientId: ing.id, name: ing.name, unit: ing.unit));
+          }
+        } else {
+          final possible = (ing.availableStock / r.amount).floor();
+          canMake = canMake == null ? possible : min(canMake, possible);
+          if (possible <= 0) {
+            missing.add(PrepMissingIngredient(
+              ingredientId: ing.id,
+              name: ing.name,
+              shortAmount: round1(max(0.0, r.amount - ing.availableStock)),
+              unit: ing.unit,
+            ));
+          }
+        }
+      }
+
+      if (missing.isEmpty) {
+        if (expiringNames.isNotEmpty) {
+          expiringPriority.add(PrepRecommendationItem(
+            dishId: d.id,
+            dishName: d.name,
+            imagePath: d.coverImage,
+            isSignature: d.isSignature,
+            prepStatus: d.prepStatus,
+            bucket: 'expiring_priority',
+            reason: '优先消耗临期食材：${expiringNames.join('、')}',
+            canMake: canMake,
+          ));
+        } else {
+          canMakeNow.add(PrepRecommendationItem(
+            dishId: d.id,
+            dishName: d.name,
+            imagePath: d.coverImage,
+            isSignature: d.isSignature,
+            prepStatus: d.prepStatus,
+            bucket: 'can_make_now',
+            reason: canMake != null ? '家里食材充足，可做 $canMake 份' : '家里食材齐全，现在可做',
+            canMake: canMake,
+          ));
+        }
+      } else if (missing.length <= 2) {
+        almostReady.add(PrepRecommendationItem(
+          dishId: d.id,
+          dishName: d.name,
+          imagePath: d.coverImage,
+          isSignature: d.isSignature,
+          prepStatus: d.prepStatus,
+          bucket: 'almost_ready',
+          reason: '只差 ${missing.length} 样：${missing.map((e) => e.name).join('、')}',
+          canMake: 0,
+          missingIngredients: missing,
+        ));
+      } else {
+        needBuy.add(PrepRecommendationItem(
+          dishId: d.id,
+          dishName: d.name,
+          imagePath: d.coverImage,
+          isSignature: d.isSignature,
+          prepStatus: d.prepStatus,
+          bucket: 'need_buy',
+          reason: '缺 ${missing.length} 样食材',
+          canMake: 0,
+          missingIngredients: missing,
+        ));
+      }
+    }
+
+    return PrepRecommendations(
+      inventoryMode: mode,
+      expiringPriority: expiringPriority,
+      canMakeNow: canMakeNow,
+      almostReady: almostReady,
+      needBuy: needBuy,
+    );
+  }
+
+  List<MergedProcurementItem> _demoComputeMergedNeeds(int kitchenId, {List<int>? orderIds}) {
+    final activeOrders = _orders
+        .where(
+          (o) =>
+              o.kitchenId == kitchenId &&
+              (o.status == 'pending' || o.status == 'accepted') &&
+              (orderIds == null || orderIds.contains(o.id)),
+        )
+        .toList();
+    if (activeOrders.isEmpty) return const [];
+
+    final ings = _ingredients.where((i) => i.kitchenId == kitchenId).toList();
+    final ingById = {for (final i in ings) i.id: i};
+    final recipes = _recipes.where((r) => r.kitchenId == kitchenId).toList();
+    final kitchen = _kitchens.where((k) => k.id == kitchenId).firstOrNull;
+    final mode = kitchen?.inventoryMode ?? 'exact';
+    final freePool = {for (final i in ings) i.id: i.isExpired ? 0.0 : i.availableStock};
+
+    final buckets = <String, ({int? ingId, String name, double? amount, String unit, Set<int> oids, Set<String> dishes})>{};
+    final nameKeys = <String, Set<String>>{};
+
+    for (final ord in activeOrders) {
+      final needByIng = <int, double>{};
+      final dishesByIng = <int, Set<String>>{};
+      for (final item in ord.items) {
+        if (item.dishId == null) continue;
+        for (final r in recipes.where((x) => x.dishId == item.dishId)) {
+          needByIng[r.ingredientId] = round1((needByIng[r.ingredientId] ?? 0) + r.amount * item.quantity);
+          dishesByIng.putIfAbsent(r.ingredientId, () => <String>{}).add(item.dishName);
+        }
+      }
+      needByIng.forEach((ingId, amt) {
+        final ing = ingById[ingId];
+        if (ing == null) return;
+        double? shortAmt;
+        if (mode == 'smart') {
+          if (ing.stockStatus != 'out' && ing.stockStatus != 'low' && !ing.isExpired) return;
+          shortAmt = null;
+        } else if (mode == 'exact') {
+          if (ord.status == 'accepted') {
+            final res = _reservationsByOrder[ord.id]?[ingId] ?? 0.0;
+            if (ord.orderDate.compareTo(todayDateString()) <= 0) return;
+            shortAmt = round1(max(0.0, amt - res));
+            if (shortAmt <= 0) return;
+          } else {
+            final avail = freePool[ingId] ?? 0.0;
+            final used = round1(min(avail, amt));
+            freePool[ingId] = round1(max(0.0, avail - used));
+            shortAmt = round1(max(0.0, amt - used));
+            if (shortAmt <= 0) return;
+          }
+        } else {
+          return;
+        }
+        final normName = ing.name.trim().toLowerCase();
+        final normUnit = ing.unit.trim().toLowerCase();
+        final key = '$normName::${shortAmt == null ? 'qual' : normUnit}';
+        nameKeys.putIfAbsent(normName, () => <String>{}).add(key);
+        final prev = buckets[key];
+        if (prev == null) {
+          buckets[key] = (
+            ingId: ing.id,
+            name: ing.name,
+            amount: shortAmt,
+            unit: ing.unit,
+            oids: {ord.id},
+            dishes: dishesByIng[ingId] ?? <String>{},
+          );
+        } else {
+          prev.oids.add(ord.id);
+          prev.dishes.addAll(dishesByIng[ingId] ?? const <String>{});
+          buckets[key] = (
+            ingId: prev.ingId,
+            name: prev.name,
+            amount: (prev.amount != null && shortAmt != null) ? round1(prev.amount! + shortAmt) : prev.amount,
+            unit: prev.unit,
+            oids: prev.oids,
+            dishes: prev.dishes,
+          );
+        }
+      });
+    }
+
+    return buckets.entries.map((e) {
+      final b = e.value;
+      final unmerged = (nameKeys[b.name.trim().toLowerCase()]?.length ?? 1) > 1;
+      return MergedProcurementItem(
+        key: e.key,
+        ingredientId: b.ingId,
+        name: b.name,
+        amount: b.amount,
+        unit: b.unit,
+        orderIds: b.oids.toList()..sort(),
+        dishNames: b.dishes.toList(),
+        unitUnmerged: unmerged,
+      );
+    }).toList();
+  }
+
+  @override
+  Future<ShoppingListBundle> fetchShoppingList(int kitchenId) async {
+    final kitchen = _kitchens.where((k) => k.id == kitchenId).firstOrNull;
+    final mode = kitchen?.inventoryMode ?? 'exact';
+    final activeCount = _orders
+        .where((o) => o.kitchenId == kitchenId && (o.status == 'pending' || o.status == 'accepted'))
+        .length;
+    return ShoppingListBundle(
+      inventoryMode: mode,
+      activeOrderCount: activeCount,
+      mergedOrderNeeds: _demoComputeMergedNeeds(kitchenId),
+      items: _shoppingItems.where((s) => s.kitchenId == kitchenId).toList(),
+    );
+  }
+
+  @override
+  Future<ShoppingListBundle> generateShoppingList(int kitchenId, {List<int>? orderIds}) async {
+    final merged = _demoComputeMergedNeeds(kitchenId, orderIds: orderIds);
+    _shoppingItems.removeWhere((s) => s.kitchenId == kitchenId && s.sourceType == 'order' && !s.checked);
+    for (final m in merged) {
+      _shoppingItems.insert(
+        0,
+        ShoppingListItem(
+          id: _nextId(),
+          kitchenId: kitchenId,
+          ingredientId: m.ingredientId,
+          name: m.name,
+          amount: m.amount,
+          unit: m.unit,
+          sourceType: 'order',
+          sourceOrderIds: m.orderIds,
+          note: [
+            if (m.dishNames.isNotEmpty) '用于：${m.dishNames.join('、')}',
+            if (m.unitUnmerged) '单位不同未强合并',
+          ].join(' · '),
+        ),
+      );
+    }
+    _notify();
+    return fetchShoppingList(kitchenId);
+  }
+
+  @override
+  Future<ShoppingListItem> addShoppingListItem(
+    int kitchenId, {
+    required String name,
+    double? amount,
+    String unit = '',
+    String note = '',
+    int? ingredientId,
+  }) async {
+    final item = ShoppingListItem(
+      id: _nextId(),
+      kitchenId: kitchenId,
+      ingredientId: ingredientId,
+      name: name.trim(),
+      amount: amount,
+      unit: unit.trim(),
+      sourceType: 'manual',
+      note: note.trim(),
+    );
+    _shoppingItems.insert(0, item);
+    _notify();
+    return item;
+  }
+
+  @override
+  Future<ShoppingListItem> updateShoppingListItem(
+    int itemId, {
+    bool? checked,
+    double? amount,
+    String? unit,
+    String? note,
+    bool restock = false,
+  }) async {
+    final idx = _shoppingItems.indexWhere((s) => s.id == itemId);
+    if (idx < 0) throw Exception('shopping_item_not_found');
+    final old = _shoppingItems[idx];
+    final nextChecked = checked ?? old.checked;
+    final updated = old.copyWith(
+      checked: nextChecked,
+      amount: amount,
+      unit: unit,
+      note: note,
+    );
+    _shoppingItems[idx] = updated;
+    if (!old.checked && nextChecked && restock && old.ingredientId != null) {
+      final iIdx = _ingredients.indexWhere((i) => i.id == old.ingredientId);
+      if (iIdx >= 0) {
+        final ing = _ingredients[iIdx];
+        if (updated.amount != null && updated.amount! > 0) {
+          final ns = round1(ing.stock + updated.amount!);
+          _ingredients[iIdx] = ing.copyWith(stock: ns, stockStatus: 'in_stock');
+        } else {
+          _ingredients[iIdx] = ing.copyWith(stockStatus: 'in_stock');
+        }
+      }
+    }
+    _notify();
+    return updated;
+  }
+
+  @override
+  Future<void> deleteShoppingListItem(int itemId) async {
+    _shoppingItems.removeWhere((s) => s.id == itemId);
+    _notify();
+  }
+
+  @override
+  Future<void> clearCheckedShoppingItems(int kitchenId) async {
+    _shoppingItems.removeWhere((s) => s.kitchenId == kitchenId && s.checked);
+    _notify();
   }
 }

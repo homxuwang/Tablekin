@@ -49,6 +49,7 @@ abstract class KitchenBackend {
     String openStatus = 'open',
     String bookingHours = '',
     String menuStyle = 'list',
+    String? inventoryMode,
     bool isPublic = false,
     bool linkIngredients = true,
     String nickname = '',
@@ -59,6 +60,7 @@ abstract class KitchenBackend {
     required String description,
     required bool isPublic,
     bool? linkIngredients,
+    String? inventoryMode,
     String? coverPath,
     bool clearCover = false,
     String? avatarPath,
@@ -75,6 +77,7 @@ abstract class KitchenBackend {
     required String openStatus,
     String? bookingHours,
   });
+  Future<Kitchen> updateKitchenInventoryMode(int kitchenId, String inventoryMode);
   Future<void> deleteKitchen(int kitchenId);
 
   // Invites & Members
@@ -255,6 +258,32 @@ abstract class KitchenBackend {
     int batchId,
     List<AiDraftConfirmItem> drafts,
   );
+
+  // Phase 4: Three Inventory Modes, Prep Recommendations & Multi-Order Procurement
+  Future<Dish> updateDishPrepStatus(int dishId, String prepStatus);
+  Future<Ingredient> updateIngredientStatus(int ingredientId, String stockStatus);
+  Future<void> releaseOrder(int orderId, {String reason = ''});
+  Future<PrepRecommendations> fetchPrepRecommendations(int kitchenId);
+  Future<ShoppingListBundle> fetchShoppingList(int kitchenId);
+  Future<ShoppingListBundle> generateShoppingList(int kitchenId, {List<int>? orderIds});
+  Future<ShoppingListItem> addShoppingListItem(
+    int kitchenId, {
+    required String name,
+    double? amount,
+    String unit = '',
+    String note = '',
+    int? ingredientId,
+  });
+  Future<ShoppingListItem> updateShoppingListItem(
+    int itemId, {
+    bool? checked,
+    double? amount,
+    String? unit,
+    String? note,
+    bool restock = false,
+  });
+  Future<void> deleteShoppingListItem(int itemId);
+  Future<void> clearCheckedShoppingItems(int kitchenId);
 
   /// Demo-only helper to simulate a friend placing an order to your kitchen.
   Future<KitchenOrder?> simulateFriendOrder() async => null;

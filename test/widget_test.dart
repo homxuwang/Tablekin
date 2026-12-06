@@ -8,6 +8,7 @@ import 'package:tablekin/models/models.dart';
 import 'package:tablekin/screens/ai_menu_wizard_screen.dart';
 import 'package:tablekin/screens/auth_screen.dart';
 import 'package:tablekin/screens/menu_screen.dart';
+import 'package:tablekin/screens/prep_shopping_screen.dart';
 import 'package:tablekin/services/local_demo_backend.dart';
 import 'package:tablekin/state/app_state.dart';
 import 'package:tablekin/theme/app_theme.dart';
@@ -457,6 +458,63 @@ void main() {
       expect((await backend.fetchRecipes(kitchenId: k.id)), isEmpty);
       expect((await backend.fetchAiDraftBatches(k.id)), isEmpty);
     });
+
+    test('Phase 4 three inventory modes, future reservation shortage-allow, recommendations, and shopping list', () async {
+      final backend = LocalDemoKitchenBackend();
+      final k = await backend.createKitchen(name: '智能备菜小馆', inventoryMode: 'light');
+      expect(k.isLightMode, true);
+      expect(k.linkIngredients, false);
+
+      final d1 = await backend.createDish(kitchenId: k.id, name: '招牌红烧肉', isSignature: true);
+      await backend.updateDishPrepStatus(d1.id, 'need_buy');
+      final lightRecs = await backend.fetchPrepRecommendations(k.id);
+      expect(lightRecs.inventoryMode, 'light');
+      expect(lightRecs.needBuy.length, 1);
+
+      // Switch to exact mode and test future reservation shortage-allow + reservation consume/release
+      await backend.updateKitchenInventoryMode(k.id, 'exact');
+      final pork = await backend.createIngredient(
+        kitchenId: k.id,
+        name: '五花肉',
+        unit: 'g',
+        initialStock: 300,
+      );
+      await backend.replaceDishIngredients(d1.id, k.id, [
+        DishIngredient(kitchenId: k.id, dishId: d1.id, ingredientId: pork.id, amount: 500),
+      ]);
+
+      final futureDate = todayDateString(DateTime.now().add(const Duration(days: 3)));
+      final futureOrder = await backend.createOrder(
+        kitchenId: k.id,
+        items: [CartEntry(dish: d1, count: 1)],
+        dinerName: '朋友',
+        orderDate: futureDate,
+        mealTimeType: 'point',
+        mealTimeStart: '19:00',
+      );
+      final acc = await backend.acceptOrder(futureOrder.id);
+      expect(acc.ok, true);
+      expect(acc.isReservation, true);
+      expect(acc.reservedCount, 1);
+      expect(acc.shoppingAdded, 1);
+
+      final ingsAfterReserve = await backend.fetchIngredients(k.id);
+      expect(ingsAfterReserve.first.stock, 300);
+      expect(ingsAfterReserve.first.reservedStock, 300);
+
+      // Generate shopping list & check off with restock
+      final shop = await backend.generateShoppingList(k.id);
+      expect(shop.items.isNotEmpty, true);
+      await backend.updateShoppingListItem(shop.items.first.id, checked: true, restock: true);
+      final ingsAfterRestock = await backend.fetchIngredients(k.id);
+      expect(ingsAfterRestock.first.stock, 500);
+
+      // Finish order consumes 300g reservation -> stock becomes 200g, reserved becomes 0
+      await backend.finishOrder(futureOrder.id);
+      final ingsAfterFinish = await backend.fetchIngredients(k.id);
+      expect(ingsAfterFinish.first.stock, 200);
+      expect(ingsAfterFinish.first.reservedStock, 0);
+    });
   });
 
   testWidgets('TablekinApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
@@ -571,5 +629,30 @@ void main() {
 
     final afterCount = (await state.backend.fetchDishes(1)).length;
     expect(afterCount, beforeCount + 5);
+  });
+
+  testWidgets('Phase 4 PrepShoppingScreen renders recommendations and multi-order shopping list cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const PrepShoppingScreen(kitchenId: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('智能备菜与采购'), findsOneWidget);
+    expect(find.text('今日可做推荐'), findsOneWidget);
+    expect(find.text('多订单采购清单'), findsOneWidget);
+
+    await tester.tap(find.text('多订单采购清单'));
+    await tester.pumpAndSettle();
+    expect(find.text('从订单合并生成采购清单'), findsOneWidget);
   });
 }
