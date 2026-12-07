@@ -10,6 +10,7 @@ import 'package:tablekin/screens/auth_screen.dart';
 import 'package:tablekin/screens/dish_detail_screen.dart';
 import 'package:tablekin/screens/food_memories_screen.dart';
 import 'package:tablekin/screens/friends_social_screen.dart';
+import 'package:tablekin/screens/kitchen_form_screen.dart';
 import 'package:tablekin/screens/meal_events_screen.dart';
 import 'package:tablekin/screens/menu_screen.dart';
 import 'package:tablekin/screens/prep_shopping_screen.dart';
@@ -1049,5 +1050,42 @@ void main() {
     );
     expect(find.text('Tablekin Plus 权益说明'), findsOneWidget);
     expect(find.textContaining('永久免费'), findsWidgets);
+  });
+
+  testWidgets('KitchenFormScreen renders all 6 themes in 2-column grid with Plus gating on narrow viewport', (tester) async {
+    tester.view.physicalSize = const Size(375, 812);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const KitchenFormScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('法式烘焙沙龙'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('小馆风格氛围（6 套主题）'), findsOneWidget);
+    expect(find.text('预览 / Plus'), findsOneWidget);
+    expect(find.text('复古小馆'), findsOneWidget);
+    expect(find.text('日式暖木食堂'), findsOneWidget);
+    expect(find.text('橄榄花园'), findsOneWidget);
+    expect(find.text('治愈手帐风'), findsOneWidget);
+    expect(find.text('深夜酒馆'), findsOneWidget);
+    expect(find.text('法式烘焙沙龙'), findsOneWidget);
+    expect(find.text('🔒 Plus'), findsNWidgets(3));
   });
 }

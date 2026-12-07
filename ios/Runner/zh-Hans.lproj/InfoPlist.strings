@@ -1,2 +1,5 @@
 "CFBundleDisplayName" = "一桌人";
 "CFBundleName" = "一桌人";
+"NSPhotoLibraryUsageDescription" = "用于选择菜品照片、厨房封面、AI 识菜图片以及美食回忆录照片";
+"NSPhotoLibraryAddUsageDescription" = "用于将复古菜单分享卡与美食回忆分享卡保存到相册";
+"NSCameraUsageDescription" = "用于拍摄菜品照片、AI 拍照建菜以及记录美食回忆录";

@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
+import 'theme_plus_screen.dart';
 
 class KitchenFormScreen extends StatefulWidget {
   final Kitchen? existing;
@@ -36,6 +37,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
   bool _saving = false;
   bool _uploadingCover = false;
   String? _error;
+  UserEntitlement _entitlement = const UserEntitlement();
 
   bool get _isEdit => widget.existing != null;
 
@@ -55,8 +57,38 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
     _isPublic = widget.existing?.isPublic ?? AppConfig.enablePublicKitchens;
     _coverPath = widget.existing?.coverPath;
 
-    if (_coverPath != null && _coverPath!.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _loadExistingCover());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadEntitlement();
+      if (_coverPath != null && _coverPath!.isNotEmpty) {
+        _loadExistingCover();
+      }
+    });
+  }
+
+  Future<void> _loadEntitlement() async {
+    try {
+      final bundle = await AppStateScope.read(context).backend.fetchEntitlement();
+      if (mounted) {
+        setState(() => _entitlement = bundle.entitlement);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _openThemePlus() async {
+    await pushCupertino(
+      context,
+      ThemePlusScreen(initialKitchenId: widget.existing?.id),
+    );
+    if (!mounted) return;
+    await _loadEntitlement();
+    if (_isEdit && mounted) {
+      try {
+        final kitchens = await AppStateScope.read(context).backend.fetchMyKitchens();
+        final refreshed = kitchens.where((k) => k.id == widget.existing!.id).firstOrNull;
+        if (mounted && refreshed != null && refreshed.themeId != _themeId) {
+          setState(() => _themeId = refreshed.themeId);
+        }
+      } catch (_) {}
     }
   }
 
@@ -337,8 +369,6 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: CupertinoSlidingSegmentedControl<String>(
-                    backgroundColor: AppColors.surfaceSoft,
-                    thumbColor: AppColors.surface,
                     groupValue: _openStatus,
                     children: const {
                       'open': Padding(
@@ -391,58 +421,123 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                const Text('小馆风格氛围', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                const SizedBox(height: 8),
                 Row(
-                  children: KitchenThemePreset.all.map((preset) {
-                    final active = _themeId == preset.id;
-                    return Expanded(
-                      child: GestureDetector(
-                        onTap: () => setState(() => _themeId = preset.id),
-                        child: Container(
-                          margin: EdgeInsets.only(right: preset == KitchenThemePreset.all.last ? 0 : 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                          decoration: BoxDecoration(
-                            color: preset.paper,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: active ? preset.headerBg : AppColors.border,
-                              width: active ? 1.8 : 0.8,
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '小馆风格氛围（6 套主题）',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      minimumSize: Size.zero,
+                      onPressed: _openThemePlus,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _entitlement.isPlus ? '预览全部主题' : '预览 / Plus',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.accent,
                             ),
                           ),
-                          child: Column(
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Container(
-                                    width: 14,
-                                    height: 14,
-                                    decoration: BoxDecoration(color: preset.headerBg, shape: BoxShape.circle),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Container(
-                                    width: 14,
-                                    height: 14,
-                                    decoration: BoxDecoration(color: preset.accent, shape: BoxShape.circle),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                preset.name,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                                  color: preset.ink,
-                                ),
-                              ),
-                            ],
+                          const SizedBox(width: 2),
+                          const Icon(CupertinoIcons.chevron_right, size: 13, color: AppColors.accent),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 1.72,
+                  ),
+                  itemCount: KitchenThemePreset.all.length,
+                  itemBuilder: (_, idx) {
+                    final preset = KitchenThemePreset.all[idx];
+                    final active = _themeId == preset.id;
+                    final unlocked = _entitlement.isThemeUnlocked(preset.id);
+                    return GestureDetector(
+                      onTap: () {
+                        if (unlocked) {
+                          setState(() => _themeId = preset.id);
+                        } else {
+                          showAppToast(context, '「${preset.name}」为 Tablekin Plus 主题，可前往预览或解锁');
+                          _openThemePlus();
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: preset.paper,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: active ? preset.accent : AppColors.border,
+                            width: active ? 2.0 : 0.9,
                           ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 15,
+                                  height: 15,
+                                  decoration: BoxDecoration(
+                                    color: preset.headerBg,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: preset.accent, width: 1.8),
+                                  ),
+                                ),
+                                const Spacer(),
+                                if (active)
+                                  SmallTag(label: '已选', bg: preset.badgeBg, fg: preset.accent)
+                                else if (preset.isPlus && !unlocked)
+                                  const SmallTag(label: '🔒 Plus', bg: AppColors.amberSoft, fg: AppColors.amber)
+                                else
+                                  SmallTag(
+                                    label: preset.isPlus ? 'Plus' : '免费',
+                                    bg: preset.badgeBg,
+                                    fg: preset.accent,
+                                  ),
+                              ],
+                            ),
+                            const Spacer(),
+                            Text(
+                              preset.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                                color: preset.ink,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              preset.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: preset.ink.withValues(alpha: 0.65),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     );
-                  }).toList(),
+                  },
                 ),
                 const SizedBox(height: 14),
                 const Text('默认菜单展示样式', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
@@ -450,8 +545,6 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: CupertinoSlidingSegmentedControl<String>(
-                    backgroundColor: AppColors.surfaceSoft,
-                    thumbColor: AppColors.surface,
                     groupValue: _menuStyle,
                     children: const {
                       'list': Padding(

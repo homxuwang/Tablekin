@@ -57,7 +57,7 @@
 ### 2. iOS 真机编译、联调与 App Store 上架准备
 - [ ] **配置构建参数并编译 iOS**：检查 `ios/Runner.xcodeproj` 签名、Bundle ID、隐私权限说明（相册/相机用于 AI 识菜与回忆录传图）、Universal Link（`applinks:<PUBLIC_WEB_ORIGIN>`）。
 - [ ] **真机端到端联调**：
-  - 使用 `--dart-define=TABLEKIN_API_BASE_URL=https://<your-worker-domain>` 连接真实 Cloudflare Worker；
+  - 使用 `--dart-define=API_BASE_URL=https://<your-worker-domain>` 连接真实 Cloudflare Worker；
   - 验证 Sign in with Apple / Google 登录真机回调；
   - 验证 `image_picker` 拍照/批量导图 → R2 上传 → AI 建菜草稿审核 → 确认落库；
   - 验证 H5 邀请链接在微信/Safari 内打开免下载浏览与点菜；
@@ -75,7 +75,7 @@
 - [ ] 如需双端互通：将小程序登录切接 `backend/` 的 `POST /auth/wechat` 与账号绑定接口，并复用 Phase 1–8 的统一 Cloudflare Workers API 与 D1 数据。
 
 ### 5. 可选体验微调与回归测试
-- [ ] 为 `KitchenFormScreen` 的主题选择器同步展示全部 6 套主题（当前在 `ThemePlusScreen` 展示全部 6 套并支持多厨房一键应用，`KitchenFormScreen` 仍保留原有 3 套基础主题入口，可按需统一）。
+- [x] 为 `KitchenFormScreen` 的主题选择器同步展示全部 6 套主题（统一为 2 列网格、显示 Plus 门控状态，并提供直达 `ThemePlusScreen` 预览/解锁入口）。
 - [ ] 在真实设备上测试多人并发投票、多订单合并采购清单与多人协作上传回忆照片的实时刷新体验。
 
 ---

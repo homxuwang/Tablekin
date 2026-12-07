@@ -53,6 +53,7 @@ type AppEnv = Env & {
   AI_DAILY_QUOTA?: string;
   ALLOW_SANDBOX_BILLING?: string;
   APPLE_IAP_SHARED_SECRET?: string;
+  APPLE_TEAM_ID?: string;
 };
 
 type AppVariables = {
@@ -685,6 +686,37 @@ app.get('/config', (c) =>
     notificationMode: isApnsEnabled(c.env) ? 'apns_and_in_app' : 'in_app_polling_fallback',
   }),
 );
+
+// iOS Universal Links association file (enabled once APPLE_TEAM_ID is configured)
+app.get('/.well-known/apple-app-site-association', (c) => {
+  const teamId = (c.env.APPLE_TEAM_ID ?? '').trim();
+  const bundleId = (c.env.APPLE_BUNDLE_ID ?? '').trim();
+  if (!teamId || !bundleId) {
+    return c.json({ error: 'universal_links_not_configured' }, 404);
+  }
+  const appId = `${teamId}.${bundleId}`;
+  return c.json(
+    {
+      applinks: {
+        apps: [],
+        details: [
+          {
+            appIDs: [appId],
+            components: [
+              { '/': '/invite/*' },
+              { '/': '/k/*' },
+            ],
+          },
+        ],
+      },
+    },
+    200,
+    {
+      'content-type': 'application/json',
+      'cache-control': 'public, max-age=3600',
+    },
+  );
+});
 
 // Public R2 image delivery (UUID keys are unguessable; cached at edge)
 app.get('/images/:key{.+}', async (c) => {

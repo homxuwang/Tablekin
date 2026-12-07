@@ -1,2 +1,5 @@
 "CFBundleDisplayName" = "Tablekin";
 "CFBundleName" = "Tablekin";
+"NSPhotoLibraryUsageDescription" = "Used to select dish photos, kitchen covers, AI menu recognition images, and food memoir photos.";
+"NSPhotoLibraryAddUsageDescription" = "Used to save retro menu and food memoir share cards to your photo library.";
+"NSCameraUsageDescription" = "Used to capture dish photos, recognize dishes with AI, and record food memoirs.";
