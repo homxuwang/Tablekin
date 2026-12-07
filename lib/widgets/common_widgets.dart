@@ -180,19 +180,28 @@ class AppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final skin = Theme.of(context).extension<AppSkinData>();
     final BorderSide side = border != null
         ? border!.top
-        : BorderSide(color: isDark ? AppColors.darkBorder : AppColors.border, width: 0.75);
-    final card = Material(
-      color: color ?? (isDark ? AppColors.darkSurface : AppColors.surface),
-      shape: RoundedRectangleBorder(
+        : BorderSide(
+            color: skin?.cardBorderColor ?? (isDark ? AppColors.darkBorder : AppColors.border),
+            width: skin?.cardBorderWidth ?? 0.75,
+          );
+    final shadows = isDark ? const <BoxShadow>[] : (skin?.cardShadows ?? const <BoxShadow>[]);
+    final card = Container(
+      decoration: BoxDecoration(
+        color: color ?? (isDark ? AppColors.darkSurface : AppColors.surface),
         borderRadius: BorderRadius.circular(radius),
-        side: side,
+        border: Border.fromBorderSide(side),
+        boxShadow: shadows,
       ),
       clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: padding,
-        child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: Padding(
+          padding: padding,
+          child: child,
+        ),
       ),
     );
 
@@ -254,14 +263,15 @@ class StatusPill extends StatelessWidget {
     final bool highlight = status.tone == OrderTone.wait || status.tone == OrderTone.doing;
     final Color dotColor = switch (status.tone) {
       OrderTone.wait || OrderTone.doing => AppColors.accent,
-      OrderTone.ack || OrderTone.done => AppColors.textPrimary,
+      OrderTone.done => AppColors.olive,
+      OrderTone.ack => AppColors.textPrimary,
       OrderTone.off => AppColors.textMuted,
     };
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: highlight ? AppColors.accentSoft : AppColors.surfaceSoft,
+        color: AppColors.surfaceSoft,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
@@ -281,7 +291,7 @@ class StatusPill extends StatelessWidget {
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: highlight ? AppColors.accent : AppColors.textSecondary,
+              color: highlight ? AppColors.textPrimary : AppColors.textSecondary,
             ),
           ),
         ],
@@ -309,9 +319,10 @@ class KitchenCoverBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final initial = name.trim().isEmpty ? '厨' : name.trim().substring(0, 1);
-    final gradStart = accentBg != null ? accentBg!.withValues(alpha: 0.14) : const Color(0xFFF1E8D8);
-    final gradEnd = accentBg != null ? accentBg!.withValues(alpha: 0.24) : const Color(0xFFE3D5BF);
+    final gradStart = isDark ? const Color(0xFF232730) : const Color(0xFFF4F5F8);
+    final gradEnd = isDark ? const Color(0xFF1C2028) : const Color(0xFFEBEEF3);
     final content = SizedBox(
       width: double.infinity,
       height: height,
@@ -1094,19 +1105,19 @@ class OpenStatusBadge extends StatelessWidget {
     switch (status) {
       case 'reservation':
         label = '接受预约';
-        dotColor = AppColors.amber;
-        bg = onDark ? Colors.black.withValues(alpha: 0.45) : AppColors.amberSoft;
-        fg = onDark ? const Color(0xFFFCE7C3) : AppColors.amber;
+        dotColor = AppColors.accent;
+        bg = onDark ? Colors.white.withValues(alpha: 0.94) : AppColors.surfaceSoft;
+        fg = AppColors.textPrimary;
       case 'closed':
         label = '暂时打烊';
         dotColor = AppColors.textMuted;
-        bg = onDark ? Colors.black.withValues(alpha: 0.45) : AppColors.mutedBg;
-        fg = onDark ? Colors.white70 : AppColors.textSecondary;
+        bg = onDark ? Colors.white.withValues(alpha: 0.92) : AppColors.mutedBg;
+        fg = AppColors.textSecondary;
       default:
         label = '今日营业';
         dotColor = AppColors.olive;
-        bg = onDark ? Colors.black.withValues(alpha: 0.45) : AppColors.oliveSoft;
-        fg = onDark ? const Color(0xFFD9EBD2) : AppColors.olive;
+        bg = onDark ? Colors.white.withValues(alpha: 0.94) : AppColors.surfaceSoft;
+        fg = AppColors.textPrimary;
     }
 
     return Container(
@@ -1114,7 +1125,7 @@ class OpenStatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
-        border: onDark ? null : Border.all(color: fg.withValues(alpha: 0.22), width: 0.7),
+        border: Border.all(color: AppColors.border, width: 0.6),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

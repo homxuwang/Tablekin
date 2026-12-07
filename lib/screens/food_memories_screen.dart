@@ -1270,12 +1270,6 @@ class _FoodMemoryDetailScreenState extends State<FoodMemoryDetailScreen> {
                                         ],
                                       ),
                                     ),
-                                    if (mem.dishes[i].rating != null)
-                                      SmallTag(
-                                        label: '★ ${mem.dishes[i].rating!.toStringAsFixed(1)}',
-                                        bg: AppColors.amberSoft,
-                                        fg: AppColors.amber,
-                                      ),
                                   ],
                                 ),
                               ],

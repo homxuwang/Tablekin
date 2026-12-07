@@ -1,4 +1,3 @@
-import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -261,53 +260,42 @@ class _ChefScreenState extends State<ChefScreen> {
               ],
 
               if (todoKitchens.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                AppCard(
-                  padding: const EdgeInsets.all(15),
-                  onTap: () => state.setTab(2),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                const SizedBox(height: 14),
+                Builder(
+                  builder: (_) {
+                    final totalPending = todoKitchens.fold<int>(0, (s, k) => s + (_badges[k.id]?.pending ?? 0));
+                    final totalAlerts = todoKitchens.fold<int>(0, (s, k) => s + (_badges[k.id]?.alerts ?? 0));
+                    final parts = <String>[
+                      if (totalPending > 0) '$totalPending 单待回复',
+                      if (totalAlerts > 0) '$totalAlerts 条缺食材',
+                    ];
+                    return AppCard(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      radius: 14,
+                      onTap: () => state.setTab(2),
+                      child: Row(
                         children: [
                           Container(
                             width: 7,
                             height: 7,
                             decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
                           ),
-                          const SizedBox(width: 8),
-                          const Text(
-                            '待你处理',
-                            style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              '待处理 · ${parts.join(' · ')}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                            ),
                           ),
-                          const Spacer(),
-                          const Text('看点单', style: TextStyle(fontSize: 13, color: AppColors.textSecondary)),
+                          const Text('去查看', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                           const SizedBox(width: 2),
                           const Icon(CupertinoIcons.chevron_right, size: 14, color: AppColors.textMuted),
                         ],
                       ),
-                      const SizedBox(height: 10),
-                      ...todoKitchens.map((k) {
-                        final b = _badges[k.id]!;
-                        final parts = <String>[];
-                        if (b.pending > 0) parts.add('${b.pending} 单待回复');
-                        if (b.alerts > 0) parts.add('${b.alerts} 条缺食材');
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Row(
-                            children: [
-                              Text(k.name, style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary)),
-                              const Spacer(),
-                              Text(
-                                parts.join(' · '),
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.accent),
-                              ),
-                            ],
-                          ),
-                        );
-                      }),
-                    ],
-                  ),
+                    );
+                  },
                 ),
               ],
 
@@ -370,32 +358,30 @@ class _ChefScreenState extends State<ChefScreen> {
                                   top: 12,
                                   child: GestureDetector(
                                     onTap: uploading ? null : () => _quickChangeCover(k),
-                                    child: ClipRRect(
-                                      borderRadius: BorderRadius.circular(999),
-                                      child: BackdropFilter(
-                                        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                                          color: Colors.black.withValues(alpha: 0.48),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (uploading)
-                                                const CupertinoActivityIndicator(color: Colors.white, radius: 7)
-                                              else
-                                                const Icon(CupertinoIcons.camera, color: Colors.white, size: 13),
-                                              const SizedBox(width: 5),
-                                              Text(
-                                                coverUrl != null ? '换封面' : '上传封面',
-                                                style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w500,
-                                                ),
-                                              ),
-                                            ],
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(alpha: 0.94),
+                                        borderRadius: BorderRadius.circular(999),
+                                        border: Border.all(color: AppColors.border, width: 0.6),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (uploading)
+                                            const CupertinoActivityIndicator(radius: 7)
+                                          else
+                                            const Icon(CupertinoIcons.camera, color: AppColors.textPrimary, size: 13),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            coverUrl != null ? '换封面' : '上传封面',
+                                            style: const TextStyle(
+                                              color: AppColors.textPrimary,
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                           ),
-                                        ),
+                                        ],
                                       ),
                                     ),
                                   ),

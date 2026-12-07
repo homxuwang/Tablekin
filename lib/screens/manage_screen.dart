@@ -14,7 +14,6 @@ import 'kitchen_form_screen.dart';
 import 'members_screen.dart';
 import 'menu_screen.dart';
 import 'prep_shopping_screen.dart';
-import 'stats_screen.dart';
 import 'theme_plus_screen.dart';
 import 'wish_pool_screen.dart';
 
@@ -404,19 +403,6 @@ class _ManageScreenState extends State<ManageScreen> {
                             );
                             _load();
                           },
-                        ),
-                        const Divider(indent: 56),
-                        _navRow(
-                          icon: CupertinoIcons.chart_bar,
-                          title: '菜品与评分统计',
-                          subtitle: '查看本厨房星级均分与菜品点单排行',
-                          onTap: () => pushCupertino(
-                            context,
-                            StatsScreen(
-                              kitchenId: widget.kitchenId,
-                              kitchenName: kitchen?.name,
-                            ),
-                          ),
                         ),
                       ],
                     ),

@@ -4,7 +4,6 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
-import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
 import 'dish_form_screen.dart';
 import 'food_memories_screen.dart';
@@ -26,7 +25,6 @@ class DishDetailScreen extends StatefulWidget {
 
 class _DishDetailScreenState extends State<DishDetailScreen> {
   Dish? _dish;
-  List<DishRating> _ratings = [];
   DishReactionSummary? _reactions;
   DishStoryBundle? _storyBundle;
   Map<String, String> _signedUrls = {};
@@ -48,7 +46,6 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
     try {
       final backend = AppStateScope.read(context).backend;
       final dish = await backend.fetchDish(widget.dishId);
-      final ratings = await backend.fetchDishRatings(dishId: widget.dishId);
       DishReactionSummary? reactions;
       try {
         reactions = await backend.fetchDishReactions(widget.dishId);
@@ -68,7 +65,6 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
       if (!mounted) return;
       setState(() {
         _dish = dish;
-        _ratings = ratings;
         _reactions = reactions;
         _storyBundle = storyBundle;
         _signedUrls = urls;
@@ -77,20 +73,6 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
       if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _openRating(Dish dish, DishRating? myExisting) async {
-    final saved = await showDishRatingSheet(
-      context,
-      kitchenId: dish.kitchenId,
-      dishId: dish.id,
-      dishName: dish.name,
-      existing: myExisting,
-    );
-    if (saved != null && mounted) {
-      showAppToast(context, myExisting != null ? '评分已更新' : '已提交评分');
-      _load();
     }
   }
 
@@ -171,14 +153,8 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final state = AppStateScope.of(context);
     final dish = _dish;
     final recipeVisible = widget.canEdit || (dish?.isRecipePublic == true);
-    final myUid = state.currentUser?.id;
-    final myRating = _ratings.where((r) => r.userId == myUid && r.orderId == null).firstOrNull;
-    final avgScore = _ratings.isEmpty
-        ? 0.0
-        : _ratings.fold<int>(0, (s, r) => s + r.score) / _ratings.length;
 
     return Scaffold(
       appBar: AppBar(
@@ -249,14 +225,6 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                                       ),
                                     ),
                                   ),
-                                  if (_ratings.isNotEmpty) ...[
-                                    const Icon(CupertinoIcons.star_fill, size: 14, color: AppColors.textPrimary),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      avgScore.toStringAsFixed(1),
-                                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                                    ),
-                                  ],
                                 ],
                               ),
                               if (dish.description.isNotEmpty) ...[
@@ -428,35 +396,6 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                             ],
                           ),
                         ),
-                        SectionHeader(
-                          title: _ratings.isNotEmpty ? '评分与评价 · ${_ratings.length}' : '评分与评价',
-                          trailing: GestureDetector(
-                            onTap: () => _openRating(dish, myRating),
-                            child: Text(
-                              myRating != null ? '修改评分' : '写评分',
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ),
-                        ),
-                        AppCard(
-                          child: _ratings.isEmpty
-                              ? const Text(
-                                  '还没有评分',
-                                  style: TextStyle(fontSize: 14, color: AppColors.textMuted),
-                                )
-                              : Column(
-                                  children: [
-                                    for (var i = 0; i < _ratings.length; i++) ...[
-                                      if (i > 0) const Divider(height: 20),
-                                      _buildRatingRow(_ratings[i]),
-                                    ],
-                                  ],
-                                ),
-                        ),
                         const SizedBox(height: 22),
                         if (widget.canEdit)
                           PrimaryPillButton(
@@ -481,33 +420,6 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                           ),
                       ],
                     ),
-    );
-  }
-
-  Widget _buildRatingRow(DishRating r) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(r.raterName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-            const SizedBox(width: 8),
-            StarRatingBar(score: r.score, size: 13),
-            const Spacer(),
-            Text(
-              formatMonthDay(r.createdAt),
-              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-            ),
-          ],
-        ),
-        if (r.comment.isNotEmpty) ...[
-          const SizedBox(height: 6),
-          Text(
-            r.comment,
-            style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.4),
-          ),
-        ],
-      ],
     );
   }
 

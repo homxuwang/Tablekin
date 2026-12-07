@@ -13,7 +13,6 @@ import 'cart_screen.dart';
 import 'dish_detail_screen.dart';
 import 'manage_screen.dart';
 import 'search_screen.dart';
-import 'stats_screen.dart';
 import 'wish_pool_screen.dart';
 
 class MenuScreen extends StatefulWidget {
@@ -34,7 +33,6 @@ class _MenuScreenState extends State<MenuScreen> {
   List<TagCount> _allTags = [];
   Map<String, String> _signedUrls = {};
   Map<int, DishAvailability> _availability = {};
-  Map<int, DishStats> _dishStats = {};
 
   int _activeCategoryId = 0;
   final Set<String> _pickedTags = {};
@@ -82,7 +80,6 @@ class _MenuScreenState extends State<MenuScreen> {
         avail = await backend.fetchKitchenAvailability(widget.kitchenId);
       }
       final tags = await backend.listKitchenTags(kitchenId: widget.kitchenId);
-      final stats = await backend.fetchDishStats(kitchenId: widget.kitchenId);
       KitchenInviteLink? activeGuestInvite;
       if (kitchen?.isOwner == true) {
         try {
@@ -111,7 +108,6 @@ class _MenuScreenState extends State<MenuScreen> {
         _allTags = tags;
         _signedUrls = signed;
         _availability = avail;
-        _dishStats = {for (final s in stats) s.dishId: s};
       });
       _recordVisibleDishes();
     } catch (e) {
@@ -271,58 +267,11 @@ class _MenuScreenState extends State<MenuScreen> {
                       ),
                     ),
                     actions: [
-                      if (_kitchen != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                          child: CircleIconButton(
-                            icon: CupertinoIcons.sparkles,
-                            bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.amberSoft,
-                            iconColor: hasCover ? Colors.white : AppColors.amber,
-                            onTap: () => pushCupertino(
-                              context,
-                              WishPoolScreen(
-                                kitchenId: widget.kitchenId,
-                                kitchenName: _kitchen!.name,
-                                canManage: canManage,
-                                existingDishes: _dishes,
-                              ),
-                            ),
-                          ),
-                        ),
-                      if (_kitchen != null)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: CircleIconButton(
-                            icon: CupertinoIcons.share,
-                            bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.surfaceSoft,
-                            iconColor: hasCover ? Colors.white : AppColors.textPrimary,
-                            onTap: () => showMenuShareCardSheet(
-                              context,
-                              kitchen: _kitchen!,
-                              categories: _categories,
-                              dishes: _dishes,
-                              signedUrls: _signedUrls,
-                              activeGuestInvite: _activeGuestInvite,
-                            ),
-                          ),
-                        ),
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
-                        child: CircleIconButton(
-                          icon: CupertinoIcons.chart_bar,
-                          bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.surfaceSoft,
-                          iconColor: hasCover ? Colors.white : AppColors.textPrimary,
-                          onTap: () => pushCupertino(
-                            context,
-                            StatsScreen(kitchenId: widget.kitchenId, kitchenName: _kitchen?.name),
-                          ),
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 8, 0, 8),
+                        padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
                         child: CircleIconButton(
                           icon: CupertinoIcons.search,
-                          bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.surfaceSoft,
+                          bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.surface,
                           iconColor: hasCover ? Colors.white : AppColors.textPrimary,
                           onTap: () => pushCupertino(
                             context,
@@ -332,19 +281,69 @@ class _MenuScreenState extends State<MenuScreen> {
                       ),
                       if (canManage)
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 8, 12, 8),
+                          padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
                           child: CircleIconButton(
                             icon: CupertinoIcons.slider_horizontal_3,
-                            bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.surfaceSoft,
+                            bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.surface,
                             iconColor: hasCover ? Colors.white : AppColors.textPrimary,
                             onTap: () async {
                               await pushCupertino(context, ManageScreen(kitchenId: widget.kitchenId));
                               _load();
                             },
                           ),
+                        ),
+                      if (_kitchen != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 8, 12, 8),
+                          child: CircleIconButton(
+                            icon: CupertinoIcons.ellipsis,
+                            bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.surface,
+                            iconColor: hasCover ? Colors.white : AppColors.textPrimary,
+                            onTap: () => showCupertinoModalPopup<void>(
+                              context: context,
+                              builder: (ctx) => CupertinoActionSheet(
+                                actions: [
+                                  CupertinoActionSheetAction(
+                                    onPressed: () {
+                                      Navigator.pop(ctx);
+                                      pushCupertino(
+                                        context,
+                                        WishPoolScreen(
+                                          kitchenId: widget.kitchenId,
+                                          kitchenName: _kitchen!.name,
+                                          canManage: canManage,
+                                          existingDishes: _dishes,
+                                        ),
+                                      );
+                                    },
+                                    child: const Text('美食许愿池'),
+                                  ),
+                                  CupertinoActionSheetAction(
+                                    onPressed: () {
+                                      Navigator.pop(ctx);
+                                      showMenuShareCardSheet(
+                                        context,
+                                        kitchen: _kitchen!,
+                                        categories: _categories,
+                                        dishes: _dishes,
+                                        signedUrls: _signedUrls,
+                                        activeGuestInvite: _activeGuestInvite,
+                                      );
+                                    },
+                                    child: const Text('生成菜单分享卡'),
+                                  ),
+                                ],
+                                cancelButton: CupertinoActionSheetAction(
+                                  isDefaultAction: true,
+                                  onPressed: () => Navigator.pop(ctx),
+                                  child: const Text('取消'),
+                                ),
+                              ),
+                            ),
+                          ),
                         )
                       else
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 4),
                     ],
                     flexibleSpace: FlexibleSpaceBar(
                       collapseMode: CollapseMode.parallax,
@@ -964,7 +963,6 @@ class _MenuScreenState extends State<MenuScreen> {
             : '缺料';
     final count = state.dishCartCount(widget.kitchenId, dish.id);
     final imageUrl = dish.coverImage != null ? _signedUrls[dish.coverImage!] : null;
-    final stat = _dishStats[dish.id];
 
     return AppCard(
       padding: EdgeInsets.zero,
@@ -1007,20 +1005,9 @@ class _MenuScreenState extends State<MenuScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        dish.name,
-                        style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    if (stat != null && stat.ratingCount > 0)
-                      Text(
-                        '★ ${stat.avgText}',
-                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.accent),
-                      ),
-                  ],
+                Text(
+                  dish.name,
+                  style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w700),
                 ),
                 if (dish.description.isNotEmpty) ...[
                   const SizedBox(height: 4),
@@ -1078,10 +1065,8 @@ class _MenuScreenState extends State<MenuScreen> {
     final count = state.dishCartCount(widget.kitchenId, dish.id);
     final imageUrl = dish.coverImage != null ? _signedUrls[dish.coverImage!] : null;
     final isNew = state.isDishUnseen(dish, isOwnKitchen: _kitchen?.canManage == true);
-    final stat = _dishStats[dish.id];
 
     final metaParts = <String>[
-      if (stat != null && stat.ratingCount > 0) '★ ${stat.avgText}',
       if (!dish.isAvailable)
         '暂不做'
       else if (avail != null && avail.text.isNotEmpty)

@@ -21,7 +21,6 @@ class OrderDetailScreen extends StatefulWidget {
 
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   KitchenOrder? _order;
-  Map<int, DishRating> _ratingsByDish = {};
   bool _isChef = false;
   bool _loading = true;
   bool _busy = false;
@@ -42,22 +41,13 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
       final backend = AppStateScope.read(context).backend;
       final order = await backend.fetchOrder(widget.orderId);
       bool isChef = false;
-      final ratingMap = <int, DishRating>{};
       if (order != null) {
         final myKitchens = await backend.fetchMyKitchens();
         isChef = myKitchens.any((k) => k.id == order.kitchenId && k.canManage);
-        final myUid = backend.currentUser?.id;
-        final ratings = await backend.fetchDishRatings(orderId: order.id);
-        for (final r in ratings) {
-          if (r.userId == myUid) {
-            ratingMap[r.dishId] = r;
-          }
-        }
       }
       if (!mounted) return;
       setState(() {
         _order = order;
-        _ratingsByDish = ratingMap;
         _isChef = isChef;
       });
     } catch (e) {
@@ -234,10 +224,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                           color: AppColors.textSecondary,
                                         ),
                                       ),
-                                      if (isMine && order.status == 'done' && order.items[i].dishId != null) ...[
-                                        const SizedBox(width: 10),
-                                        _buildRateButton(order, order.items[i]),
-                                      ],
                                     ],
                                   ),
                                 ],
@@ -340,50 +326,6 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                         ],
                       ),
                     ),
-    );
-  }
-
-  Widget _buildRateButton(KitchenOrder order, OrderItem item) {
-    final existing = _ratingsByDish[item.dishId!];
-    return GestureDetector(
-      onTap: () async {
-        final saved = await showDishRatingSheet(
-          context,
-          kitchenId: order.kitchenId,
-          dishId: item.dishId!,
-          dishName: item.dishName,
-          orderId: order.id,
-          existing: existing,
-        );
-        if (saved != null && mounted) {
-          showAppToast(context, existing != null ? '评分已更新' : '已提交评分');
-          _load();
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: existing != null ? AppColors.surfaceSoft : AppColors.primary,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (existing != null) ...[
-              const Icon(CupertinoIcons.star_fill, size: 11, color: AppColors.textPrimary),
-              const SizedBox(width: 3),
-              Text(
-                '${existing.score}',
-                style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-              ),
-            ] else
-              const Text(
-                '打分',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Colors.white),
-              ),
-          ],
-        ),
-      ),
     );
   }
 

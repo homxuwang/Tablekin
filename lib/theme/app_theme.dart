@@ -1,46 +1,47 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
-/// Design tokens for Tablekin 2.0: Modern Retro Bistro Menu aesthetic.
-/// Warm cream paper, roasted espresso ink, olive leaf green, and terracotta accents.
+/// Design tokens for Tablekin 2.0: Bright & Minimal iOS aesthetic.
+/// Sunlit alabaster canvas, pure white elevated cards, crisp charcoal ink,
+/// and vivid appetizing coral-tangerine & fresh herb green accents.
 class AppColors {
-  // Primary espresso brown ink
-  static const Color primary = Color(0xFF3B2A1E);
-  static const Color primaryLight = Color(0xFFEDE4D6);
-  static const Color primaryBorder = Color(0xFFD8CBB8);
-  static const Color primaryDark = Color(0xFF241912);
+  // Primary crisp charcoal ink (90% neutral system)
+  static const Color primary = Color(0xFF181A1F);
+  static const Color primaryLight = Color(0xFFF2F3F6);
+  static const Color primaryBorder = Color(0xFFE6E8EE);
+  static const Color primaryDark = Color(0xFF101216);
 
-  // Warm terracotta accent
-  static const Color accent = Color(0xFFB85C32);
-  static const Color accentSoft = Color(0xFFF8EBE3);
-  static const Color accentBorder = Color(0xFFE7C8B5);
+  // Single restrained warm coral accent (used sparingly for high-signal dots & CTAs)
+  static const Color accent = Color(0xFFE56B44);
+  static const Color accentSoft = Color(0xFFFDF3EE);
+  static const Color accentBorder = Color(0xFFF6D9CC);
 
-  // Retro olive green (operating status / fresh accent)
-  static const Color olive = Color(0xFF4E6444);
-  static const Color oliveSoft = Color(0xFFE8EFE4);
-  static const Color oliveBorder = Color(0xFFC8D7C1);
+  // Soft muted sage (kept subtle for non-home status indicators)
+  static const Color olive = Color(0xFF3E8E63);
+  static const Color oliveSoft = Color(0xFFEEF6F1);
+  static const Color oliveBorder = Color(0xFFD2E7DA);
 
-  // Warm amber gold (reservations / signature dishes)
-  static const Color amber = Color(0xFFA66F24);
-  static const Color amberSoft = Color(0xFFF7EEDB);
-  static const Color amberBorder = Color(0xFFE5D2AE);
+  // Soft warm sand (muted so it never clashes with primary coral)
+  static const Color amber = Color(0xFFC9822B);
+  static const Color amberSoft = Color(0xFFFBF4EA);
+  static const Color amberBorder = Color(0xFFF2DFC4);
 
-  // Cream paper surfaces (light mode)
-  static const Color background = Color(0xFFF6F1E7);
-  static const Color surface = Color(0xFFFFFDF8);
-  static const Color surfaceSoft = Color(0xFFEFE7DA);
-  static const Color border = Color(0xFFE5DAC7);
+  // Bright, pure neutral light surfaces
+  static const Color background = Color(0xFFF8F9FA);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color surfaceSoft = Color(0xFFF2F3F6);
+  static const Color border = Color(0xFFECEEF2);
 
-  // Warm espresso dark mode surfaces
-  static const Color darkBackground = Color(0xFF181411);
-  static const Color darkSurface = Color(0xFF231D18);
-  static const Color darkSurfaceSoft = Color(0xFF2E2620);
-  static const Color darkBorder = Color(0xFF3C322A);
+  // Crisp modern iOS dark mode surfaces
+  static const Color darkBackground = Color(0xFF111318);
+  static const Color darkSurface = Color(0xFF1B1F27);
+  static const Color darkSurfaceSoft = Color(0xFF252A34);
+  static const Color darkBorder = Color(0xFF313744);
 
   // Typography hierarchy
-  static const Color textPrimary = Color(0xFF2A1F18);
-  static const Color textSecondary = Color(0xFF6B5B4E);
-  static const Color textMuted = Color(0xFF98887A);
+  static const Color textPrimary = Color(0xFF181A1F);
+  static const Color textSecondary = Color(0xFF646A73);
+  static const Color textMuted = Color(0xFF9AA1AC);
 
   // Semantic order status tokens
   static const Color waitBg = amberSoft;
@@ -55,12 +56,88 @@ class AppColors {
   static const Color doneBg = oliveSoft;
   static const Color doneText = olive;
 
-  // Warm crimson destructive token
-  static const Color danger = Color(0xFFC83E32);
-  static const Color dangerBg = Color(0xFFFBE9E7);
-  static const Color dangerBorder = Color(0xFFECC2BE);
+  // Crisp crimson destructive token
+  static const Color danger = Color(0xFFE5484D);
+  static const Color dangerBg = Color(0xFFFFEFEF);
+  static const Color dangerBorder = Color(0xFFFAC7C9);
 
-  static const Color mutedBg = Color(0xFFEBE4D8);
+  static const Color mutedBg = Color(0xFFEDF0F4);
+}
+
+/// Pluggable UI skin tokens (ThemeExtension) enabling future skins like
+/// "Hand-Drawn Sticker" without duplicating business screens.
+class AppSkinData extends ThemeExtension<AppSkinData> {
+  final String skinId;
+  final double cardRadius;
+  final double cardBorderWidth;
+  final Color cardBorderColor;
+  final List<BoxShadow> cardShadows;
+  final bool useStickerStyle;
+
+  const AppSkinData({
+    required this.skinId,
+    required this.cardRadius,
+    required this.cardBorderWidth,
+    required this.cardBorderColor,
+    required this.cardShadows,
+    this.useStickerStyle = false,
+  });
+
+  static const AppSkinData brightMinimalLight = AppSkinData(
+    skinId: 'bright_minimal',
+    cardRadius: 20,
+    cardBorderWidth: 0.75,
+    cardBorderColor: AppColors.border,
+    cardShadows: [
+      BoxShadow(
+        color: Color(0x0A101828),
+        blurRadius: 16,
+        offset: Offset(0, 4),
+      ),
+    ],
+  );
+
+  static const AppSkinData brightMinimalDark = AppSkinData(
+    skinId: 'bright_minimal_dark',
+    cardRadius: 20,
+    cardBorderWidth: 0.75,
+    cardBorderColor: AppColors.darkBorder,
+    cardShadows: [],
+  );
+
+  @override
+  AppSkinData copyWith({
+    String? skinId,
+    double? cardRadius,
+    double? cardBorderWidth,
+    Color? cardBorderColor,
+    List<BoxShadow>? cardShadows,
+    bool? useStickerStyle,
+  }) {
+    return AppSkinData(
+      skinId: skinId ?? this.skinId,
+      cardRadius: cardRadius ?? this.cardRadius,
+      cardBorderWidth: cardBorderWidth ?? this.cardBorderWidth,
+      cardBorderColor: cardBorderColor ?? this.cardBorderColor,
+      cardShadows: cardShadows ?? this.cardShadows,
+      useStickerStyle: useStickerStyle ?? this.useStickerStyle,
+    );
+  }
+
+  @override
+  AppSkinData lerp(ThemeExtension<AppSkinData>? other, double t) {
+    if (other is! AppSkinData) return this;
+    return AppSkinData(
+      skinId: t < 0.5 ? skinId : other.skinId,
+      cardRadius: lerpDouble(cardRadius, other.cardRadius, t) ?? cardRadius,
+      cardBorderWidth: lerpDouble(cardBorderWidth, other.cardBorderWidth, t) ?? cardBorderWidth,
+      cardBorderColor: Color.lerp(cardBorderColor, other.cardBorderColor, t) ?? cardBorderColor,
+      cardShadows: t < 0.5 ? cardShadows : other.cardShadows,
+      useStickerStyle: t < 0.5 ? useStickerStyle : other.useStickerStyle,
+    );
+  }
+
+  static double? lerpDouble(double a, double b, double t) => a + (b - a) * t;
 }
 
 class AppSpacing {
@@ -220,8 +297,9 @@ class AppTheme {
       cupertinoOverrideTheme: const CupertinoThemeData(
         primaryColor: AppColors.primary,
         scaffoldBackgroundColor: AppColors.background,
-        barBackgroundColor: Color(0xECF6F1E7),
+        barBackgroundColor: Color(0xECF7F8FA),
       ),
+      extensions: const [AppSkinData.brightMinimalLight],
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.background,
         foregroundColor: AppColors.textPrimary,
@@ -290,6 +368,7 @@ class AppTheme {
       brightness: Brightness.dark,
       scaffoldBackgroundColor: AppColors.darkBackground,
       primaryColor: AppColors.accent,
+      extensions: const [AppSkinData.brightMinimalDark],
       colorScheme: const ColorScheme.dark(
         primary: Color(0xFFD68255),
         onPrimary: Color(0xFF1A1410),

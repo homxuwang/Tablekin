@@ -191,19 +191,20 @@ class _OrdersScreenState extends State<OrdersScreen> {
                           _load();
                         },
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                           decoration: BoxDecoration(
-                            color: AppColors.accentSoft,
-                            borderRadius: BorderRadius.circular(18),
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AppColors.border, width: 0.75),
                           ),
                           child: const Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(CupertinoIcons.person_3_fill, size: 14, color: AppColors.accent),
+                              Icon(CupertinoIcons.person_3_fill, size: 14, color: AppColors.textSecondary),
                               SizedBox(width: 5),
                               Text(
                                 '多人饭局',
-                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.accent),
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
                               ),
                             ],
                           ),
@@ -265,61 +266,48 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   children: [
                     if (_error != null) InfoBanner(message: _error!),
 
-                    // Quiet monochrome unread notification strip
+                    // Single-line compact unread notification strip (avoids duplicating order card below)
                     if (_notices.isNotEmpty) ...[
                       AppCard(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        radius: 14,
+                        onTap: () async {
+                          final first = _notices.first;
+                          await state.backend.markNotificationsRead(ids: [first.id]);
+                          await state.refreshBadges();
+                          if (first.orderId != null && context.mounted) {
+                            await pushCupertino(context, OrderDetailScreen(orderId: first.orderId!));
+                          }
+                          _load();
+                        },
+                        child: Row(
                           children: [
-                            Row(
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
-                                ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  '新消息 · ${_notices.length}',
-                                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                                ),
-                                const Spacer(),
-                                GestureDetector(
-                                  onTap: () async {
-                                    await state.backend.markNotificationsRead();
-                                    await state.refreshBadges();
-                                    await _load();
-                                  },
-                                  child: const Text(
-                                    '全部已读',
-                                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                                  ),
-                                ),
-                              ],
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
                             ),
-                            const SizedBox(height: 8),
-                            ..._notices.take(3).map(
-                              (n) => GestureDetector(
-                                onTap: () async {
-                                  await state.backend.markNotificationsRead(ids: [n.id]);
-                                  await state.refreshBadges();
-                                  if (n.orderId != null && context.mounted) {
-                                    await pushCupertino(context, OrderDetailScreen(orderId: n.orderId!));
-                                  }
-                                  _load();
-                                },
-                                child: Padding(
-                                  padding: const EdgeInsets.only(top: 6),
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(n.title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500)),
-                                      if (n.body.isNotEmpty)
-                                        Text(n.body, style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
-                                    ],
-                                  ),
-                                ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                _notices.length > 1
+                                    ? '${_notices.first.title} 等 ${_notices.length} 条新消息'
+                                    : _notices.first.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            GestureDetector(
+                              onTap: () async {
+                                await state.backend.markNotificationsRead();
+                                await state.refreshBadges();
+                                await _load();
+                              },
+                              child: const Text(
+                                '全部已读',
+                                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                               ),
                             ),
                           ],

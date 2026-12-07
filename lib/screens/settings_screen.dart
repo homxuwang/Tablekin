@@ -10,7 +10,6 @@ import '../widgets/common_widgets.dart';
 import 'auth_screen.dart';
 import 'food_memories_screen.dart';
 import 'friends_social_screen.dart';
-import 'stats_screen.dart';
 import 'theme_plus_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -25,6 +24,7 @@ class SettingsScreen extends StatefulWidget {
 class _SettingsScreenState extends State<SettingsScreen> {
   final _urlCtrl = TextEditingController();
   bool _busy = false;
+  bool _showDevPanel = false;
   String? _error;
 
   @override
@@ -225,24 +225,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
 
-          const SectionHeader(title: '美食生活与社交'),
+          const SectionHeader(title: '我的空间'),
           AppCard(
             padding: EdgeInsets.zero,
             child: Column(
               children: [
-                ListTile(
-                  leading: const Icon(CupertinoIcons.book_fill, color: AppColors.accent),
-                  title: const Text('美食回忆录', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                  subtitle: const Text('时间轴、用餐日历、照片墙与隐私控制', style: TextStyle(fontSize: 12.5)),
-                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
+                _settingsRow(
+                  icon: CupertinoIcons.book,
+                  title: '美食回忆录',
                   onTap: () => pushCupertino(context, const FoodMemoriesScreen()),
                 ),
-                const Divider(indent: 52),
-                ListTile(
-                  leading: const Icon(CupertinoIcons.sparkles, color: AppColors.amber),
-                  title: const Text('月度 / 年度回忆分享卡', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                  subtitle: const Text('生成真实餐桌统计复古 PNG 卡片', style: TextStyle(fontSize: 12.5)),
-                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
+                const Divider(indent: 54),
+                _settingsRow(
+                  icon: CupertinoIcons.photo_on_rectangle,
+                  title: '月度 / 年度回忆卡',
                   onTap: () => showModalBottomSheet<void>(
                     context: context,
                     isScrollControlled: true,
@@ -250,27 +246,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     builder: (_) => const MemoryShareCardSheet(),
                   ),
                 ),
-                const Divider(indent: 52),
-                ListTile(
-                  leading: const Icon(CupertinoIcons.person_2_fill, color: AppColors.olive),
-                  title: const Text('好友与请客邀请函', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                  subtitle: const Text('专属好友码、串门与收藏夹', style: TextStyle(fontSize: 12.5)),
-                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
+                const Divider(indent: 54),
+                _settingsRow(
+                  icon: CupertinoIcons.person_2,
+                  title: '好友与请客邀请函',
                   onTap: () => pushCupertino(context, const FriendsSocialScreen()),
                 ),
-                const Divider(indent: 52),
-                ListTile(
-                  leading: const Icon(CupertinoIcons.paintbrush_fill, color: AppColors.primary),
-                  title: const Text('小馆主题与 Tablekin Plus', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                  subtitle: const Text('6 套氛围主题预览 · 核心功能永久免费', style: TextStyle(fontSize: 12.5)),
-                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
+                const Divider(indent: 54),
+                _settingsRow(
+                  icon: CupertinoIcons.paintbrush,
+                  title: '小馆主题与 Tablekin Plus',
                   onTap: () => pushCupertino(context, const ThemePlusScreen()),
                 ),
               ],
             ),
           ),
 
-          const SectionHeader(title: '外观与体验'),
+          const SectionHeader(title: '外观与偏好'),
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -286,11 +278,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: const {
                       ThemeMode.light: Padding(
                         padding: EdgeInsets.symmetric(vertical: 6),
-                        child: Text('浅色纸感', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        child: Text('浅色', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                       ThemeMode.dark: Padding(
                         padding: EdgeInsets.symmetric(vertical: 6),
-                        child: Text('深色暖棕', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        child: Text('深色', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                       ThemeMode.system: Padding(
                         padding: EdgeInsets.symmetric(vertical: 6),
@@ -309,11 +301,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('菜单上新红点提示', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                          SizedBox(height: 3),
+                          Text('菜单上新红点提示', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
+                          SizedBox(height: 2),
                           Text(
-                            '其他厨房新增或更新菜品时，在列表和菜单中显示红点',
-                            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                            '亲友厨房上新时显示小红点',
+                            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                           ),
                         ],
                       ),
@@ -321,7 +313,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(width: 12),
                     CupertinoSwitch(
                       value: state.showMenuUpdateBadges,
-                      activeTrackColor: AppColors.olive,
+                      activeTrackColor: AppColors.primary,
                       onChanged: (v) => state.setShowMenuUpdateBadges(v),
                     ),
                   ],
@@ -333,11 +325,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('匿名体验改进统计', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                          SizedBox(height: 3),
+                          Text('匿名体验改进统计', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
+                          SizedBox(height: 2),
                           Text(
-                            '仅记录最小漏斗事件，绝不上传私人菜谱、日记或原始照片',
-                            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                            '仅记录功能频次，绝不上传菜谱与照片',
+                            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                           ),
                         ],
                       ),
@@ -345,7 +337,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(width: 12),
                     CupertinoSwitch(
                       value: state.analyticsOptIn,
-                      activeTrackColor: AppColors.olive,
+                      activeTrackColor: AppColors.primary,
                       onChanged: (v) => state.setAnalyticsOptIn(v),
                     ),
                   ],
@@ -369,17 +361,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ],
               ],
-            ),
-          ),
-
-          const SectionHeader(title: '美食足迹'),
-          AppCard(
-            padding: EdgeInsets.zero,
-            child: ListTile(
-              leading: const Icon(CupertinoIcons.chart_bar_alt_fill, color: AppColors.accent, size: 20),
-              title: const Text('菜品评分与口碑统计', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-              trailing: const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
-              onTap: () => pushCupertino(context, const StatsScreen()),
             ),
           ),
 
@@ -445,39 +426,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
 
           if (showDevSection) ...[
-            if (!state.isCloud) ...[
-              const SectionHeader(title: '本地模拟'),
+            const SizedBox(height: 16),
+            AppCard(
+              padding: EdgeInsets.zero,
+              child: ListTile(
+                title: const Text('开发者与本地模拟工具', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
+                trailing: Icon(
+                  _showDevPanel ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down,
+                  size: 15,
+                  color: AppColors.textMuted,
+                ),
+                onTap: () => setState(() => _showDevPanel = !_showDevPanel),
+              ),
+            ),
+            if (_showDevPanel) ...[
+              if (!state.isCloud) ...[
+                const SizedBox(height: 10),
+                AppCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        '向「我的私房小厨」生成一条测试点单。',
+                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 10),
+                      PrimaryPillButton(
+                        label: '生成测试点单',
+                        icon: CupertinoIcons.bell,
+                        onPressed: _simulateOrder,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
               AppCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      '向「我的私房小厨」生成一条测试点单，方便体验完整流程。',
-                      style: TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.5),
+                      '开发期可临时指向本地 wrangler dev（如 http://127.0.0.1:8787）或线上 Worker 域名。',
+                      style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.45),
                     ),
-                    const SizedBox(height: 14),
-                    PrimaryPillButton(
-                      label: '生成测试点单',
-                      icon: CupertinoIcons.bell,
-                      onPressed: _simulateOrder,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-            const SectionHeader(title: '开发调试 · Cloudflare Workers'),
-            AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '开发期可临时指向本地 wrangler dev（如 http://127.0.0.1:8787）或线上 Worker 域名。正式上架包将通过编译参数固定后端地址并隐藏此项。',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary, height: 1.5),
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _urlCtrl,
-                    keyboardType: TextInputType.url,
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _urlCtrl,
+                      keyboardType: TextInputType.url,
                     decoration: const InputDecoration(
                       labelText: 'Cloudflare Workers URL',
                       hintText: 'http://127.0.0.1:8787',
@@ -489,20 +484,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     loading: _busy,
                     onPressed: _connectCloudflare,
                   ),
-                  if (state.isCloud) ...[
-                    const SizedBox(height: 10),
-                    GhostPillButton(
-                      label: '切回本地体验模式',
-                      onPressed: _busy ? null : _switchToDemo,
-                    ),
+                    if (state.isCloud) ...[
+                      const SizedBox(height: 10),
+                      GhostPillButton(
+                        label: '切回本地体验模式',
+                        onPressed: _busy ? null : _switchToDemo,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
+            ],
           ],
         ],
       ),
       ),
+    );
+  }
+
+  Widget _settingsRow({
+    required IconData icon,
+    required String title,
+    required VoidCallback onTap,
+  }) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      leading: Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          color: isDark ? AppColors.darkSurfaceSoft : AppColors.surfaceSoft,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Icon(
+          icon,
+          size: 16.5,
+          color: isDark ? const Color(0xFFE4E7EC) : AppColors.textPrimary,
+        ),
+      ),
+      title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+      trailing: const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
+      onTap: onTap,
     );
   }
 }
