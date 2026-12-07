@@ -88,6 +88,14 @@ const Map<String, String> _rpcErrors = {
   'invitation_cancelled': '这张请客邀请函已被主人取消',
   'invalid_reaction_kind': '互动类型无效',
   'reason_required': '请选择或填写举报原因',
+  'meal_event_title_required': '请先给这次饭局起个名字',
+  'meal_event_not_found': '找不到这场饭局，请核对饭局码',
+  'meal_event_cancelled': '这场饭局已经取消了',
+  'meal_event_locked': '饭局菜单已敲定或已结束，不能再修改投票',
+  'meal_event_already_confirmed': '这场饭局的菜单已经确认过了',
+  'meal_event_not_confirmed': '请先敲定饭局最终菜单',
+  'meal_menu_items_required': '请至少保留一道最终菜品',
+  'task_title_required': '请填写分工任务内容',
 };
 
 String friendlyError(Object error) {

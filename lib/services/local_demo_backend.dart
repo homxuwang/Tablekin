@@ -43,6 +43,12 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   final List<DishWish> _wishes = [];
   final List<TreatInvitation> _treatInvitations = [];
   final Map<int, Map<String, Set<String>>> _dishReactions = {}; // dishId -> { kind -> Set<userId> }
+  final List<MealEvent> _mealEvents = [];
+  final Map<int, List<MealParticipant>> _mealParticipants = {};
+  final Map<int, List<MealCandidateDish>> _mealCandidates = {};
+  final Map<int, Map<int, Set<String>>> _mealVotes = {}; // eventId -> { candId -> Set<userId> }
+  final Map<int, List<MealMenuItem>> _mealMenuItems = {};
+  final Map<int, List<MealTask>> _mealTasks = {};
   int _aiUsedToday = 0;
   final Map<String, Uint8List> _uploadedImages = {};
   final Map<String, String> _uploadedDataUris = {};
@@ -650,6 +656,79 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       'yummy': {_friendYuId},
       'want': {_friendMingId},
     };
+
+    // Phase 6 Demo Seed: collaborative weekend group dinner
+    _mealEvents.add(
+      MealEvent(
+        id: 951,
+        kitchenId: 1,
+        kitchenName: '我的私房小厨',
+        hostId: _meId,
+        hostName: '我',
+        code: 'EVT2026A',
+        title: '周末好友围炉小聚',
+        description: '大家一起投票选 4 道菜，欢迎带点水果和饮料～',
+        eventDate: todayDateString(now.add(const Duration(days: 3))),
+        eventTime: '18:30',
+        locationNote: '我家客厅餐桌',
+        status: 'voting',
+        participantCount: 3,
+        createdAt: now.subtract(const Duration(hours: 5)),
+      ),
+    );
+    _mealParticipants[951] = [
+      const MealParticipant(id: 1, eventId: 951, userId: _meId, displayName: '我', role: 'host', rsvpStatus: 'going'),
+      const MealParticipant(id: 2, eventId: 951, userId: _friendMingId, displayName: '阿明', role: 'guest', rsvpStatus: 'going'),
+      const MealParticipant(id: 3, eventId: 951, userId: _friendYuId, displayName: '小雨', role: 'guest', rsvpStatus: 'going', dietaryNote: '少放香菜'),
+    ];
+    _mealCandidates[951] = [
+      const MealCandidateDish(
+        id: 961,
+        eventId: 951,
+        dishId: 101,
+        dishName: '红烧排骨',
+        suggestedBy: _meId,
+        suggestedByName: '我',
+        note: '招牌必点',
+        voteCount: 2,
+        myVoted: true,
+      ),
+      const MealCandidateDish(
+        id: 962,
+        eventId: 951,
+        dishId: 102,
+        dishName: '番茄炒蛋',
+        suggestedBy: _friendYuId,
+        suggestedByName: '小雨',
+        note: '清爽下饭',
+        voteCount: 1,
+        myVoted: false,
+      ),
+    ];
+    _mealVotes[951] = {
+      961: {_meId, _friendMingId},
+      962: {_friendYuId},
+    };
+    _mealTasks[951] = [
+      const MealTask(
+        id: 971,
+        eventId: 951,
+        kind: 'bring_drink',
+        title: '带两瓶无醇起泡酒和草莓',
+        assigneeId: _friendMingId,
+        assigneeName: '阿明',
+        status: 'claimed',
+        createdBy: _meId,
+      ),
+      const MealTask(
+        id: 972,
+        eventId: 951,
+        kind: 'bring_dish',
+        title: '带一盘凉拌小菜或甜品',
+        status: 'open',
+        createdBy: _meId,
+      ),
+    ];
 
     _notifications.add(
       AppNotification(
@@ -3315,5 +3394,448 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         .map((e) => e.key)
         .toSet();
     return _dishes.where((d) => favIds.contains(d.id)).toList();
+  }
+
+  // ---------- Phase 6: Multi-Person Meal Events (Demo) ----------
+
+  MealEventDetail _buildDemoEventDetail(int eventId, {int reservedCount = 0, int shoppingAdded = 0}) {
+    final ev = _mealEvents.firstWhere((e) => e.id == eventId, orElse: () => throw Exception('meal_event_not_found'));
+    final parts = List<MealParticipant>.from(_mealParticipants[eventId] ?? const []);
+    final voteMap = _mealVotes[eventId] ?? const <int, Set<String>>{};
+    final cands = (_mealCandidates[eventId] ?? const <MealCandidateDish>[]).map((c) {
+      final voters = voteMap[c.id] ?? const <String>{};
+      return MealCandidateDish(
+        id: c.id,
+        eventId: c.eventId,
+        dishId: c.dishId,
+        dishName: c.dishName,
+        suggestedBy: c.suggestedBy,
+        suggestedByName: c.suggestedByName,
+        note: c.note,
+        voteCount: voters.length,
+        myVoted: voters.contains(_user.id),
+      );
+    }).toList()
+      ..sort((a, b) => b.voteCount != a.voteCount ? b.voteCount.compareTo(a.voteCount) : a.id.compareTo(b.id));
+    return MealEventDetail(
+      event: MealEvent(
+        id: ev.id,
+        kitchenId: ev.kitchenId,
+        kitchenName: ev.kitchenName,
+        hostId: ev.hostId,
+        hostName: ev.hostName,
+        code: ev.code,
+        title: ev.title,
+        description: ev.description,
+        eventDate: ev.eventDate,
+        eventTime: ev.eventTime,
+        locationNote: ev.locationNote,
+        status: ev.status,
+        linkedOrderId: ev.linkedOrderId,
+        participantCount: parts.where((p) => p.rsvpStatus != 'declined').length,
+        createdAt: ev.createdAt,
+      ),
+      canManage: ev.hostId == _user.id,
+      participants: parts,
+      candidates: cands,
+      menuItems: List<MealMenuItem>.from(_mealMenuItems[eventId] ?? const []),
+      tasks: List<MealTask>.from(_mealTasks[eventId] ?? const []),
+      reservedCount: reservedCount,
+      shoppingAdded: shoppingAdded,
+    );
+  }
+
+  @override
+  Future<List<MealEvent>> fetchMealEvents() async {
+    return _mealEvents.map((ev) => _buildDemoEventDetail(ev.id).event).toList();
+  }
+
+  @override
+  Future<MealEventDetail> createMealEvent(
+    int kitchenId, {
+    required String title,
+    String description = '',
+    required String eventDate,
+    String eventTime = '18:30',
+    String locationNote = '',
+    List<String> inviteFriendIds = const [],
+    List<int> initialDishIds = const [],
+  }) async {
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) throw Exception('meal_event_title_required');
+    final kitchen = _kitchens.where((k) => k.id == kitchenId).firstOrNull;
+    final id = _nextId();
+    final ev = MealEvent(
+      id: id,
+      kitchenId: kitchenId,
+      kitchenName: kitchen?.name ?? '我的小馆',
+      hostId: _user.id,
+      hostName: _user.displayName,
+      code: 'EVT${_randomCode().substring(0, 5)}',
+      title: cleanTitle,
+      description: description.trim(),
+      eventDate: eventDate,
+      eventTime: eventTime,
+      locationNote: locationNote.trim(),
+      status: initialDishIds.isNotEmpty ? 'voting' : 'planning',
+      createdAt: DateTime.now(),
+    );
+    _mealEvents.insert(0, ev);
+    _mealParticipants[id] = [
+      MealParticipant(
+        id: _nextId(),
+        eventId: id,
+        userId: _user.id,
+        displayName: _user.displayName,
+        role: 'host',
+        rsvpStatus: 'going',
+      ),
+      for (final fid in inviteFriendIds)
+        MealParticipant(
+          id: _nextId(),
+          eventId: id,
+          userId: fid,
+          displayName: _friends.where((f) => f.friendUserId == fid).firstOrNull?.displayName ?? '好友',
+          role: 'guest',
+          rsvpStatus: 'maybe',
+        ),
+    ];
+    _mealCandidates[id] = [];
+    _mealVotes[id] = {};
+    for (final did in initialDishIds) {
+      final d = _dishes.where((x) => x.id == did && x.kitchenId == kitchenId).firstOrNull;
+      if (d != null) {
+        final cid = _nextId();
+        _mealCandidates[id]!.add(
+          MealCandidateDish(
+            id: cid,
+            eventId: id,
+            dishId: d.id,
+            dishName: d.name,
+            suggestedBy: _user.id,
+            suggestedByName: _user.displayName,
+          ),
+        );
+      }
+    }
+    _mealTasks[id] = [];
+    _notify();
+    return _buildDemoEventDetail(id);
+  }
+
+  @override
+  Future<MealEventDetail> joinMealEventByCode(String code, {String displayName = ''}) async {
+    final norm = code.trim().toUpperCase();
+    final ev = _mealEvents.where((e) => e.code.toUpperCase() == norm).firstOrNull;
+    if (ev == null) throw Exception('meal_event_not_found');
+    if (ev.isCancelled) throw Exception('meal_event_cancelled');
+    final list = _mealParticipants.putIfAbsent(ev.id, () => []);
+    if (!list.any((p) => p.userId == _user.id)) {
+      list.add(
+        MealParticipant(
+          id: _nextId(),
+          eventId: ev.id,
+          userId: _user.id,
+          displayName: displayName.trim().isEmpty ? _user.displayName : displayName.trim(),
+          role: 'guest',
+          rsvpStatus: 'going',
+        ),
+      );
+    }
+    _notify();
+    return _buildDemoEventDetail(ev.id);
+  }
+
+  @override
+  Future<MealEventDetail> fetchMealEventDetail(int eventId) async {
+    return _buildDemoEventDetail(eventId);
+  }
+
+  @override
+  Future<void> updateMealEventRsvp(int eventId, {required String rsvpStatus, String dietaryNote = ''}) async {
+    final list = _mealParticipants.putIfAbsent(eventId, () => []);
+    final idx = list.indexWhere((p) => p.userId == _user.id);
+    if (idx >= 0) {
+      final old = list[idx];
+      list[idx] = MealParticipant(
+        id: old.id,
+        eventId: eventId,
+        userId: old.userId,
+        displayName: old.displayName,
+        role: old.role,
+        rsvpStatus: rsvpStatus,
+        dietaryNote: dietaryNote.trim(),
+      );
+    } else {
+      list.add(
+        MealParticipant(
+          id: _nextId(),
+          eventId: eventId,
+          userId: _user.id,
+          displayName: _user.displayName,
+          rsvpStatus: rsvpStatus,
+          dietaryNote: dietaryNote.trim(),
+        ),
+      );
+    }
+    _notify();
+  }
+
+  @override
+  Future<MealCandidateDish> addMealCandidate(
+    int eventId, {
+    int? dishId,
+    required String dishName,
+    String note = '',
+  }) async {
+    final evIdx = _mealEvents.indexWhere((e) => e.id == eventId);
+    if (evIdx < 0) throw Exception('meal_event_not_found');
+    final ev = _mealEvents[evIdx];
+    if (!ev.isOpenForVoting) throw Exception('meal_event_locked');
+    final cid = _nextId();
+    final cand = MealCandidateDish(
+      id: cid,
+      eventId: eventId,
+      dishId: dishId,
+      dishName: dishName.trim(),
+      suggestedBy: _user.id,
+      suggestedByName: _user.displayName,
+      note: note.trim(),
+      voteCount: 1,
+      myVoted: true,
+    );
+    _mealCandidates.putIfAbsent(eventId, () => []).add(cand);
+    _mealVotes.putIfAbsent(eventId, () => {})[cid] = {_user.id};
+    if (ev.status == 'planning') {
+      _mealEvents[evIdx] = MealEvent(
+        id: ev.id,
+        kitchenId: ev.kitchenId,
+        kitchenName: ev.kitchenName,
+        hostId: ev.hostId,
+        hostName: ev.hostName,
+        code: ev.code,
+        title: ev.title,
+        description: ev.description,
+        eventDate: ev.eventDate,
+        eventTime: ev.eventTime,
+        locationNote: ev.locationNote,
+        status: 'voting',
+        linkedOrderId: ev.linkedOrderId,
+        createdAt: ev.createdAt,
+      );
+    }
+    _notify();
+    return cand;
+  }
+
+  @override
+  Future<void> removeMealCandidate(int eventId, int candidateId) async {
+    _mealCandidates[eventId]?.removeWhere((c) => c.id == candidateId);
+    _mealVotes[eventId]?.remove(candidateId);
+    _notify();
+  }
+
+  @override
+  Future<void> toggleMealCandidateVote(int eventId, int candidateId) async {
+    final voters = _mealVotes.putIfAbsent(eventId, () => {}).putIfAbsent(candidateId, () => <String>{});
+    if (!voters.remove(_user.id)) voters.add(_user.id);
+    _notify();
+  }
+
+  @override
+  Future<MealEventDetail> confirmMealEventMenu(int eventId, List<MealMenuItem> items) async {
+    final idx = _mealEvents.indexWhere((e) => e.id == eventId);
+    if (idx < 0) throw Exception('meal_event_not_found');
+    final ev = _mealEvents[idx];
+    if (ev.isConfirmed || ev.isCompleted) throw Exception('meal_event_already_confirmed');
+    if (items.isEmpty) throw Exception('meal_menu_items_required');
+
+    // Create linked order & reuse Phase 4 reservation/procurement logic
+    final cartEntries = items
+        .map(
+          (m) => CartEntry(
+            dish: _dishes.where((d) => d.id == m.dishId).firstOrNull ??
+                Dish(id: m.dishId ?? 0, kitchenId: ev.kitchenId, name: m.dishName),
+            count: m.portions,
+          ),
+        )
+        .toList();
+    final ord = await createOrder(
+      kitchenId: ev.kitchenId,
+      items: cartEntries,
+      dinerName: '饭局·${ev.title}',
+      note: '多人饭局最终菜单',
+      orderDate: ev.eventDate,
+      mealTimeType: 'point',
+      mealTimeStart: ev.eventTime,
+    );
+    final acc = await acceptOrder(ord.id);
+
+    _mealMenuItems[eventId] = items
+        .map(
+          (i) => MealMenuItem(
+            id: _nextId(),
+            eventId: eventId,
+            dishId: i.dishId,
+            dishName: i.dishName,
+            portions: i.portions,
+            assignedToName: i.assignedToName,
+            note: i.note,
+          ),
+        )
+        .toList();
+
+    _mealEvents[idx] = MealEvent(
+      id: ev.id,
+      kitchenId: ev.kitchenId,
+      kitchenName: ev.kitchenName,
+      hostId: ev.hostId,
+      hostName: ev.hostName,
+      code: ev.code,
+      title: ev.title,
+      description: ev.description,
+      eventDate: ev.eventDate,
+      eventTime: ev.eventTime,
+      locationNote: ev.locationNote,
+      status: 'confirmed',
+      linkedOrderId: ord.id,
+      createdAt: ev.createdAt,
+    );
+    _notify();
+    return _buildDemoEventDetail(
+      eventId,
+      reservedCount: acc.reservedCount,
+      shoppingAdded: acc.shoppingAdded,
+    );
+  }
+
+  @override
+  Future<void> completeMealEvent(int eventId) async {
+    final idx = _mealEvents.indexWhere((e) => e.id == eventId);
+    if (idx < 0) throw Exception('meal_event_not_found');
+    final ev = _mealEvents[idx];
+    if (ev.isCompleted) return;
+    if (ev.linkedOrderId != null) {
+      try {
+        await finishOrder(ev.linkedOrderId!);
+      } catch (_) {}
+    }
+    _mealEvents[idx] = MealEvent(
+      id: ev.id,
+      kitchenId: ev.kitchenId,
+      kitchenName: ev.kitchenName,
+      hostId: ev.hostId,
+      hostName: ev.hostName,
+      code: ev.code,
+      title: ev.title,
+      description: ev.description,
+      eventDate: ev.eventDate,
+      eventTime: ev.eventTime,
+      locationNote: ev.locationNote,
+      status: 'completed',
+      linkedOrderId: ev.linkedOrderId,
+      createdAt: ev.createdAt,
+    );
+    _notify();
+  }
+
+  @override
+  Future<void> cancelMealEvent(int eventId) async {
+    final idx = _mealEvents.indexWhere((e) => e.id == eventId);
+    if (idx < 0) throw Exception('meal_event_not_found');
+    final ev = _mealEvents[idx];
+    if (ev.linkedOrderId != null) {
+      try {
+        await releaseOrder(ev.linkedOrderId!, reason: '饭局已取消');
+      } catch (_) {}
+    }
+    _mealEvents[idx] = MealEvent(
+      id: ev.id,
+      kitchenId: ev.kitchenId,
+      kitchenName: ev.kitchenName,
+      hostId: ev.hostId,
+      hostName: ev.hostName,
+      code: ev.code,
+      title: ev.title,
+      description: ev.description,
+      eventDate: ev.eventDate,
+      eventTime: ev.eventTime,
+      locationNote: ev.locationNote,
+      status: 'cancelled',
+      linkedOrderId: ev.linkedOrderId,
+      createdAt: ev.createdAt,
+    );
+    _notify();
+  }
+
+  @override
+  Future<MealTask> addMealTask(
+    int eventId, {
+    required String kind,
+    required String title,
+    String detail = '',
+    bool claimImmediately = false,
+  }) async {
+    final task = MealTask(
+      id: _nextId(),
+      eventId: eventId,
+      kind: kind,
+      title: title.trim(),
+      detail: detail.trim(),
+      assigneeId: claimImmediately ? _user.id : null,
+      assigneeName: claimImmediately ? _user.displayName : '',
+      status: claimImmediately ? 'claimed' : 'open',
+      createdBy: _user.id,
+    );
+    _mealTasks.putIfAbsent(eventId, () => []).add(task);
+    _notify();
+    return task;
+  }
+
+  @override
+  Future<void> claimMealTask(int eventId, int taskId, {bool unclaim = false}) async {
+    final list = _mealTasks[eventId] ?? [];
+    final idx = list.indexWhere((t) => t.id == taskId);
+    if (idx < 0) return;
+    final old = list[idx];
+    list[idx] = MealTask(
+      id: old.id,
+      eventId: old.eventId,
+      kind: old.kind,
+      title: old.title,
+      detail: old.detail,
+      assigneeId: unclaim ? null : _user.id,
+      assigneeName: unclaim ? '' : _user.displayName,
+      status: unclaim ? 'open' : 'claimed',
+      createdBy: old.createdBy,
+    );
+    _notify();
+  }
+
+  @override
+  Future<void> toggleMealTaskDone(int eventId, int taskId) async {
+    final list = _mealTasks[eventId] ?? [];
+    final idx = list.indexWhere((t) => t.id == taskId);
+    if (idx < 0) return;
+    final old = list[idx];
+    final next = old.status == 'done' ? (old.assigneeId != null ? 'claimed' : 'open') : 'done';
+    list[idx] = MealTask(
+      id: old.id,
+      eventId: old.eventId,
+      kind: old.kind,
+      title: old.title,
+      detail: old.detail,
+      assigneeId: old.assigneeId,
+      assigneeName: old.assigneeName,
+      status: next,
+      createdBy: old.createdBy,
+    );
+    _notify();
+  }
+
+  @override
+  Future<void> deleteMealTask(int eventId, int taskId) async {
+    _mealTasks[eventId]?.removeWhere((t) => t.id == taskId);
+    _notify();
   }
 }

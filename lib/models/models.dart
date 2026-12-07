@@ -2063,6 +2063,296 @@ class DishReactionSummary {
   }
 }
 
+// ---------- Phase 6: Multi-Person Meal Events & Collaborative Dining Models ----------
+
+class MealEvent {
+  final int id;
+  final int kitchenId;
+  final String kitchenName;
+  final String hostId;
+  final String hostName;
+  final String code;
+  final String title;
+  final String description;
+  final String eventDate;
+  final String eventTime;
+  final String locationNote;
+  final String status; // planning | voting | confirmed | completed | cancelled
+  final int? linkedOrderId;
+  final int participantCount;
+  final DateTime createdAt;
+
+  const MealEvent({
+    required this.id,
+    required this.kitchenId,
+    this.kitchenName = '',
+    required this.hostId,
+    this.hostName = '主厨',
+    required this.code,
+    required this.title,
+    this.description = '',
+    required this.eventDate,
+    this.eventTime = '18:30',
+    this.locationNote = '',
+    this.status = 'planning',
+    this.linkedOrderId,
+    this.participantCount = 1,
+    required this.createdAt,
+  });
+
+  bool get isOpenForVoting => status == 'planning' || status == 'voting';
+  bool get isConfirmed => status == 'confirmed';
+  bool get isCompleted => status == 'completed';
+  bool get isCancelled => status == 'cancelled';
+
+  String get statusLabel {
+    switch (status) {
+      case 'voting':
+        return '共同选菜中';
+      case 'confirmed':
+        return '菜单已敲定';
+      case 'completed':
+        return '圆满结束';
+      case 'cancelled':
+        return '已取消';
+      default:
+        return '筹备中';
+    }
+  }
+
+  factory MealEvent.fromJson(Map<String, dynamic> json) {
+    return MealEvent(
+      id: (json['id'] as num).toInt(),
+      kitchenId: (json['kitchen_id'] as num).toInt(),
+      kitchenName: (json['kitchen_name'] ?? '').toString(),
+      hostId: (json['host_id'] ?? '').toString(),
+      hostName: (json['host_name'] ?? '主厨').toString(),
+      code: (json['code'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      description: (json['description'] ?? '').toString(),
+      eventDate: (json['event_date'] ?? '').toString(),
+      eventTime: (json['event_time'] ?? '18:30').toString(),
+      locationNote: (json['location_note'] ?? '').toString(),
+      status: (json['status'] ?? 'planning').toString(),
+      linkedOrderId: (json['linked_order_id'] as num?)?.toInt(),
+      participantCount: (json['participant_count'] as num?)?.toInt() ?? 1,
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+}
+
+class MealParticipant {
+  final int id;
+  final int eventId;
+  final String userId;
+  final String displayName;
+  final String role; // host | co_host | guest
+  final String rsvpStatus; // going | maybe | declined
+  final String dietaryNote;
+
+  const MealParticipant({
+    required this.id,
+    required this.eventId,
+    required this.userId,
+    required this.displayName,
+    this.role = 'guest',
+    this.rsvpStatus = 'going',
+    this.dietaryNote = '',
+  });
+
+  String get rsvpLabel => rsvpStatus == 'going'
+      ? '准时赴约'
+      : (rsvpStatus == 'maybe' ? '待定' : '暂不参加');
+
+  factory MealParticipant.fromJson(Map<String, dynamic> json) {
+    return MealParticipant(
+      id: (json['id'] as num).toInt(),
+      eventId: (json['event_id'] as num?)?.toInt() ?? 0,
+      userId: (json['user_id'] ?? '').toString(),
+      displayName: (json['display_name'] ?? '朋友').toString(),
+      role: (json['role'] ?? 'guest').toString(),
+      rsvpStatus: (json['rsvp_status'] ?? 'going').toString(),
+      dietaryNote: (json['dietary_note'] ?? '').toString(),
+    );
+  }
+}
+
+class MealCandidateDish {
+  final int id;
+  final int eventId;
+  final int? dishId;
+  final String dishName;
+  final String suggestedBy;
+  final String suggestedByName;
+  final String note;
+  final int voteCount;
+  final bool myVoted;
+
+  const MealCandidateDish({
+    required this.id,
+    required this.eventId,
+    this.dishId,
+    required this.dishName,
+    required this.suggestedBy,
+    this.suggestedByName = '朋友',
+    this.note = '',
+    this.voteCount = 0,
+    this.myVoted = false,
+  });
+
+  factory MealCandidateDish.fromJson(Map<String, dynamic> json) {
+    return MealCandidateDish(
+      id: (json['id'] as num).toInt(),
+      eventId: (json['event_id'] as num?)?.toInt() ?? 0,
+      dishId: (json['dish_id'] as num?)?.toInt(),
+      dishName: (json['dish_name'] ?? '').toString(),
+      suggestedBy: (json['suggested_by'] ?? '').toString(),
+      suggestedByName: (json['suggested_by_name'] ?? '朋友').toString(),
+      note: (json['note'] ?? '').toString(),
+      voteCount: (json['vote_count'] as num?)?.toInt() ?? 0,
+      myVoted: json['my_voted'] == true,
+    );
+  }
+}
+
+class MealMenuItem {
+  final int id;
+  final int eventId;
+  final int? dishId;
+  final String dishName;
+  final int portions;
+  final String assignedToName;
+  final String note;
+
+  const MealMenuItem({
+    required this.id,
+    required this.eventId,
+    this.dishId,
+    required this.dishName,
+    this.portions = 1,
+    this.assignedToName = '',
+    this.note = '',
+  });
+
+  Map<String, dynamic> toConfirmJson() => {
+        if (dishId != null) 'dishId': dishId,
+        'dishName': dishName,
+        'portions': portions,
+        if (assignedToName.isNotEmpty) 'assignedToName': assignedToName,
+        if (note.isNotEmpty) 'note': note,
+      };
+
+  factory MealMenuItem.fromJson(Map<String, dynamic> json) {
+    return MealMenuItem(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      eventId: (json['event_id'] as num?)?.toInt() ?? 0,
+      dishId: (json['dish_id'] as num?)?.toInt(),
+      dishName: (json['dish_name'] ?? '').toString(),
+      portions: (json['portions'] as num?)?.toInt() ?? 1,
+      assignedToName: (json['assigned_to_name'] ?? '').toString(),
+      note: (json['note'] ?? '').toString(),
+    );
+  }
+}
+
+class MealTask {
+  final int id;
+  final int eventId;
+  final String kind; // bring_dish | buy_ingredient | bring_drink | prep
+  final String title;
+  final String detail;
+  final String? assigneeId;
+  final String assigneeName;
+  final String status; // open | claimed | done
+  final String createdBy;
+
+  const MealTask({
+    required this.id,
+    required this.eventId,
+    this.kind = 'bring_dish',
+    required this.title,
+    this.detail = '',
+    this.assigneeId,
+    this.assigneeName = '',
+    this.status = 'open',
+    required this.createdBy,
+  });
+
+  String get kindLabel {
+    switch (kind) {
+      case 'buy_ingredient':
+        return '帮忙买菜';
+      case 'bring_drink':
+        return '带酒水/水果';
+      case 'prep':
+        return '帮厨打下手';
+      default:
+        return '带一道菜';
+    }
+  }
+
+  factory MealTask.fromJson(Map<String, dynamic> json) {
+    return MealTask(
+      id: (json['id'] as num).toInt(),
+      eventId: (json['event_id'] as num?)?.toInt() ?? 0,
+      kind: (json['kind'] ?? 'bring_dish').toString(),
+      title: (json['title'] ?? '').toString(),
+      detail: (json['detail'] ?? '').toString(),
+      assigneeId: json['assignee_id']?.toString(),
+      assigneeName: (json['assignee_name'] ?? '').toString(),
+      status: (json['status'] ?? 'open').toString(),
+      createdBy: (json['created_by'] ?? '').toString(),
+    );
+  }
+}
+
+class MealEventDetail {
+  final MealEvent event;
+  final bool canManage;
+  final List<MealParticipant> participants;
+  final List<MealCandidateDish> candidates;
+  final List<MealMenuItem> menuItems;
+  final List<MealTask> tasks;
+  final int reservedCount;
+  final int shoppingAdded;
+
+  const MealEventDetail({
+    required this.event,
+    this.canManage = false,
+    this.participants = const [],
+    this.candidates = const [],
+    this.menuItems = const [],
+    this.tasks = const [],
+    this.reservedCount = 0,
+    this.shoppingAdded = 0,
+  });
+
+  factory MealEventDetail.fromJson(Map<String, dynamic> json) {
+    return MealEventDetail(
+      event: MealEvent.fromJson(Map<String, dynamic>.from(json['event'] as Map)),
+      canManage: json['can_manage'] == true,
+      participants: ((json['participants'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MealParticipant.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      candidates: ((json['candidates'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MealCandidateDish.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      menuItems: ((json['menu_items'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MealMenuItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      tasks: ((json['tasks'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MealTask.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      reservedCount: (json['reserved_count'] as num?)?.toInt() ?? 0,
+      shoppingAdded: (json['shopping_added'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 String _formatNum(double value) {
   if (value == value.roundToDouble()) {
     return value.toInt().toString();

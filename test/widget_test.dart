@@ -8,6 +8,7 @@ import 'package:tablekin/models/models.dart';
 import 'package:tablekin/screens/ai_menu_wizard_screen.dart';
 import 'package:tablekin/screens/auth_screen.dart';
 import 'package:tablekin/screens/friends_social_screen.dart';
+import 'package:tablekin/screens/meal_events_screen.dart';
 import 'package:tablekin/screens/menu_screen.dart';
 import 'package:tablekin/screens/prep_shopping_screen.dart';
 import 'package:tablekin/screens/wish_pool_screen.dart';
@@ -561,6 +562,88 @@ void main() {
         false,
       );
     });
+
+    test('Phase 6 multi-person meal event voting, potluck tasks, idempotent confirm with Phase 4 reuse, and completion', () async {
+      final backend = LocalDemoKitchenBackend();
+
+      // Switch kitchen 1 to exact mode & create a future meal event
+      await backend.updateKitchenInventoryMode(1, 'exact');
+      final futureDate = todayDateString(DateTime.now().add(const Duration(days: 5)));
+      final created = await backend.createMealEvent(
+        1,
+        title: '周五深夜食堂',
+        description: '自带饮品，轻松小聚',
+        eventDate: futureDate,
+        eventTime: '19:30',
+        locationNote: '我家客厅',
+        initialDishIds: [101],
+      );
+      expect(created.event.status, 'voting');
+      expect(created.candidates.length, 1);
+
+      // Nominate another candidate & toggle vote
+      final c2 = await backend.addMealCandidate(
+        created.event.id,
+        dishId: 102,
+        dishName: '番茄炒蛋',
+        note: '经典必点',
+      );
+      expect(c2.voteCount, 1);
+      await backend.toggleMealCandidateVote(created.event.id, c2.id);
+      final afterUnvote = await backend.fetchMealEventDetail(created.event.id);
+      expect(afterUnvote.candidates.firstWhere((c) => c.id == c2.id).voteCount, 0);
+
+      // Add, claim, and complete potluck task (no payment/AA)
+      final task = await backend.addMealTask(
+        created.event.id,
+        kind: 'bring_drink',
+        title: '带两瓶气泡水',
+      );
+      expect(task.status, 'open');
+      await backend.claimMealTask(created.event.id, task.id);
+      await backend.toggleMealTaskDone(created.event.id, task.id);
+      final withTask = await backend.fetchMealEventDetail(created.event.id);
+      expect(withTask.tasks.firstWhere((t) => t.id == task.id).status, 'done');
+
+      // Confirm final menu -> creates single linked order & reuses Phase 4 reservation/procurement
+      final confirmed = await backend.confirmMealEventMenu(
+        created.event.id,
+        [
+          MealMenuItem(
+            id: 0,
+            eventId: created.event.id,
+            dishId: 101,
+            dishName: '红烧排骨',
+            portions: 2,
+          ),
+        ],
+      );
+      expect(confirmed.event.isConfirmed, true);
+      expect(confirmed.event.linkedOrderId, isNotNull);
+      expect(confirmed.menuItems.length, 1);
+
+      // Re-confirming must throw meal_event_already_confirmed (idempotency guard)
+      await expectLater(
+        () => backend.confirmMealEventMenu(
+          created.event.id,
+          [
+            MealMenuItem(
+              id: 0,
+              eventId: created.event.id,
+              dishId: 101,
+              dishName: '红烧排骨',
+              portions: 1,
+            ),
+          ],
+        ),
+        throwsA(predicate((e) => e.toString().contains('meal_event_already_confirmed'))),
+      );
+
+      // Complete meal event cleanly
+      await backend.completeMealEvent(created.event.id);
+      final completed = await backend.fetchMealEventDetail(created.event.id);
+      expect(completed.event.isCompleted, true);
+    });
   });
 
   testWidgets('TablekinApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
@@ -737,5 +820,42 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('我的私房小厨 · 许愿池'), findsOneWidget);
     expect(find.text('回复许愿'), findsOneWidget);
+  });
+
+  testWidgets('Phase 6 MealEventsScreen and MealEventDetailScreen render cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const MealEventsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('多人饭局'), findsOneWidget);
+    expect(find.text('发起饭局'), findsOneWidget);
+    expect(find.text('周末好友围炉小聚'), findsOneWidget);
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const MealEventDetailScreen(eventId: 951),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('周末好友围炉小聚'), findsWidgets);
+    expect(find.textContaining('共同选菜与投票'), findsOneWidget);
+    expect(find.textContaining('聚餐分工带菜'), findsOneWidget);
+    expect(find.text('主厨敲定最终菜单与份数'), findsOneWidget);
   });
 }

@@ -1461,5 +1461,82 @@ class SupabaseKitchenBackend implements KitchenBackend {
   Future<List<Dish>> fetchFavoriteDishes() async => const [];
 
   @override
+  Future<List<MealEvent>> fetchMealEvents() async => const [];
+
+  @override
+  Future<MealEventDetail> createMealEvent(
+    int kitchenId, {
+    required String title,
+    String description = '',
+    required String eventDate,
+    String eventTime = '18:30',
+    String locationNote = '',
+    List<String> inviteFriendIds = const [],
+    List<int> initialDishIds = const [],
+  }) async {
+    throw Exception('多人饭局需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<MealEventDetail> joinMealEventByCode(String code, {String displayName = ''}) async {
+    throw Exception('多人饭局需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<MealEventDetail> fetchMealEventDetail(int eventId) async {
+    throw Exception('多人饭局需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> updateMealEventRsvp(int eventId, {required String rsvpStatus, String dietaryNote = ''}) async {}
+
+  @override
+  Future<MealCandidateDish> addMealCandidate(
+    int eventId, {
+    int? dishId,
+    required String dishName,
+    String note = '',
+  }) async {
+    throw Exception('多人饭局需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> removeMealCandidate(int eventId, int candidateId) async {}
+
+  @override
+  Future<void> toggleMealCandidateVote(int eventId, int candidateId) async {}
+
+  @override
+  Future<MealEventDetail> confirmMealEventMenu(int eventId, List<MealMenuItem> items) async {
+    throw Exception('多人饭局需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> completeMealEvent(int eventId) async {}
+
+  @override
+  Future<void> cancelMealEvent(int eventId) async {}
+
+  @override
+  Future<MealTask> addMealTask(
+    int eventId, {
+    required String kind,
+    required String title,
+    String detail = '',
+    bool claimImmediately = false,
+  }) async {
+    throw Exception('多人饭局需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> claimMealTask(int eventId, int taskId, {bool unclaim = false}) async {}
+
+  @override
+  Future<void> toggleMealTaskDone(int eventId, int taskId) async {}
+
+  @override
+  Future<void> deleteMealTask(int eventId, int taskId) async {}
+
+  @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

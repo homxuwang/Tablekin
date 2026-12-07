@@ -339,6 +339,43 @@ abstract class KitchenBackend {
   Future<DishReactionSummary> toggleDishReaction(int dishId, String kind);
   Future<List<Dish>> fetchFavoriteDishes();
 
+  // Phase 6: Multi-Person Meal Events & Collaborative Dining
+  Future<List<MealEvent>> fetchMealEvents();
+  Future<MealEventDetail> createMealEvent(
+    int kitchenId, {
+    required String title,
+    String description = '',
+    required String eventDate,
+    String eventTime = '18:30',
+    String locationNote = '',
+    List<String> inviteFriendIds = const [],
+    List<int> initialDishIds = const [],
+  });
+  Future<MealEventDetail> joinMealEventByCode(String code, {String displayName = ''});
+  Future<MealEventDetail> fetchMealEventDetail(int eventId);
+  Future<void> updateMealEventRsvp(int eventId, {required String rsvpStatus, String dietaryNote = ''});
+  Future<MealCandidateDish> addMealCandidate(
+    int eventId, {
+    int? dishId,
+    required String dishName,
+    String note = '',
+  });
+  Future<void> removeMealCandidate(int eventId, int candidateId);
+  Future<void> toggleMealCandidateVote(int eventId, int candidateId);
+  Future<MealEventDetail> confirmMealEventMenu(int eventId, List<MealMenuItem> items);
+  Future<void> completeMealEvent(int eventId);
+  Future<void> cancelMealEvent(int eventId);
+  Future<MealTask> addMealTask(
+    int eventId, {
+    required String kind,
+    required String title,
+    String detail = '',
+    bool claimImmediately = false,
+  });
+  Future<void> claimMealTask(int eventId, int taskId, {bool unclaim = false});
+  Future<void> toggleMealTaskDone(int eventId, int taskId);
+  Future<void> deleteMealTask(int eventId, int taskId);
+
   /// Demo-only helper to simulate a friend placing an order to your kitchen.
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

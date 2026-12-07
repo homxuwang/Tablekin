@@ -1502,6 +1502,136 @@ class CloudflareKitchenBackend implements KitchenBackend {
     return rows.whereType<Map>().map((e) => Dish.fromJson(Map<String, dynamic>.from(e))).toList();
   }
 
+  // ---------- Phase 6: Multi-Person Meal Events ----------
+
+  @override
+  Future<List<MealEvent>> fetchMealEvents() async {
+    final data = await _request('GET', '/api/meal-events');
+    final rows = (data['events'] as List?) ?? const [];
+    return rows.whereType<Map>().map((e) => MealEvent.fromJson(Map<String, dynamic>.from(e))).toList();
+  }
+
+  @override
+  Future<MealEventDetail> createMealEvent(
+    int kitchenId, {
+    required String title,
+    String description = '',
+    required String eventDate,
+    String eventTime = '18:30',
+    String locationNote = '',
+    List<String> inviteFriendIds = const [],
+    List<int> initialDishIds = const [],
+  }) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/meal-events', body: {
+      'title': title.trim(),
+      'description': description.trim(),
+      'eventDate': eventDate,
+      'eventTime': eventTime,
+      'locationNote': locationNote.trim(),
+      'inviteFriendIds': inviteFriendIds,
+      'initialDishIds': initialDishIds,
+    });
+    return MealEventDetail.fromJson(data);
+  }
+
+  @override
+  Future<MealEventDetail> joinMealEventByCode(String code, {String displayName = ''}) async {
+    final data = await _request('POST', '/api/meal-events/join', body: {
+      'code': code.trim().toUpperCase(),
+      if (displayName.trim().isNotEmpty) 'displayName': displayName.trim(),
+    });
+    return MealEventDetail.fromJson(data);
+  }
+
+  @override
+  Future<MealEventDetail> fetchMealEventDetail(int eventId) async {
+    final data = await _request('GET', '/api/meal-events/$eventId');
+    return MealEventDetail.fromJson(data);
+  }
+
+  @override
+  Future<void> updateMealEventRsvp(int eventId, {required String rsvpStatus, String dietaryNote = ''}) async {
+    await _request('POST', '/api/meal-events/$eventId/rsvp', body: {
+      'rsvpStatus': rsvpStatus,
+      'dietaryNote': dietaryNote.trim(),
+    });
+  }
+
+  @override
+  Future<MealCandidateDish> addMealCandidate(
+    int eventId, {
+    int? dishId,
+    required String dishName,
+    String note = '',
+  }) async {
+    final data = await _request('POST', '/api/meal-events/$eventId/candidates', body: {
+      if (dishId != null) 'dishId': dishId,
+      'dishName': dishName.trim(),
+      'note': note.trim(),
+    });
+    return MealCandidateDish.fromJson(Map<String, dynamic>.from(data['candidate'] as Map));
+  }
+
+  @override
+  Future<void> removeMealCandidate(int eventId, int candidateId) async {
+    await _request('DELETE', '/api/meal-events/$eventId/candidates/$candidateId');
+  }
+
+  @override
+  Future<void> toggleMealCandidateVote(int eventId, int candidateId) async {
+    await _request('POST', '/api/meal-events/$eventId/candidates/$candidateId/vote');
+  }
+
+  @override
+  Future<MealEventDetail> confirmMealEventMenu(int eventId, List<MealMenuItem> items) async {
+    final data = await _request('POST', '/api/meal-events/$eventId/confirm-menu', body: {
+      'items': items.map((i) => i.toConfirmJson()).toList(),
+    });
+    return MealEventDetail.fromJson(data);
+  }
+
+  @override
+  Future<void> completeMealEvent(int eventId) async {
+    await _request('POST', '/api/meal-events/$eventId/complete');
+  }
+
+  @override
+  Future<void> cancelMealEvent(int eventId) async {
+    await _request('POST', '/api/meal-events/$eventId/cancel');
+  }
+
+  @override
+  Future<MealTask> addMealTask(
+    int eventId, {
+    required String kind,
+    required String title,
+    String detail = '',
+    bool claimImmediately = false,
+  }) async {
+    final data = await _request('POST', '/api/meal-events/$eventId/tasks', body: {
+      'kind': kind,
+      'title': title.trim(),
+      'detail': detail.trim(),
+      'claimImmediately': claimImmediately,
+    });
+    return MealTask.fromJson(Map<String, dynamic>.from(data['task'] as Map));
+  }
+
+  @override
+  Future<void> claimMealTask(int eventId, int taskId, {bool unclaim = false}) async {
+    await _request('POST', '/api/meal-events/$eventId/tasks/$taskId/claim', body: {'unclaim': unclaim});
+  }
+
+  @override
+  Future<void> toggleMealTaskDone(int eventId, int taskId) async {
+    await _request('POST', '/api/meal-events/$eventId/tasks/$taskId/toggle-done');
+  }
+
+  @override
+  Future<void> deleteMealTask(int eventId, int taskId) async {
+    await _request('DELETE', '/api/meal-events/$eventId/tasks/$taskId');
+  }
+
   @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

@@ -6592,6 +6592,982 @@ app.get('/api/social/favorites', async (c) => {
   return c.json({ dishes: results });
 });
 
+// ---------- Phase 6: Multi-Person Meal Events & Collaborative Dining ----------
+
+const VALID_TASK_KINDS = new Set(['bring_dish', 'buy_ingredient', 'bring_drink', 'prep']);
+const VALID_RSVP_STATUSES = new Set(['going', 'maybe', 'declined']);
+
+function mapMealEventRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    kitchen_id: Number(row.kitchen_id),
+    kitchen_name: row.kitchen_name ? String(row.kitchen_name) : '',
+    host_id: String(row.host_id ?? ''),
+    host_name: String(row.host_name ?? '主厨'),
+    code: String(row.code ?? ''),
+    title: String(row.title ?? ''),
+    description: String(row.description ?? ''),
+    event_date: String(row.event_date ?? ''),
+    event_time: String(row.event_time ?? '18:30'),
+    location_note: String(row.location_note ?? ''),
+    status: String(row.status ?? 'planning'),
+    linked_order_id: row.linked_order_id != null ? Number(row.linked_order_id) : null,
+    participant_count: row.participant_count != null ? Number(row.participant_count) : undefined,
+    created_at: String(row.created_at ?? nowIso()),
+    confirmed_at: row.confirmed_at ? String(row.confirmed_at) : null,
+    completed_at: row.completed_at ? String(row.completed_at) : null,
+    cancelled_at: row.cancelled_at ? String(row.cancelled_at) : null,
+  };
+}
+
+async function getMealEventAccess(db: D1Database, eventId: number, userId: string) {
+  const event = await db
+    .prepare(
+      `SELECT e.*, k.name AS kitchen_name, k.owner_id AS kitchen_owner_id,
+              k.inventory_mode AS kitchen_inventory_mode, k.link_ingredients AS kitchen_link_ingredients
+       FROM meal_events e
+       JOIN kitchens k ON k.id = e.kitchen_id
+       WHERE e.id = ?`,
+    )
+    .bind(eventId)
+    .first<Record<string, unknown>>();
+  if (!event) return null;
+
+  const participant = await db
+    .prepare('SELECT * FROM meal_participants WHERE event_id = ? AND user_id = ?')
+    .bind(eventId, userId)
+    .first<{ id: number; role: string; rsvp_status: string; display_name: string }>();
+  const membership = await getMembership(db, Number(event.kitchen_id), userId);
+  const canManage =
+    String(event.host_id) === userId ||
+    participant?.role === 'host' ||
+    participant?.role === 'co_host' ||
+    membership?.canManage === true;
+  const canView = canManage || participant != null;
+
+  return { event, participant, membership, canManage, canView };
+}
+
+async function loadMealEventDetail(db: D1Database, eventId: number, userId: string) {
+  const access = await getMealEventAccess(db, eventId, userId);
+  if (!access || !access.canView) return null;
+
+  const [participantsRows, candidatesRows, votesRows, menuRows, tasksRows] = await Promise.all([
+    db
+      .prepare('SELECT * FROM meal_participants WHERE event_id = ? ORDER BY id ASC')
+      .bind(eventId)
+      .all<Record<string, unknown>>(),
+    db
+      .prepare('SELECT * FROM meal_candidate_dishes WHERE event_id = ? ORDER BY id ASC')
+      .bind(eventId)
+      .all<Record<string, unknown>>(),
+    db
+      .prepare('SELECT candidate_id, user_id FROM meal_votes WHERE event_id = ?')
+      .bind(eventId)
+      .all<{ candidate_id: number; user_id: string }>(),
+    db
+      .prepare('SELECT * FROM meal_menu_items WHERE event_id = ? ORDER BY id ASC')
+      .bind(eventId)
+      .all<Record<string, unknown>>(),
+    db
+      .prepare('SELECT * FROM meal_tasks WHERE event_id = ? ORDER BY id ASC')
+      .bind(eventId)
+      .all<Record<string, unknown>>(),
+  ]);
+
+  const voteCountByCand = new Map<number, number>();
+  const myVotedCands = new Set<number>();
+  for (const v of votesRows.results) {
+    const cid = Number(v.candidate_id);
+    voteCountByCand.set(cid, (voteCountByCand.get(cid) ?? 0) + 1);
+    if (v.user_id === userId) myVotedCands.add(cid);
+  }
+
+  const candidates = candidatesRows.results
+    .map((r) => {
+      const cid = Number(r.id);
+      return {
+        id: cid,
+        event_id: eventId,
+        dish_id: r.dish_id != null ? Number(r.dish_id) : null,
+        dish_name: String(r.dish_name ?? ''),
+        suggested_by: String(r.suggested_by ?? ''),
+        suggested_by_name: String(r.suggested_by_name ?? '朋友'),
+        note: String(r.note ?? ''),
+        vote_count: voteCountByCand.get(cid) ?? 0,
+        my_voted: myVotedCands.has(cid),
+        created_at: String(r.created_at ?? nowIso()),
+      };
+    })
+    .sort((a, b) => (b.vote_count !== a.vote_count ? b.vote_count - a.vote_count : a.id - b.id));
+
+  return {
+    event: {
+      ...mapMealEventRow(access.event),
+      participant_count: participantsRows.results.filter((p) => p.rsvp_status !== 'declined').length,
+    },
+    can_manage: access.canManage,
+    participants: participantsRows.results.map((p) => ({
+      id: Number(p.id),
+      event_id: eventId,
+      user_id: String(p.user_id ?? ''),
+      display_name: String(p.display_name ?? '朋友'),
+      role: String(p.role ?? 'guest'),
+      rsvp_status: String(p.rsvp_status ?? 'going'),
+      dietary_note: String(p.dietary_note ?? ''),
+      joined_at: String(p.joined_at ?? nowIso()),
+    })),
+    candidates,
+    menu_items: menuRows.results.map((m) => ({
+      id: Number(m.id),
+      event_id: eventId,
+      dish_id: m.dish_id != null ? Number(m.dish_id) : null,
+      dish_name: String(m.dish_name ?? ''),
+      portions: Number(m.portions ?? 1),
+      assigned_to_user_id: m.assigned_to_user_id ? String(m.assigned_to_user_id) : null,
+      assigned_to_name: String(m.assigned_to_name ?? ''),
+      note: String(m.note ?? ''),
+    })),
+    tasks: tasksRows.results.map((t) => ({
+      id: Number(t.id),
+      event_id: eventId,
+      kind: String(t.kind ?? 'bring_dish'),
+      title: String(t.title ?? ''),
+      detail: String(t.detail ?? ''),
+      assignee_id: t.assignee_id ? String(t.assignee_id) : null,
+      assignee_name: String(t.assignee_name ?? ''),
+      status: String(t.status ?? 'open'),
+      created_by: String(t.created_by ?? ''),
+    })),
+  };
+}
+
+app.get('/api/meal-events', async (c) => {
+  const uid = c.get('userId');
+  const rows = await c.env.DB.prepare(
+    `SELECT DISTINCT e.*, k.name AS kitchen_name,
+            (SELECT COUNT(*) FROM meal_participants mp WHERE mp.event_id = e.id AND mp.rsvp_status != 'declined') AS participant_count
+     FROM meal_events e
+     JOIN kitchens k ON k.id = e.kitchen_id
+     LEFT JOIN meal_participants p ON p.event_id = e.id AND p.user_id = ?
+     LEFT JOIN kitchen_members m ON m.kitchen_id = e.kitchen_id AND m.user_id = ? AND m.role IN ('owner', 'chef', 'member')
+     WHERE e.host_id = ? OR p.id IS NOT NULL OR m.id IS NOT NULL
+     ORDER BY CASE WHEN e.status IN ('planning', 'voting', 'confirmed') THEN 0 ELSE 1 END,
+              e.event_date ASC, e.id DESC
+     LIMIT 60`,
+  )
+    .bind(uid, uid, uid)
+    .all<Record<string, unknown>>();
+  return c.json({ events: rows.results.map(mapMealEventRow) });
+});
+
+app.post('/api/kitchens/:id/meal-events', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{
+    title?: string;
+    description?: string;
+    eventDate?: string;
+    eventTime?: string;
+    locationNote?: string;
+    inviteFriendIds?: string[];
+    initialDishIds?: number[];
+  }>();
+
+  const title = (body.title ?? '').trim().slice(0, 60);
+  if (!title) return c.json({ error: 'meal_event_title_required' }, 400);
+  const eventDate =
+    body.eventDate && /^\d{4}-\d{2}-\d{2}$/.test(body.eventDate)
+      ? body.eventDate
+      : addDaysIso(todayBeijingDate(), 2);
+  const eventTime = (body.eventTime ?? '18:30').trim().slice(0, 16) || '18:30';
+  const description = (body.description ?? '').trim().slice(0, 240);
+  const locationNote = (body.locationNote ?? '').trim().slice(0, 100);
+  const hostName = m.nickname || c.get('userName') || '主厨';
+  const code = `EVT${generateInviteCode(5)}`;
+  const now = nowIso();
+
+  const rawInitialDishIds = Array.isArray(body.initialDishIds)
+    ? body.initialDishIds.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0).slice(0, 15)
+    : [];
+  const initialStatus = rawInitialDishIds.length > 0 ? 'voting' : 'planning';
+
+  const ins = await c.env.DB.prepare(
+    `INSERT INTO meal_events
+       (kitchen_id, host_id, host_name, code, title, description, event_date, event_time, location_note, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(kitchenId, uid, hostName, code, title, description, eventDate, eventTime, locationNote, initialStatus, now)
+    .run();
+  const eventId = Number(ins.meta.last_row_id);
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT INTO meal_participants (event_id, user_id, display_name, role, rsvp_status, joined_at)
+       VALUES (?, ?, ?, 'host', 'going', ?)`,
+    ).bind(eventId, uid, hostName, now),
+  ];
+
+  // Seed initial candidate dishes from kitchen menu
+  if (rawInitialDishIds.length > 0) {
+    const ph = rawInitialDishIds.map(() => '?').join(',');
+    const dRows = await c.env.DB.prepare(
+      `SELECT id, name FROM dishes WHERE kitchen_id = ? AND id IN (${ph})`,
+    )
+      .bind(kitchenId, ...rawInitialDishIds)
+      .all<{ id: number; name: string }>();
+    for (const d of dRows.results) {
+      stmts.push(
+        c.env.DB.prepare(
+          `INSERT INTO meal_candidate_dishes (event_id, dish_id, dish_name, suggested_by, suggested_by_name, note, created_at)
+           VALUES (?, ?, ?, ?, ?, '', ?)`,
+        ).bind(eventId, d.id, d.name, uid, hostName, now),
+      );
+    }
+  }
+
+  // Invite friends directly (skipping blocked users)
+  const inviteIds = Array.isArray(body.inviteFriendIds)
+    ? Array.from(new Set(body.inviteFriendIds.map((x) => String(x).trim()).filter((x) => x && x !== uid))).slice(0, 20)
+    : [];
+  for (const fid of inviteIds) {
+    if (await isBlockedBetween(c.env.DB, uid, fid)) continue;
+    const u = await c.env.DB.prepare('SELECT id, display_name FROM users WHERE id = ?')
+      .bind(fid)
+      .first<{ id: string; display_name: string }>();
+    if (!u) continue;
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO meal_participants (event_id, user_id, display_name, role, rsvp_status, joined_at)
+         VALUES (?, ?, ?, 'guest', 'maybe', ?)`,
+      ).bind(eventId, u.id, u.display_name || '朋友', now),
+      c.env.DB.prepare(
+        `INSERT INTO notifications (user_id, kitchen_id, title, body, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).bind(u.id, kitchenId, `${hostName} 邀请你加入饭局「${title}」`, `${eventDate} ${eventTime} · 快来投票选菜`, now),
+    );
+  }
+
+  await c.env.DB.batch(stmts);
+  const detail = await loadMealEventDetail(c.env.DB, eventId, uid);
+  return c.json(detail!, 201);
+});
+
+app.post('/api/meal-events/join', async (c) => {
+  const uid = c.get('userId');
+  const myName = c.get('userName') || '朋友';
+  const body = await c.req.json<{ code?: string; displayName?: string }>();
+  const code = (body.code ?? '').trim().toUpperCase();
+  if (!code) return c.json({ error: 'meal_event_not_found' }, 404);
+
+  const event = await c.env.DB.prepare('SELECT * FROM meal_events WHERE UPPER(code) = ?')
+    .bind(code)
+    .first<{ id: number; kitchen_id: number; host_id: string; status: string }>();
+  if (!event) return c.json({ error: 'meal_event_not_found' }, 404);
+  if (event.status === 'cancelled') return c.json({ error: 'meal_event_cancelled' }, 400);
+  if (await isBlockedBetween(c.env.DB, uid, event.host_id)) {
+    return c.json({ error: 'user_blocked' }, 403);
+  }
+
+  const nick = (body.displayName ?? '').trim().slice(0, 20) || myName;
+  const now = nowIso();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO meal_participants (event_id, user_id, display_name, role, rsvp_status, joined_at)
+       VALUES (?, ?, ?, 'guest', 'going', ?)
+       ON CONFLICT(event_id, user_id) DO UPDATE SET rsvp_status = 'going'`,
+    ).bind(event.id, uid, nick, now),
+    c.env.DB.prepare(
+      `INSERT OR IGNORE INTO kitchen_members (kitchen_id, user_id, role, nickname, created_at)
+       VALUES (?, ?, 'guest', ?, ?)`,
+    ).bind(event.kitchen_id, uid, nick, now),
+  ]);
+
+  const detail = await loadMealEventDetail(c.env.DB, event.id, uid);
+  return c.json(detail!);
+});
+
+app.get('/api/meal-events/:id', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const detail = await loadMealEventDetail(c.env.DB, eventId, uid);
+  if (!detail) return c.json({ error: 'forbidden' }, 403);
+  return c.json(detail);
+});
+
+app.post('/api/meal-events/:id/rsvp', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
+
+  const body = await c.req.json<{ rsvpStatus?: string; dietaryNote?: string }>();
+  const rsvp = (body.rsvpStatus ?? 'going').trim().toLowerCase();
+  if (!VALID_RSVP_STATUSES.has(rsvp)) return c.json({ error: 'invalid_action' }, 400);
+  const dietary = (body.dietaryNote ?? '').trim().slice(0, 80);
+
+  await c.env.DB.prepare(
+    `INSERT INTO meal_participants (event_id, user_id, display_name, role, rsvp_status, dietary_note, joined_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(event_id, user_id) DO UPDATE SET rsvp_status = excluded.rsvp_status, dietary_note = excluded.dietary_note`,
+  )
+    .bind(
+      eventId,
+      uid,
+      access.participant?.display_name || c.get('userName') || '朋友',
+      access.canManage ? 'host' : 'guest',
+      rsvp,
+      dietary,
+      nowIso(),
+    )
+    .run();
+  return c.json({ ok: true, rsvp_status: rsvp });
+});
+
+app.post('/api/meal-events/:id/candidates', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
+  const status = String(access.event.status);
+  if (status !== 'planning' && status !== 'voting') {
+    return c.json({ error: 'meal_event_locked' }, 400);
+  }
+
+  const body = await c.req.json<{ dishId?: number | null; dishName?: string; note?: string }>();
+  let dishId: number | null = body.dishId != null ? Number(body.dishId) : null;
+  let dishName = (body.dishName ?? '').trim().slice(0, 40);
+  if (dishId != null) {
+    const d = await c.env.DB.prepare('SELECT id, name FROM dishes WHERE id = ? AND kitchen_id = ?')
+      .bind(dishId, Number(access.event.kitchen_id))
+      .first<{ id: number; name: string }>();
+    if (!d) return c.json({ error: 'dish_not_in_kitchen' }, 400);
+    dishName = d.name;
+  }
+  if (!dishName) return c.json({ error: 'dish_name_required' }, 400);
+
+  const note = (body.note ?? '').trim().slice(0, 120);
+  const suggesterName = access.participant?.display_name || c.get('userName') || '朋友';
+  const now = nowIso();
+
+  const ins = await c.env.DB.prepare(
+    `INSERT INTO meal_candidate_dishes (event_id, dish_id, dish_name, suggested_by, suggested_by_name, note, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(eventId, dishId, dishName, uid, suggesterName, note, now)
+    .run();
+  const candId = Number(ins.meta.last_row_id);
+
+  // Auto-transition planning -> voting and cast proposer's initial vote
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT OR IGNORE INTO meal_votes (event_id, candidate_id, user_id, created_at) VALUES (?, ?, ?, ?)`,
+    ).bind(eventId, candId, uid, now),
+  ];
+  if (status === 'planning') {
+    stmts.push(
+      c.env.DB.prepare("UPDATE meal_events SET status = 'voting' WHERE id = ? AND status = 'planning'").bind(eventId),
+    );
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({
+    candidate: {
+      id: candId,
+      event_id: eventId,
+      dish_id: dishId,
+      dish_name: dishName,
+      suggested_by: uid,
+      suggested_by_name: suggesterName,
+      note,
+      vote_count: 1,
+      my_voted: true,
+      created_at: now,
+    },
+  }, 201);
+});
+
+app.delete('/api/meal-events/:id/candidates/:candidateId', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const candId = Number(c.req.param('candidateId'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
+  if (!['planning', 'voting'].includes(String(access.event.status))) {
+    return c.json({ error: 'meal_event_locked' }, 400);
+  }
+
+  const cand = await c.env.DB.prepare(
+    'SELECT id, suggested_by FROM meal_candidate_dishes WHERE id = ? AND event_id = ?',
+  )
+    .bind(candId, eventId)
+    .first<{ id: number; suggested_by: string }>();
+  if (!cand) return c.json({ error: 'not_found' }, 404);
+  if (!access.canManage && cand.suggested_by !== uid) return c.json({ error: 'forbidden' }, 403);
+
+  await c.env.DB.prepare('DELETE FROM meal_candidate_dishes WHERE id = ?').bind(candId).run();
+  return c.json({ ok: true });
+});
+
+app.post('/api/meal-events/:id/candidates/:candidateId/vote', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const candId = Number(c.req.param('candidateId'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
+  if (!['planning', 'voting'].includes(String(access.event.status))) {
+    return c.json({ error: 'meal_event_locked' }, 400);
+  }
+
+  const cand = await c.env.DB.prepare(
+    'SELECT id FROM meal_candidate_dishes WHERE id = ? AND event_id = ?',
+  )
+    .bind(candId, eventId)
+    .first<{ id: number }>();
+  if (!cand) return c.json({ error: 'not_found' }, 404);
+
+  const existing = await c.env.DB.prepare(
+    'SELECT id FROM meal_votes WHERE candidate_id = ? AND user_id = ?',
+  )
+    .bind(candId, uid)
+    .first<{ id: number }>();
+
+  let voted = false;
+  if (existing) {
+    await c.env.DB.prepare('DELETE FROM meal_votes WHERE id = ?').bind(existing.id).run();
+    voted = false;
+  } else {
+    await c.env.DB.prepare(
+      'INSERT INTO meal_votes (event_id, candidate_id, user_id, created_at) VALUES (?, ?, ?, ?)',
+    )
+      .bind(eventId, candId, uid, nowIso())
+      .run();
+    voted = true;
+  }
+
+  const cntRow = await c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM meal_votes WHERE candidate_id = ?')
+    .bind(candId)
+    .first<{ cnt: number }>();
+  return c.json({ voted, vote_count: Number(cntRow?.cnt ?? 0) });
+});
+
+// Host/chef confirms final meal menu & portions — atomically creates ONE linked order, reuses Phase 4 stock reservations & shopping list idempotently!
+app.post('/api/meal-events/:id/confirm-menu', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access) return c.json({ error: 'meal_event_not_found' }, 404);
+  if (!access.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const prevStatus = String(access.event.status);
+  if (prevStatus === 'confirmed' || prevStatus === 'completed') {
+    return c.json({ error: 'meal_event_already_confirmed' }, 409);
+  }
+  if (prevStatus !== 'planning' && prevStatus !== 'voting') {
+    return c.json({ error: 'meal_event_locked' }, 400);
+  }
+
+  const body = await c.req.json<{
+    items?: Array<{
+      dishId?: number | null;
+      dishName?: string;
+      portions?: number;
+      assignedToName?: string;
+      note?: string;
+    }>;
+  }>();
+  const rawItems = Array.isArray(body.items) ? body.items : [];
+  const cleanItems = rawItems
+    .map((it) => ({
+      dishId: it.dishId != null ? Number(it.dishId) : null,
+      dishName: String(it.dishName ?? '').trim().slice(0, 40),
+      portions: Math.min(Math.max(Math.round(Number(it.portions ?? 1) || 1), 1), 20),
+      assignedToName: String(it.assignedToName ?? '').trim().slice(0, 24),
+      note: String(it.note ?? '').trim().slice(0, 100),
+    }))
+    .filter((it) => it.dishName.length > 0)
+    .slice(0, 25);
+
+  if (cleanItems.length === 0) {
+    return c.json({ error: 'meal_menu_items_required' }, 400);
+  }
+
+  // Atomic claim so concurrent confirm-menu calls can NEVER create duplicate orders or double-reserve stock
+  const claim = await c.env.DB.prepare(
+    `UPDATE meal_events SET status = 'confirming' WHERE id = ? AND status IN ('planning', 'voting')`,
+  )
+    .bind(eventId)
+    .run();
+  if ((claim.meta.changes ?? 0) === 0) {
+    return c.json({ error: 'meal_event_already_confirmed' }, 409);
+  }
+
+  const rollbackClaim = async () => {
+    await c.env.DB.prepare(`UPDATE meal_events SET status = ? WHERE id = ? AND status = 'confirming'`)
+      .bind(prevStatus, eventId)
+      .run();
+  };
+
+  try {
+    const kitchenId = Number(access.event.kitchen_id);
+    const eventDate = String(access.event.event_date);
+    const eventTime = String(access.event.event_time ?? '18:30');
+    const inventoryMode = normalizeInventoryMode(
+      access.event.kitchen_inventory_mode,
+      Number(access.event.kitchen_link_ingredients ?? 1) !== 0,
+    );
+    const now = nowIso();
+
+    // 1. Create the single linked order (enforced unique via idx_orders_meal_event)
+    const ordRes = await c.env.DB.prepare(
+      `INSERT INTO orders
+         (kitchen_id, owner_id, diner_id, diner_name, status, note, order_date, meal_time_type, meal_time_start,
+          acked_at, decided_at, meal_event_id, created_at)
+       VALUES (?, ?, ?, ?, 'accepted', ?, ?, 'point', ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        kitchenId,
+        String(access.event.kitchen_owner_id),
+        uid,
+        `饭局·${String(access.event.title).slice(0, 16)}`,
+        `多人饭局最终菜单（共 ${cleanItems.length} 道菜）`,
+        eventDate,
+        eventTime,
+        now,
+        now,
+        eventId,
+        now,
+      )
+      .run();
+    const linkedOrderId = Number(ordRes.meta.last_row_id);
+
+    const stmts: D1PreparedStatement[] = [];
+    for (const it of cleanItems) {
+      stmts.push(
+        c.env.DB.prepare(
+          `INSERT INTO meal_menu_items (event_id, dish_id, dish_name, portions, assigned_to_name, note, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        ).bind(eventId, it.dishId, it.dishName, it.portions, it.assignedToName, it.note, now),
+        c.env.DB.prepare(
+          `INSERT INTO order_items (order_id, dish_id, dish_name, quantity) VALUES (?, ?, ?, ?)`,
+        ).bind(linkedOrderId, it.dishId, it.dishName, it.portions),
+      );
+    }
+
+    // 2. Reuse Phase 4 stock reservation & procurement logic (zero duplicate deduction!)
+    let reservedCount = 0;
+    let shoppingAdded = 0;
+    if (inventoryMode !== 'light') {
+      const wanted = new Map<number, number>();
+      const dishNameById = new Map<number, string>();
+      for (const it of cleanItems) {
+        if (it.dishId != null) {
+          wanted.set(it.dishId, (wanted.get(it.dishId) ?? 0) + it.portions);
+          dishNameById.set(it.dishId, it.dishName);
+        }
+      }
+
+      if (wanted.size > 0) {
+        const recipes = await c.env.DB.prepare(
+          'SELECT dish_id, ingredient_id, amount FROM dish_ingredients WHERE kitchen_id = ?',
+        )
+          .bind(kitchenId)
+          .all<{ dish_id: number; ingredient_id: number; amount: number }>();
+        const ings = await c.env.DB.prepare('SELECT * FROM ingredients WHERE kitchen_id = ?')
+          .bind(kitchenId)
+          .all<{
+            id: number;
+            name: string;
+            unit: string;
+            stock: number;
+            stock_status: string;
+            expires_at: string | null;
+          }>();
+        const ingById = new Map(ings.results.map((i) => [i.id, i]));
+        const needed = new Map<number, { amount: number; dishes: Set<string> }>();
+        for (const r of recipes.results) {
+          const qty = wanted.get(r.dish_id) ?? 0;
+          if (qty > 0 && r.amount > 0) {
+            const cur = needed.get(r.ingredient_id) ?? { amount: 0, dishes: new Set<string>() };
+            cur.amount = round1(cur.amount + r.amount * qty);
+            const dn = dishNameById.get(r.dish_id);
+            if (dn) cur.dishes.add(dn);
+            needed.set(r.ingredient_id, cur);
+          }
+        }
+
+        const today = todayBeijingDate();
+        if (inventoryMode === 'smart') {
+          for (const [ingId, entry] of needed.entries()) {
+            const ing = ingById.get(ingId);
+            if (!ing) continue;
+            const st = normalizeStockStatus(ing.stock_status);
+            const isExp = ing.expires_at != null && ing.expires_at.slice(0, 10) < today;
+            if (st === 'out' || isExp) {
+              stmts.push(
+                c.env.DB.prepare(
+                  `INSERT INTO shopping_list_items
+                     (kitchen_id, ingredient_id, name, amount, unit, source_type, source_order_ids, note, checked, created_by, created_at, updated_at)
+                   VALUES (?, ?, ?, NULL, ?, 'order', ?, ?, 0, ?, ?, ?)`,
+                ).bind(
+                  kitchenId,
+                  ing.id,
+                  ing.name,
+                  ing.unit || '适量',
+                  JSON.stringify([linkedOrderId]),
+                  `饭局「${access.event.title}」备菜（${Array.from(entry.dishes).join('、')}）`,
+                  uid,
+                  now,
+                  now,
+                ),
+              );
+              shoppingAdded++;
+            }
+          }
+        } else if (inventoryMode === 'exact') {
+          // Reserve available stock in stock_reservations (consumed idempotently on event complete; released on cancel)
+          const reservedMap = await getReservedStockMap(c.env.DB, kitchenId);
+          for (const [ingId, entry] of needed.entries()) {
+            const ing = ingById.get(ingId);
+            if (!ing) continue;
+            const alreadyRes = reservedMap.get(ingId) ?? 0;
+            const isExp = ing.expires_at != null && ing.expires_at.slice(0, 10) < eventDate;
+            const avail = isExp ? 0 : Math.max(0, round1(ing.stock - alreadyRes));
+            const toReserve = round1(Math.min(avail, entry.amount));
+            const shortfall = round1(Math.max(0, entry.amount - toReserve));
+            if (toReserve > 0) {
+              stmts.push(
+                c.env.DB.prepare(
+                  `INSERT INTO stock_reservations (kitchen_id, order_id, ingredient_id, amount, status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, 'reserved', ?, ?)
+                   ON CONFLICT(order_id, ingredient_id) DO UPDATE SET amount = excluded.amount, status = 'reserved', updated_at = excluded.updated_at`,
+                ).bind(kitchenId, linkedOrderId, ing.id, toReserve, now, now),
+              );
+              reservedCount++;
+            }
+            if (shortfall > 0) {
+              stmts.push(
+                c.env.DB.prepare(
+                  `INSERT INTO shopping_list_items
+                     (kitchen_id, ingredient_id, name, amount, unit, source_type, source_order_ids, note, checked, created_by, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, 'order', ?, ?, 0, ?, ?, ?)`,
+                ).bind(
+                  kitchenId,
+                  ing.id,
+                  ing.name,
+                  shortfall,
+                  ing.unit,
+                  JSON.stringify([linkedOrderId]),
+                  `饭局「${access.event.title}」采购（${Array.from(entry.dishes).join('、')}）`,
+                  uid,
+                  now,
+                  now,
+                ),
+              );
+              shoppingAdded++;
+            }
+          }
+        }
+      }
+    }
+
+    // 3. Finalize meal_events status and notify participants
+    stmts.push(
+      c.env.DB.prepare(
+        `UPDATE meal_events SET status = 'confirmed', linked_order_id = ?, confirmed_at = ? WHERE id = ? AND status = 'confirming'`,
+      ).bind(linkedOrderId, now, eventId),
+    );
+    const parts = await c.env.DB.prepare(
+      `SELECT user_id FROM meal_participants WHERE event_id = ? AND user_id <> ? AND rsvp_status != 'declined'`,
+    )
+      .bind(eventId, uid)
+      .all<{ user_id: string }>();
+    for (const p of parts.results) {
+      stmts.push(
+        c.env.DB.prepare(
+          `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        ).bind(
+          p.user_id,
+          kitchenId,
+          linkedOrderId,
+          `饭局「${access.event.title}」菜单已敲定！`,
+          `共确认 ${cleanItems.length} 道菜，${eventDate} ${eventTime} 不见不散`,
+          now,
+        ),
+      );
+    }
+
+    await c.env.DB.batch(stmts);
+    const detail = await loadMealEventDetail(c.env.DB, eventId, uid);
+    return c.json({
+      ...detail!,
+      linked_order_id: linkedOrderId,
+      reserved_count: reservedCount,
+      shopping_added: shoppingAdded,
+    });
+  } catch (err) {
+    await rollbackClaim();
+    throw err;
+  }
+});
+
+// Complete meal event — idempotently consumes linked order's stock reservations once!
+app.post('/api/meal-events/:id/complete', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access) return c.json({ error: 'meal_event_not_found' }, 404);
+  if (!access.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+  if (access.event.status === 'completed') return c.json({ ok: true, consumed_reservations: 0 });
+  if (access.event.status !== 'confirmed') return c.json({ error: 'meal_event_not_confirmed' }, 400);
+
+  const now = nowIso();
+  const linkedOrderId = access.event.linked_order_id != null ? Number(access.event.linked_order_id) : null;
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE meal_events SET status = 'completed', completed_at = ? WHERE id = ? AND status = 'confirmed'`,
+    ).bind(now, eventId),
+  ];
+
+  let consumedCount = 0;
+  if (linkedOrderId != null) {
+    stmts.push(
+      c.env.DB.prepare(`UPDATE orders SET status = 'done', done_at = ? WHERE id = ? AND status = 'accepted'`).bind(
+        now,
+        linkedOrderId,
+      ),
+    );
+    const activeRes = await c.env.DB.prepare(
+      `SELECT sr.id, sr.ingredient_id, sr.amount, i.stock, i.alert_threshold
+       FROM stock_reservations sr
+       JOIN ingredients i ON i.id = sr.ingredient_id
+       WHERE sr.order_id = ? AND sr.status = 'reserved'`,
+    )
+      .bind(linkedOrderId)
+      .all<{ id: number; ingredient_id: number; amount: number; stock: number; alert_threshold: number }>();
+
+    for (const r of activeRes.results) {
+      const deduct = round1(Math.min(Number(r.stock), Number(r.amount)));
+      const nextStock = Math.max(0, round1(Number(r.stock) - deduct));
+      const nextStatus = deriveStockStatusFromNumbers(nextStock, Number(r.alert_threshold ?? 0));
+      stmts.push(
+        c.env.DB.prepare(
+          `UPDATE stock_reservations SET status = 'consumed', updated_at = ? WHERE id = ? AND status = 'reserved'`,
+        ).bind(now, r.id),
+      );
+      if (deduct > 0) {
+        stmts.push(
+          c.env.DB.prepare('UPDATE ingredients SET stock = ?, stock_status = ? WHERE id = ?').bind(
+            nextStock,
+            nextStatus,
+            r.ingredient_id,
+          ),
+          c.env.DB.prepare(
+            `INSERT INTO stock_logs (kitchen_id, actor_id, order_id, ingredient_id, mode, change, balance, reason, created_at)
+             VALUES (?, ?, ?, ?, 'order', ?, ?, ?, ?)`,
+          ).bind(
+            Number(access.event.kitchen_id),
+            uid,
+            linkedOrderId,
+            r.ingredient_id,
+            -deduct,
+            nextStock,
+            `饭局出餐核销（${access.event.title}）`,
+            now,
+          ),
+        );
+      }
+      consumedCount++;
+    }
+  }
+
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, consumed_reservations: consumedCount });
+});
+
+// Cancel meal event — releases any active stock reservations & cleans up single-event auto shopping items
+app.post('/api/meal-events/:id/cancel', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access) return c.json({ error: 'meal_event_not_found' }, 404);
+  if (!access.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+  if (access.event.status === 'cancelled') return c.json({ ok: true, released_reservations: 0 });
+  if (access.event.status === 'completed') return c.json({ error: 'meal_event_locked' }, 400);
+
+  const now = nowIso();
+  const linkedOrderId = access.event.linked_order_id != null ? Number(access.event.linked_order_id) : null;
+  let releasedCount = 0;
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE meal_events SET status = 'cancelled', cancelled_at = ? WHERE id = ?`,
+    ).bind(now, eventId),
+  ];
+
+  if (linkedOrderId != null) {
+    const cnt = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM stock_reservations WHERE order_id = ? AND status = 'reserved'`,
+    )
+      .bind(linkedOrderId)
+      .first<{ cnt: number }>();
+    releasedCount = Number(cnt?.cnt ?? 0);
+
+    stmts.push(
+      c.env.DB.prepare(
+        `UPDATE orders SET status = 'cancelled', cancelled_at = ? WHERE id = ? AND status IN ('pending', 'accepted')`,
+      ).bind(now, linkedOrderId),
+      c.env.DB.prepare(
+        `UPDATE stock_reservations SET status = 'released', updated_at = ? WHERE order_id = ? AND status = 'reserved'`,
+      ).bind(now, linkedOrderId),
+      c.env.DB.prepare(
+        `DELETE FROM shopping_list_items
+         WHERE kitchen_id = ? AND source_type = 'order' AND checked = 0 AND source_order_ids = ?`,
+      ).bind(Number(access.event.kitchen_id), JSON.stringify([linkedOrderId])),
+    );
+  }
+
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, released_reservations: releasedCount });
+});
+
+// Collaborative Potluck / Prep Tasks (no payments, no AA)
+app.post('/api/meal-events/:id/tasks', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
+  if (access.event.status === 'cancelled' || access.event.status === 'completed') {
+    return c.json({ error: 'meal_event_locked' }, 400);
+  }
+
+  const body = await c.req.json<{
+    kind?: string;
+    title?: string;
+    detail?: string;
+    claimImmediately?: boolean;
+  }>();
+  const kind = VALID_TASK_KINDS.has(String(body.kind ?? '').trim())
+    ? String(body.kind).trim()
+    : 'bring_dish';
+  const title = (body.title ?? '').trim().slice(0, 60);
+  if (!title) return c.json({ error: 'task_title_required' }, 400);
+  const detail = (body.detail ?? '').trim().slice(0, 160);
+  const claim = body.claimImmediately === true;
+  const myName = access.participant?.display_name || c.get('userName') || '朋友';
+  const now = nowIso();
+
+  const ins = await c.env.DB.prepare(
+    `INSERT INTO meal_tasks (event_id, kind, title, detail, assignee_id, assignee_name, status, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(
+      eventId,
+      kind,
+      title,
+      detail,
+      claim ? uid : null,
+      claim ? myName : '',
+      claim ? 'claimed' : 'open',
+      uid,
+      now,
+      now,
+    )
+    .run();
+
+  return c.json(
+    {
+      task: {
+        id: Number(ins.meta.last_row_id),
+        event_id: eventId,
+        kind,
+        title,
+        detail,
+        assignee_id: claim ? uid : null,
+        assignee_name: claim ? myName : '',
+        status: claim ? 'claimed' : 'open',
+        created_by: uid,
+      },
+    },
+    201,
+  );
+});
+
+app.post('/api/meal-events/:id/tasks/:taskId/claim', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const taskId = Number(c.req.param('taskId'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
+
+  const task = await c.env.DB.prepare('SELECT * FROM meal_tasks WHERE id = ? AND event_id = ?')
+    .bind(taskId, eventId)
+    .first<{ id: number; assignee_id: string | null; status: string }>();
+  if (!task) return c.json({ error: 'not_found' }, 404);
+
+  const body = await c.req.json<{ unclaim?: boolean }>().catch(() => ({ unclaim: false }));
+  const now = nowIso();
+  if (body.unclaim) {
+    if (task.assignee_id !== uid && !access.canManage) return c.json({ error: 'forbidden' }, 403);
+    await c.env.DB.prepare(
+      `UPDATE meal_tasks SET assignee_id = NULL, assignee_name = '', status = 'open', updated_at = ? WHERE id = ?`,
+    )
+      .bind(now, taskId)
+      .run();
+    return c.json({ ok: true, status: 'open', assignee_id: null, assignee_name: '' });
+  }
+
+  const myName = access.participant?.display_name || c.get('userName') || '朋友';
+  await c.env.DB.prepare(
+    `UPDATE meal_tasks SET assignee_id = ?, assignee_name = ?, status = 'claimed', updated_at = ? WHERE id = ?`,
+  )
+    .bind(uid, myName, now, taskId)
+    .run();
+  return c.json({ ok: true, status: 'claimed', assignee_id: uid, assignee_name: myName });
+});
+
+app.post('/api/meal-events/:id/tasks/:taskId/toggle-done', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const taskId = Number(c.req.param('taskId'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
+
+  const task = await c.env.DB.prepare('SELECT * FROM meal_tasks WHERE id = ? AND event_id = ?')
+    .bind(taskId, eventId)
+    .first<{ id: number; assignee_id: string | null; status: string }>();
+  if (!task) return c.json({ error: 'not_found' }, 404);
+  if (task.assignee_id && task.assignee_id !== uid && !access.canManage) {
+    return c.json({ error: 'forbidden' }, 403);
+  }
+
+  const nextStatus = task.status === 'done' ? (task.assignee_id ? 'claimed' : 'open') : 'done';
+  await c.env.DB.prepare('UPDATE meal_tasks SET status = ?, updated_at = ? WHERE id = ?')
+    .bind(nextStatus, nowIso(), taskId)
+    .run();
+  return c.json({ ok: true, status: nextStatus });
+});
+
+app.delete('/api/meal-events/:id/tasks/:taskId', async (c) => {
+  const uid = c.get('userId');
+  const eventId = Number(c.req.param('id'));
+  const taskId = Number(c.req.param('taskId'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
+
+  const task = await c.env.DB.prepare('SELECT created_by FROM meal_tasks WHERE id = ? AND event_id = ?')
+    .bind(taskId, eventId)
+    .first<{ created_by: string }>();
+  if (!task) return c.json({ error: 'not_found' }, 404);
+  if (task.created_by !== uid && !access.canManage) return c.json({ error: 'forbidden' }, 403);
+
+  await c.env.DB.prepare('DELETE FROM meal_tasks WHERE id = ?').bind(taskId).run();
+  return c.json({ ok: true });
+});
+
 app.onError((err, c) => {
   console.error(JSON.stringify({ message: 'unhandled error', error: err.message, path: c.req.path }));
   return c.json({ error: 'internal_error' }, 500);

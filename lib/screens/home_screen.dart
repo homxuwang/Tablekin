@@ -12,6 +12,7 @@ import 'dish_detail_screen.dart';
 import 'friends_social_screen.dart';
 import 'join_kitchen_screen.dart';
 import 'kitchen_form_screen.dart';
+import 'meal_events_screen.dart';
 import 'members_screen.dart';
 import 'menu_screen.dart';
 import 'order_detail_screen.dart';
@@ -37,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<Kitchen> _allMyKitchens = [];
   List<SocialFeedEvent> _feedEvents = [];
   List<TreatInvitation> _pendingInvitations = [];
+  List<MealEvent> _activeMealEvents = [];
   int _totalMyOrdersCount = 0;
   Kitchen? _lastKitchen;
 
@@ -87,10 +89,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
       List<SocialFeedEvent> feed = const [];
       List<TreatInvitation> pendingInvs = const [];
+      List<MealEvent> activeEvents = const [];
       try {
         feed = await backend.fetchSocialFeed();
         final invs = await backend.fetchTreatInvitations();
         pendingInvs = invs.received.where((i) => i.status == 'sent').toList();
+      } catch (_) {}
+      try {
+        final evs = await backend.fetchMealEvents();
+        activeEvents = evs.where((e) => e.isOpenForVoting || e.isConfirmed).toList();
       } catch (_) {}
 
       final counts = await backend.countPublicDishes(displayList.map((k) => k.id).toList());
@@ -122,6 +129,7 @@ class _HomeScreenState extends State<HomeScreen> {
         _allMyKitchens = myKitchens;
         _feedEvents = feed;
         _pendingInvitations = pendingInvs;
+        _activeMealEvents = activeEvents;
         _totalMyOrdersCount = myOrders.length;
         _ownedKitchenIds = ownedIds;
         _visibleKitchens = displayList;
@@ -271,6 +279,111 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
               ],
+
+              // Group meal events banner / shortcut (Phase 6)
+              const SizedBox(height: 14),
+              if (_activeMealEvents.isNotEmpty)
+                AppCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  onTap: () async {
+                    await pushCupertino(context, MealEventDetailScreen(eventId: _activeMealEvents.first.id));
+                    _load();
+                  },
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: AppColors.accentSoft,
+                          borderRadius: BorderRadius.circular(11),
+                        ),
+                        child: const Icon(CupertinoIcons.person_3_fill, size: 19, color: AppColors.accent),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Text(
+                                  '多人饭局 · ${_activeMealEvents.first.statusLabel}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.accent,
+                                  ),
+                                ),
+                                if (_activeMealEvents.length > 1) ...[
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '共 ${_activeMealEvents.length} 场',
+                                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _activeMealEvents.first.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${_activeMealEvents.first.eventDate}${_activeMealEvents.first.eventTime.isNotEmpty ? ' ${_activeMealEvents.first.eventTime}' : ''} · ${_activeMealEvents.first.participantCount} 人参与 · 邀请码 ${_activeMealEvents.first.code}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () async {
+                          await pushCupertino(context, const MealEventsScreen());
+                          _load();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: AppColors.surfaceSoft,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Text(
+                            '全部',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textSecondary),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                AppCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                  onTap: () async {
+                    await pushCupertino(context, const MealEventsScreen());
+                    _load();
+                  },
+                  child: const Row(
+                    children: [
+                      Icon(CupertinoIcons.person_3_fill, size: 18, color: AppColors.accent),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          '多人饭局 · 一起选菜、投票与分工带菜',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                        ),
+                      ),
+                      Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
+                    ],
+                  ),
+                ),
 
               // Subtle resume bar
               if (_lastKitchen != null) ...[

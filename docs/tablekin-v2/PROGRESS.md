@@ -1,9 +1,9 @@
 # Tablekin 2.0 开发进度追踪（PROGRESS）
 
 - **最后更新**：2026-12-07
-- **当前阶段**：Phase 5 开发与自动化测试已完成，等待验收确认后进入 Phase 6
+- **当前阶段**：Phase 6 开发与自动化测试已完成，等待验收确认后推送并进入 Phase 7
 
-## 阶段进度表（6 / 9）
+## 阶段进度表（7 / 9）
 
 | 阶段 | 名称 | 优先级 | 状态 | 验收状态 | 备注 |
 | --- | --- | --- | --- | --- | --- |
@@ -12,8 +12,8 @@
 | Phase 2 | 私人餐厅与整体 UI/UX 升级 | P0 | **已完成** | 已推 `origin/ios` (`9fc70e4`) | 见 [PHASE2_REPORT.md](./PHASE2_REPORT.md) |
 | Phase 3 | AI 极速创建菜单 | P0 | **已完成** | 已推 `origin/ios` (`ca93f4c`) | 见 [PHASE3_REPORT.md](./PHASE3_REPORT.md) |
 | Phase 4 | 轻量化库存、智能备菜与采购 | P1 | **已完成** | 已推 `origin/ios` (`5ac5e97`) | 见 [PHASE4_REPORT.md](./PHASE4_REPORT.md) |
-| Phase 5 | 好友厨房与熟人美食互动 | P1 | **已完成** | 待人工验收 | 见 [PHASE5_REPORT.md](./PHASE5_REPORT.md)；后端 13/13 + Flutter 21/21 通过 |
-| Phase 6 | 多人饭局与聚餐协作 | P1 | 未开始 | — | 依赖 Phase 4 & 5 |
+| Phase 5 | 好友厨房与熟人美食互动 | P1 | **已完成** | 已推 `origin/ios` (`83f0c85`) | 见 [PHASE5_REPORT.md](./PHASE5_REPORT.md) |
+| Phase 6 | 多人饭局与聚餐协作 | P1 | **已完成** | 待人工验收 | 见 [PHASE6_REPORT.md](./PHASE6_REPORT.md)；后端 14/14 + Flutter 23/23 通过 |
 | Phase 7 | 美食回忆录与生活记录 | P2 | 未开始 | — | 依赖 Phase 5 & 6 |
 | Phase 8 | 个性化主题、商业化与运营 | P2 | 未开始 | — | 待核心留存验证后启动 |
 
@@ -49,4 +49,10 @@
 - 新增 D1 增量迁移 `0006_phase5_friends_wishes_invites_social.sql`（个人好友码、`friendships`、`user_blocks`、`user_reports`、`dish_wishes`、`treat_invitations`、`dish_reactions`）。
 - 升级服务端 `canViewKitchen` 以支持好友串门与拉黑即时阻断；落地独立好友管理、有限熟人动态、许愿池（支持转菜单草稿或预约单）、请客邀请函 RSVP 及菜品点赞/收藏/轻表情互动。
 - 新增 Flutter `FriendsSocialScreen` 与 `WishPoolScreen`，并集成至首页串门视图、菜单页、菜品详情页与厨房管理页。
-- 测试结果：`tsc --noEmit` 0 错误、后端测试 **13/13 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **21/21 通过**。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **13/13 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **21/21 通过**；已推送至 `origin/ios` (`83f0c85`)。
+
+### Phase 6（2026-12-07）
+- 新增 D1 增量迁移 `0007_phase6_meal_events.sql`（`orders.meal_event_id` 唯一部分索引、`meal_events`、`meal_participants`、`meal_candidate_dishes`、`meal_votes`、`meal_menu_items`、`meal_tasks`）。
+- 落地独立多人饭局状态机、邀请码加入、RSVP 与忌口备注、共同选菜与投票、主厨敲定最终菜单（原子 `confirming` 锁 + 唯一关联单 + 复用 Phase 4 库存预留与采购清单 + `409` 幂等防重扣）、结束核销与取消释放、以及无付款/无 AA 的聚餐分工带菜体系。
+- 新增 Flutter `MealEventsScreen` 与 `MealEventDetailScreen`，并接入首页动态卡片与点单页顶栏入口。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **14/14 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **23/23 通过**。
