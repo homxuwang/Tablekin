@@ -14,6 +14,7 @@ import 'dish_detail_screen.dart';
 import 'manage_screen.dart';
 import 'search_screen.dart';
 import 'stats_screen.dart';
+import 'wish_pool_screen.dart';
 
 class MenuScreen extends StatefulWidget {
   final int kitchenId;
@@ -270,6 +271,24 @@ class _MenuScreenState extends State<MenuScreen> {
                       ),
                     ),
                     actions: [
+                      if (_kitchen != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                          child: CircleIconButton(
+                            icon: CupertinoIcons.sparkles,
+                            bg: hasCover ? Colors.black.withValues(alpha: 0.36) : AppColors.amberSoft,
+                            iconColor: hasCover ? Colors.white : AppColors.amber,
+                            onTap: () => pushCupertino(
+                              context,
+                              WishPoolScreen(
+                                kitchenId: widget.kitchenId,
+                                kitchenName: _kitchen!.name,
+                                canManage: canManage,
+                                existingDishes: _dishes,
+                              ),
+                            ),
+                          ),
+                        ),
                       if (_kitchen != null)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 8),

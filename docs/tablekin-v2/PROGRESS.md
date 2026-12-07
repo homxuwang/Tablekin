@@ -1,9 +1,9 @@
 # Tablekin 2.0 开发进度追踪（PROGRESS）
 
 - **最后更新**：2026-12-07
-- **当前阶段**：Phase 4 开发与自动化测试已完成，等待验收确认后进入 Phase 5
+- **当前阶段**：Phase 5 开发与自动化测试已完成，等待验收确认后进入 Phase 6
 
-## 阶段进度表（5 / 9）
+## 阶段进度表（6 / 9）
 
 | 阶段 | 名称 | 优先级 | 状态 | 验收状态 | 备注 |
 | --- | --- | --- | --- | --- | --- |
@@ -11,8 +11,8 @@
 | Phase 1 | 基础体验、权限安全与跨端架构 | P0 | **已完成** | 已推 `origin/ios` (`50d45cd`) | 见 [PHASE1_REPORT.md](./PHASE1_REPORT.md) |
 | Phase 2 | 私人餐厅与整体 UI/UX 升级 | P0 | **已完成** | 已推 `origin/ios` (`9fc70e4`) | 见 [PHASE2_REPORT.md](./PHASE2_REPORT.md) |
 | Phase 3 | AI 极速创建菜单 | P0 | **已完成** | 已推 `origin/ios` (`ca93f4c`) | 见 [PHASE3_REPORT.md](./PHASE3_REPORT.md) |
-| Phase 4 | 轻量化库存、智能备菜与采购 | P1 | **已完成** | 待人工验收 | 见 [PHASE4_REPORT.md](./PHASE4_REPORT.md)；后端 12/12 + Flutter 19/19 通过 |
-| Phase 5 | 好友厨房与熟人美食互动 | P1 | 未开始 | — | 复用已有 `dish_ratings` |
+| Phase 4 | 轻量化库存、智能备菜与采购 | P1 | **已完成** | 已推 `origin/ios` (`5ac5e97`) | 见 [PHASE4_REPORT.md](./PHASE4_REPORT.md) |
+| Phase 5 | 好友厨房与熟人美食互动 | P1 | **已完成** | 待人工验收 | 见 [PHASE5_REPORT.md](./PHASE5_REPORT.md)；后端 13/13 + Flutter 21/21 通过 |
 | Phase 6 | 多人饭局与聚餐协作 | P1 | 未开始 | — | 依赖 Phase 4 & 5 |
 | Phase 7 | 美食回忆录与生活记录 | P2 | 未开始 | — | 依赖 Phase 5 & 6 |
 | Phase 8 | 个性化主题、商业化与运营 | P2 | 未开始 | — | 待核心留存验证后启动 |
@@ -43,4 +43,10 @@
 - 新增 D1 增量迁移 `0005_phase4_inventory_prep_procurement.sql`（`inventory_mode`、`prep_status`、`stock_status`、`stock_reservations`、`shopping_list_items`）及确定性备菜与安全采购合并引擎 `backend/src/inventory.ts`。
 - 落地厨房级三库存模式（新厨房表单默认轻量模式）、未来预约单缺料放行与库存预留/核销/释放闭环、临期优先与只差 1–2 样可做菜推荐，以及不强行合并异构单位的多订单采购清单。
 - 新增 Flutter `PrepShoppingScreen` 并升级厨房管理、食材页、新建厨房表单与购物车预约放行逻辑。
-- 测试结果：`tsc --noEmit` 0 错误、后端测试 **12/12 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **19/19 通过**。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **12/12 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **19/19 通过**；已推送至 `origin/ios` (`5ac5e97`)。
+
+### Phase 5（2026-12-07）
+- 新增 D1 增量迁移 `0006_phase5_friends_wishes_invites_social.sql`（个人好友码、`friendships`、`user_blocks`、`user_reports`、`dish_wishes`、`treat_invitations`、`dish_reactions`）。
+- 升级服务端 `canViewKitchen` 以支持好友串门与拉黑即时阻断；落地独立好友管理、有限熟人动态、许愿池（支持转菜单草稿或预约单）、请客邀请函 RSVP 及菜品点赞/收藏/轻表情互动。
+- 新增 Flutter `FriendsSocialScreen` 与 `WishPoolScreen`，并集成至首页串门视图、菜单页、菜品详情页与厨房管理页。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **13/13 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **21/21 通过**。

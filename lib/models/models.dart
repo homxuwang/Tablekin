@@ -1749,6 +1749,320 @@ class ShoppingListBundle {
   });
 }
 
+// ---------- Phase 5: Friends, Wishes, Treat Invitations & Dish Reactions Models ----------
+
+class FriendRecord {
+  final int id;
+  final String friendUserId;
+  final String displayName;
+  final String friendCode;
+  final String status; // pending | accepted
+  final String note;
+  final bool isIncoming;
+  final DateTime createdAt;
+
+  const FriendRecord({
+    required this.id,
+    required this.friendUserId,
+    required this.displayName,
+    this.friendCode = '',
+    this.status = 'accepted',
+    this.note = '',
+    this.isIncoming = false,
+    required this.createdAt,
+  });
+
+  String get initial => displayName.trim().isEmpty ? '友' : displayName.trim().substring(0, 1);
+
+  factory FriendRecord.fromJson(Map<String, dynamic> json) {
+    return FriendRecord(
+      id: (json['id'] as num).toInt(),
+      friendUserId: (json['friend_user_id'] ?? '').toString(),
+      displayName: (json['display_name'] ?? '朋友').toString(),
+      friendCode: (json['friend_code'] ?? '').toString(),
+      status: (json['status'] ?? 'accepted').toString(),
+      note: (json['note'] ?? '').toString(),
+      isIncoming: json['is_incoming'] == true,
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+}
+
+class BlockedUser {
+  final String userId;
+  final String displayName;
+  final DateTime createdAt;
+
+  const BlockedUser({
+    required this.userId,
+    required this.displayName,
+    required this.createdAt,
+  });
+
+  factory BlockedUser.fromJson(Map<String, dynamic> json) {
+    return BlockedUser(
+      userId: (json['user_id'] ?? '').toString(),
+      displayName: (json['display_name'] ?? '已屏蔽用户').toString(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+}
+
+class FriendsBundle {
+  final String myFriendCode;
+  final List<FriendRecord> friends;
+  final List<FriendRecord> incomingRequests;
+  final List<FriendRecord> outgoingRequests;
+  final List<BlockedUser> blockedUsers;
+
+  const FriendsBundle({
+    this.myFriendCode = '',
+    this.friends = const [],
+    this.incomingRequests = const [],
+    this.outgoingRequests = const [],
+    this.blockedUsers = const [],
+  });
+}
+
+class VisitKitchensBundle {
+  final List<Kitchen> friendKitchens;
+  final List<Kitchen> joinedKitchens;
+  final List<Kitchen> myKitchens;
+
+  const VisitKitchensBundle({
+    this.friendKitchens = const [],
+    this.joinedKitchens = const [],
+    this.myKitchens = const [],
+  });
+}
+
+class SocialFeedEvent {
+  final String id;
+  final String kind; // new_dish | wish | treat_invite | rating
+  final int kitchenId;
+  final String kitchenName;
+  final int? dishId;
+  final String actorName;
+  final String title;
+  final String subtitle;
+  final DateTime createdAt;
+
+  const SocialFeedEvent({
+    required this.id,
+    required this.kind,
+    required this.kitchenId,
+    this.kitchenName = '',
+    this.dishId,
+    this.actorName = '',
+    required this.title,
+    this.subtitle = '',
+    required this.createdAt,
+  });
+
+  factory SocialFeedEvent.fromJson(Map<String, dynamic> json) {
+    return SocialFeedEvent(
+      id: (json['id'] ?? '').toString(),
+      kind: (json['kind'] ?? 'new_dish').toString(),
+      kitchenId: (json['kitchen_id'] as num?)?.toInt() ?? 0,
+      kitchenName: (json['kitchen_name'] ?? '').toString(),
+      dishId: (json['dish_id'] as num?)?.toInt(),
+      actorName: (json['actor_name'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      subtitle: (json['subtitle'] ?? '').toString(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+}
+
+class DishWish {
+  final int id;
+  final int kitchenId;
+  final String kitchenName;
+  final String requesterId;
+  final String requesterName;
+  final int? dishId;
+  final String dishName;
+  final String note;
+  final String? preferredDate;
+  final String status; // pending | accepted | deferred | declined | fulfilled
+  final String chefReply;
+  final int? createdDishId;
+  final int? createdOrderId;
+  final DateTime createdAt;
+
+  const DishWish({
+    required this.id,
+    required this.kitchenId,
+    this.kitchenName = '',
+    required this.requesterId,
+    required this.requesterName,
+    this.dishId,
+    required this.dishName,
+    this.note = '',
+    this.preferredDate,
+    this.status = 'pending',
+    this.chefReply = '',
+    this.createdDishId,
+    this.createdOrderId,
+    required this.createdAt,
+  });
+
+  String get statusLabel {
+    switch (status) {
+      case 'accepted':
+        return '主厨已答应';
+      case 'deferred':
+        return '改天安排';
+      case 'declined':
+        return '暂婉拒';
+      case 'fulfilled':
+        return '已实现';
+      default:
+        return '等待回复';
+    }
+  }
+
+  factory DishWish.fromJson(Map<String, dynamic> json) {
+    return DishWish(
+      id: (json['id'] as num).toInt(),
+      kitchenId: (json['kitchen_id'] as num).toInt(),
+      kitchenName: (json['kitchen_name'] ?? '').toString(),
+      requesterId: (json['requester_id'] ?? '').toString(),
+      requesterName: (json['requester_name'] ?? '朋友').toString(),
+      dishId: (json['dish_id'] as num?)?.toInt(),
+      dishName: (json['dish_name'] ?? '').toString(),
+      note: (json['note'] ?? '').toString(),
+      preferredDate: json['preferred_date']?.toString(),
+      status: (json['status'] ?? 'pending').toString(),
+      chefReply: (json['chef_reply'] ?? '').toString(),
+      createdDishId: (json['created_dish_id'] as num?)?.toInt(),
+      createdOrderId: (json['created_order_id'] as num?)?.toInt(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+}
+
+class TreatInvitation {
+  final int id;
+  final int kitchenId;
+  final String kitchenName;
+  final String hostId;
+  final String hostName;
+  final String? inviteeId;
+  final String inviteeName;
+  final String code;
+  final String title;
+  final String message;
+  final String mealDate;
+  final String mealTime;
+  final List<int> recommendedDishIds;
+  final List<String> recommendedDishNames;
+  final String status; // sent | accepted | declined | cancelled
+  final String rsvpNote;
+  final DateTime createdAt;
+
+  const TreatInvitation({
+    required this.id,
+    required this.kitchenId,
+    this.kitchenName = '',
+    required this.hostId,
+    required this.hostName,
+    this.inviteeId,
+    this.inviteeName = '',
+    required this.code,
+    required this.title,
+    this.message = '',
+    required this.mealDate,
+    this.mealTime = '18:30',
+    this.recommendedDishIds = const [],
+    this.recommendedDishNames = const [],
+    this.status = 'sent',
+    this.rsvpNote = '',
+    required this.createdAt,
+  });
+
+  String get statusLabel {
+    switch (status) {
+      case 'accepted':
+        return '已答应赴约';
+      case 'declined':
+        return '改天再约';
+      case 'cancelled':
+        return '已取消';
+      default:
+        return '待回复';
+    }
+  }
+
+  factory TreatInvitation.fromJson(Map<String, dynamic> json) {
+    return TreatInvitation(
+      id: (json['id'] as num).toInt(),
+      kitchenId: (json['kitchen_id'] as num).toInt(),
+      kitchenName: (json['kitchen_name'] ?? '').toString(),
+      hostId: (json['host_id'] ?? '').toString(),
+      hostName: (json['host_name'] ?? '主厨').toString(),
+      inviteeId: json['invitee_id']?.toString(),
+      inviteeName: (json['invitee_name'] ?? '').toString(),
+      code: (json['code'] ?? '').toString(),
+      title: (json['title'] ?? '').toString(),
+      message: (json['message'] ?? '').toString(),
+      mealDate: (json['meal_date'] ?? '').toString(),
+      mealTime: (json['meal_time'] ?? '18:30').toString(),
+      recommendedDishIds: ((json['recommended_dish_ids'] as List?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      recommendedDishNames: ((json['recommended_dish_names'] as List?) ?? const [])
+          .map((e) => e.toString())
+          .where((e) => e.isNotEmpty)
+          .toList(),
+      status: (json['status'] ?? 'sent').toString(),
+      rsvpNote: (json['rsvp_note'] ?? '').toString(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+}
+
+class TreatInvitationsBundle {
+  final List<TreatInvitation> received;
+  final List<TreatInvitation> sent;
+
+  const TreatInvitationsBundle({
+    this.received = const [],
+    this.sent = const [],
+  });
+}
+
+class DishReactionSummary {
+  final int dishId;
+  final Map<String, int> counts;
+  final Set<String> myReactions;
+
+  const DishReactionSummary({
+    required this.dishId,
+    this.counts = const {'like': 0, 'favorite': 0, 'yummy': 0, 'want': 0},
+    this.myReactions = const {},
+  });
+
+  int countOf(String kind) => counts[kind] ?? 0;
+  bool isActive(String kind) => myReactions.contains(kind);
+
+  factory DishReactionSummary.fromJson(Map<String, dynamic> json) {
+    final rawCounts = json['counts'] is Map ? Map<String, dynamic>.from(json['counts'] as Map) : const <String, dynamic>{};
+    final counts = <String, int>{
+      'like': (rawCounts['like'] as num?)?.toInt() ?? 0,
+      'favorite': (rawCounts['favorite'] as num?)?.toInt() ?? 0,
+      'yummy': (rawCounts['yummy'] as num?)?.toInt() ?? 0,
+      'want': (rawCounts['want'] as num?)?.toInt() ?? 0,
+    };
+    final myList = ((json['my_reactions'] as List?) ?? const []).map((e) => e.toString()).toSet();
+    return DishReactionSummary(
+      dishId: (json['dish_id'] as num?)?.toInt() ?? 0,
+      counts: counts,
+      myReactions: myList,
+    );
+  }
+}
+
 String _formatNum(double value) {
   if (value == value.roundToDouble()) {
     return value.toInt().toString();

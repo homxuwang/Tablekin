@@ -26,8 +26,10 @@ class DishDetailScreen extends StatefulWidget {
 class _DishDetailScreenState extends State<DishDetailScreen> {
   Dish? _dish;
   List<DishRating> _ratings = [];
+  DishReactionSummary? _reactions;
   Map<String, String> _signedUrls = {};
   bool _loading = true;
+  bool _togglingReaction = false;
   String? _error;
 
   @override
@@ -45,6 +47,10 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
       final backend = AppStateScope.read(context).backend;
       final dish = await backend.fetchDish(widget.dishId);
       final ratings = await backend.fetchDishRatings(dishId: widget.dishId);
+      DishReactionSummary? reactions;
+      try {
+        reactions = await backend.fetchDishReactions(widget.dishId);
+      } catch (_) {}
       Map<String, String> urls = {};
       if (dish != null && dish.allImages.isNotEmpty) {
         urls = await backend.signImageUrls(dish.allImages);
@@ -53,6 +59,7 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
       setState(() {
         _dish = dish;
         _ratings = ratings;
+        _reactions = reactions;
         _signedUrls = urls;
       });
     } catch (e) {
@@ -74,6 +81,45 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
       showAppToast(context, myExisting != null ? '评分已更新' : '已提交评分');
       _load();
     }
+  }
+
+  Future<void> _toggleReaction(String kind) async {
+    if (_togglingReaction) return;
+    setState(() => _togglingReaction = true);
+    try {
+      final updated = await AppStateScope.read(context).backend.toggleDishReaction(widget.dishId, kind);
+      if (mounted) setState(() => _reactions = updated);
+    } catch (e) {
+      if (mounted) showAppToast(context, friendlyError(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _togglingReaction = false);
+    }
+  }
+
+  Widget _reactionChip(String kind, String emoji, String label) {
+    final active = _reactions?.isActive(kind) == true;
+    final count = _reactions?.countOf(kind) ?? 0;
+    return GestureDetector(
+      onTap: () => _toggleReaction(kind),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? AppColors.accentSoft : AppColors.surfaceSoft,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: active ? AppColors.accentBorder : AppColors.border,
+          ),
+        ),
+        child: Text(
+          count > 0 ? '$emoji $label $count' : '$emoji $label',
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            color: active ? AppColors.accent : AppColors.textPrimary,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -190,6 +236,17 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                                   children: dish.tags.map((t) => SmallTag(label: '# $t')).toList(),
                                 ),
                               ],
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  _reactionChip('like', '👍', '点赞'),
+                                  _reactionChip('favorite', '🔖', '收藏'),
+                                  _reactionChip('yummy', '🤤', '太香了'),
+                                  _reactionChip('want', '🥢', '想吃'),
+                                ],
+                              ),
                             ],
                           ),
                         ),

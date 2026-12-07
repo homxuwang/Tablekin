@@ -1353,5 +1353,113 @@ class SupabaseKitchenBackend implements KitchenBackend {
   Future<void> clearCheckedShoppingItems(int kitchenId) async {}
 
   @override
+  Future<FriendsBundle> fetchFriends() async => const FriendsBundle();
+
+  @override
+  Future<void> sendFriendRequest(String friendCode, {String note = ''}) async {
+    throw Exception('好友关系需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> respondFriendRequest(int friendshipId, {required bool accept}) async {}
+
+  @override
+  Future<void> removeFriend(int friendshipId) async {}
+
+  @override
+  Future<void> blockUser(String targetUserId) async {}
+
+  @override
+  Future<void> unblockUser(String targetUserId) async {}
+
+  @override
+  Future<void> reportUser({
+    String? targetUserId,
+    int? kitchenId,
+    required String reason,
+    String detail = '',
+  }) async {}
+
+  @override
+  Future<VisitKitchensBundle> fetchVisitKitchens() async {
+    final my = await fetchMyKitchens();
+    return VisitKitchensBundle(
+      joinedKitchens: my.where((k) => !k.isOwner).toList(),
+      myKitchens: my.where((k) => k.isOwner).toList(),
+    );
+  }
+
+  @override
+  Future<List<SocialFeedEvent>> fetchSocialFeed() async => const [];
+
+  @override
+  Future<List<DishWish>> fetchKitchenWishes(int kitchenId) async => const [];
+
+  @override
+  Future<DishWish> createDishWish(
+    int kitchenId, {
+    int? dishId,
+    required String dishName,
+    String note = '',
+    String? preferredDate,
+    String requesterName = '',
+  }) async {
+    throw Exception('许愿池需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<DishWish> respondDishWish(
+    int wishId, {
+    required String action,
+    String reply = '',
+    bool convertToDish = false,
+    bool convertToReservation = false,
+    String? orderDate,
+    String? mealTimeStart,
+  }) async {
+    throw Exception('许愿池需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<TreatInvitationsBundle> fetchTreatInvitations() async => const TreatInvitationsBundle();
+
+  @override
+  Future<TreatInvitation> createTreatInvitation(
+    int kitchenId, {
+    String? inviteeId,
+    String inviteeName = '',
+    required String title,
+    String message = '',
+    required String mealDate,
+    String mealTime = '18:30',
+    List<int> recommendedDishIds = const [],
+  }) async {
+    throw Exception('请客邀请函需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<TreatInvitation> rsvpTreatInvitation(
+    int invitationId, {
+    required String status,
+    String note = '',
+  }) async {
+    throw Exception('请客邀请函需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> cancelTreatInvitation(int invitationId) async {}
+
+  @override
+  Future<DishReactionSummary> fetchDishReactions(int dishId) async =>
+      DishReactionSummary(dishId: dishId);
+
+  @override
+  Future<DishReactionSummary> toggleDishReaction(int dishId, String kind) async =>
+      DishReactionSummary(dishId: dishId);
+
+  @override
+  Future<List<Dish>> fetchFavoriteDishes() async => const [];
+
+  @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

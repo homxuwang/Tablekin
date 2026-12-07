@@ -1291,6 +1291,217 @@ class CloudflareKitchenBackend implements KitchenBackend {
     await _request('POST', '/api/kitchens/$kitchenId/shopping-list/clear-checked');
   }
 
+  // ---------- Phase 5: Friends, Wishes, Treat Invitations & Dish Reactions ----------
+
+  @override
+  Future<FriendsBundle> fetchFriends() async {
+    final data = await _request('GET', '/api/friends');
+    List<FriendRecord> parseList(dynamic raw) {
+      if (raw is! List) return const [];
+      return raw.whereType<Map>().map((e) => FriendRecord.fromJson(Map<String, dynamic>.from(e))).toList();
+    }
+
+    final blocked = ((data['blocked_users'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => BlockedUser.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    return FriendsBundle(
+      myFriendCode: (data['my_friend_code'] ?? '').toString(),
+      friends: parseList(data['friends']),
+      incomingRequests: parseList(data['incoming_requests']),
+      outgoingRequests: parseList(data['outgoing_requests']),
+      blockedUsers: blocked,
+    );
+  }
+
+  @override
+  Future<void> sendFriendRequest(String friendCode, {String note = ''}) async {
+    await _request('POST', '/api/friends/request', body: {
+      'friendCode': friendCode.trim().toUpperCase(),
+      'note': note.trim(),
+    });
+  }
+
+  @override
+  Future<void> respondFriendRequest(int friendshipId, {required bool accept}) async {
+    await _request('POST', '/api/friends/$friendshipId/respond', body: {
+      'action': accept ? 'accept' : 'decline',
+    });
+  }
+
+  @override
+  Future<void> removeFriend(int friendshipId) async {
+    await _request('DELETE', '/api/friends/$friendshipId');
+  }
+
+  @override
+  Future<void> blockUser(String targetUserId) async {
+    await _request('POST', '/api/users/block', body: {'userId': targetUserId});
+  }
+
+  @override
+  Future<void> unblockUser(String targetUserId) async {
+    await _request('DELETE', '/api/users/block/$targetUserId');
+  }
+
+  @override
+  Future<void> reportUser({
+    String? targetUserId,
+    int? kitchenId,
+    required String reason,
+    String detail = '',
+  }) async {
+    await _request('POST', '/api/users/report', body: {
+      if (targetUserId != null) 'targetUserId': targetUserId,
+      if (kitchenId != null) 'kitchenId': kitchenId,
+      'reason': reason.trim(),
+      'detail': detail.trim(),
+    });
+  }
+
+  @override
+  Future<VisitKitchensBundle> fetchVisitKitchens() async {
+    final data = await _request('GET', '/api/social/visit-kitchens');
+    List<Kitchen> parseKitchens(dynamic raw) {
+      if (raw is! List) return const [];
+      return raw.whereType<Map>().map((e) => _parseKitchen(Map<String, dynamic>.from(e))).toList();
+    }
+
+    return VisitKitchensBundle(
+      friendKitchens: parseKitchens(data['friend_kitchens']),
+      joinedKitchens: parseKitchens(data['joined_kitchens']),
+      myKitchens: parseKitchens(data['my_kitchens']),
+    );
+  }
+
+  @override
+  Future<List<SocialFeedEvent>> fetchSocialFeed() async {
+    final data = await _request('GET', '/api/social/feed');
+    final rows = (data['events'] as List?) ?? const [];
+    return rows.whereType<Map>().map((e) => SocialFeedEvent.fromJson(Map<String, dynamic>.from(e))).toList();
+  }
+
+  @override
+  Future<List<DishWish>> fetchKitchenWishes(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/wishes');
+    final rows = (data['wishes'] as List?) ?? const [];
+    return rows.whereType<Map>().map((e) => DishWish.fromJson(Map<String, dynamic>.from(e))).toList();
+  }
+
+  @override
+  Future<DishWish> createDishWish(
+    int kitchenId, {
+    int? dishId,
+    required String dishName,
+    String note = '',
+    String? preferredDate,
+    String requesterName = '',
+  }) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/wishes', body: {
+      if (dishId != null) 'dishId': dishId,
+      'dishName': dishName.trim(),
+      'note': note.trim(),
+      if (preferredDate != null) 'preferredDate': preferredDate,
+      if (requesterName.trim().isNotEmpty) 'requesterName': requesterName.trim(),
+    });
+    return DishWish.fromJson(Map<String, dynamic>.from(data['wish'] as Map));
+  }
+
+  @override
+  Future<DishWish> respondDishWish(
+    int wishId, {
+    required String action,
+    String reply = '',
+    bool convertToDish = false,
+    bool convertToReservation = false,
+    String? orderDate,
+    String? mealTimeStart,
+  }) async {
+    final data = await _request('POST', '/api/wishes/$wishId/respond', body: {
+      'action': action,
+      'reply': reply.trim(),
+      'convertToDish': convertToDish,
+      'convertToReservation': convertToReservation,
+      if (orderDate != null) 'orderDate': orderDate,
+      if (mealTimeStart != null) 'mealTimeStart': mealTimeStart,
+    });
+    return DishWish.fromJson(Map<String, dynamic>.from(data['wish'] as Map));
+  }
+
+  @override
+  Future<TreatInvitationsBundle> fetchTreatInvitations() async {
+    final data = await _request('GET', '/api/treat-invitations');
+    List<TreatInvitation> parseList(dynamic raw) {
+      if (raw is! List) return const [];
+      return raw.whereType<Map>().map((e) => TreatInvitation.fromJson(Map<String, dynamic>.from(e))).toList();
+    }
+
+    return TreatInvitationsBundle(
+      received: parseList(data['received']),
+      sent: parseList(data['sent']),
+    );
+  }
+
+  @override
+  Future<TreatInvitation> createTreatInvitation(
+    int kitchenId, {
+    String? inviteeId,
+    String inviteeName = '',
+    required String title,
+    String message = '',
+    required String mealDate,
+    String mealTime = '18:30',
+    List<int> recommendedDishIds = const [],
+  }) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/treat-invitations', body: {
+      if (inviteeId != null && inviteeId.isNotEmpty) 'inviteeId': inviteeId,
+      'inviteeName': inviteeName.trim(),
+      'title': title.trim(),
+      'message': message.trim(),
+      'mealDate': mealDate,
+      'mealTime': mealTime,
+      'recommendedDishIds': recommendedDishIds,
+    });
+    return TreatInvitation.fromJson(Map<String, dynamic>.from(data['invitation'] as Map));
+  }
+
+  @override
+  Future<TreatInvitation> rsvpTreatInvitation(
+    int invitationId, {
+    required String status,
+    String note = '',
+  }) async {
+    final data = await _request('POST', '/api/treat-invitations/$invitationId/rsvp', body: {
+      'status': status,
+      'note': note.trim(),
+    });
+    return TreatInvitation.fromJson(Map<String, dynamic>.from(data['invitation'] as Map));
+  }
+
+  @override
+  Future<void> cancelTreatInvitation(int invitationId) async {
+    await _request('POST', '/api/treat-invitations/$invitationId/cancel');
+  }
+
+  @override
+  Future<DishReactionSummary> fetchDishReactions(int dishId) async {
+    final data = await _request('GET', '/api/dishes/$dishId/reactions');
+    return DishReactionSummary.fromJson(data);
+  }
+
+  @override
+  Future<DishReactionSummary> toggleDishReaction(int dishId, String kind) async {
+    final data = await _request('POST', '/api/dishes/$dishId/reactions/toggle', body: {'kind': kind});
+    return DishReactionSummary.fromJson(data);
+  }
+
+  @override
+  Future<List<Dish>> fetchFavoriteDishes() async {
+    final data = await _request('GET', '/api/social/favorites');
+    final rows = (data['dishes'] as List?) ?? const [];
+    return rows.whereType<Map>().map((e) => Dish.fromJson(Map<String, dynamic>.from(e))).toList();
+  }
+
   @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

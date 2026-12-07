@@ -38,6 +38,11 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   final List<AiMenuBatch> _aiBatches = [];
   final List<ShoppingListItem> _shoppingItems = [];
   final Map<int, Map<int, double>> _reservationsByOrder = {}; // orderId -> { ingId: amount }
+  final List<FriendRecord> _friends = [];
+  final List<BlockedUser> _blockedUsers = [];
+  final List<DishWish> _wishes = [];
+  final List<TreatInvitation> _treatInvitations = [];
+  final Map<int, Map<String, Set<String>>> _dishReactions = {}; // dishId -> { kind -> Set<userId> }
   int _aiUsedToday = 0;
   final Map<String, Uint8List> _uploadedImages = {};
   final Map<String, String> _uploadedDataUris = {};
@@ -576,6 +581,75 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         createdAt: now.subtract(const Duration(days: 1)),
       ),
     ]);
+
+    // Phase 5 Demo Seed: independent friends, wishes, treat invitations & dish reactions
+    _friends.addAll([
+      FriendRecord(
+        id: 701,
+        friendUserId: _friendMingId,
+        displayName: '阿明',
+        friendCode: 'TKMING88',
+        status: 'accepted',
+        createdAt: now.subtract(const Duration(days: 8)),
+      ),
+      FriendRecord(
+        id: 702,
+        friendUserId: _friendYuId,
+        displayName: '小雨',
+        friendCode: 'TKRAIN66',
+        status: 'accepted',
+        createdAt: now.subtract(const Duration(days: 5)),
+      ),
+    ]);
+
+    _wishes.addAll([
+      DishWish(
+        id: 801,
+        kitchenId: 1,
+        kitchenName: '我的私房小厨',
+        requesterId: _friendYuId,
+        requesterName: '小雨',
+        dishName: '手打虾滑玉米汤',
+        note: '降温了，好想喝一碗热乎的鲜汤',
+        preferredDate: todayDateString(now.add(const Duration(days: 2))),
+        status: 'pending',
+        createdAt: now.subtract(const Duration(hours: 4)),
+      ),
+    ]);
+
+    _treatInvitations.addAll([
+      TreatInvitation(
+        id: 851,
+        kitchenId: 2,
+        kitchenName: '阿明的小灶',
+        hostId: _friendMingId,
+        hostName: '阿明',
+        inviteeId: _meId,
+        inviteeName: '我',
+        code: 'INV8821A',
+        title: '周六晚上来我家吃水煮牛肉！',
+        message: '刚买到超嫩牛里脊，带好胃口过来就行～',
+        mealDate: todayDateString(now.add(const Duration(days: 2))),
+        mealTime: '19:00',
+        recommendedDishIds: const [201, 203],
+        recommendedDishNames: const ['水煮牛肉', '凉拌木耳'],
+        status: 'sent',
+        createdAt: now.subtract(const Duration(hours: 2)),
+      ),
+    ]);
+
+    _dishReactions[201] = {
+      'like': {_friendYuId},
+      'favorite': {_meId},
+      'yummy': {_friendYuId, _meId},
+      'want': <String>{},
+    };
+    _dishReactions[101] = {
+      'like': {_friendMingId, _friendYuId},
+      'favorite': {_friendMingId},
+      'yummy': {_friendYuId},
+      'want': {_friendMingId},
+    };
 
     _notifications.add(
       AppNotification(
@@ -2803,5 +2877,443 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   Future<void> clearCheckedShoppingItems(int kitchenId) async {
     _shoppingItems.removeWhere((s) => s.kitchenId == kitchenId && s.checked);
     _notify();
+  }
+
+  // ---------- Phase 5: Independent Friends, Wishes, Treat Invitations & Dish Reactions (Demo) ----------
+
+  bool _isBlockedDemo(String userId) => _blockedUsers.any((b) => b.userId == userId);
+
+  @override
+  Future<FriendsBundle> fetchFriends() async {
+    return FriendsBundle(
+      myFriendCode: 'TKME2026',
+      friends: _friends.where((f) => f.status == 'accepted' && !_isBlockedDemo(f.friendUserId)).toList(),
+      incomingRequests: _friends.where((f) => f.status == 'pending' && f.isIncoming).toList(),
+      outgoingRequests: _friends.where((f) => f.status == 'pending' && !f.isIncoming).toList(),
+      blockedUsers: List<BlockedUser>.from(_blockedUsers),
+    );
+  }
+
+  @override
+  Future<void> sendFriendRequest(String friendCode, {String note = ''}) async {
+    final code = friendCode.trim().toUpperCase();
+    if (code.isEmpty) throw Exception('friend_code_not_found');
+    if (code == 'TKME2026') throw Exception('cannot_friend_self');
+    if (_friends.any((f) => f.friendCode.toUpperCase() == code && f.status == 'accepted')) {
+      throw Exception('already_friends');
+    }
+    _friends.insert(
+      0,
+      FriendRecord(
+        id: _nextId(),
+        friendUserId: 'demo-friend-$code',
+        displayName: '新好友 $code',
+        friendCode: code,
+        status: 'accepted', // Instant demo acceptance for smooth preview
+        note: note.trim(),
+        isIncoming: false,
+        createdAt: DateTime.now(),
+      ),
+    );
+    _notify();
+  }
+
+  @override
+  Future<void> respondFriendRequest(int friendshipId, {required bool accept}) async {
+    final idx = _friends.indexWhere((f) => f.id == friendshipId);
+    if (idx < 0) throw Exception('friend_request_not_found');
+    if (accept) {
+      final old = _friends[idx];
+      _friends[idx] = FriendRecord(
+        id: old.id,
+        friendUserId: old.friendUserId,
+        displayName: old.displayName,
+        friendCode: old.friendCode,
+        status: 'accepted',
+        note: old.note,
+        isIncoming: false,
+        createdAt: old.createdAt,
+      );
+    } else {
+      _friends.removeAt(idx);
+    }
+    _notify();
+  }
+
+  @override
+  Future<void> removeFriend(int friendshipId) async {
+    _friends.removeWhere((f) => f.id == friendshipId);
+    _notify();
+  }
+
+  @override
+  Future<void> blockUser(String targetUserId) async {
+    final existing = _friends.where((f) => f.friendUserId == targetUserId).firstOrNull;
+    _friends.removeWhere((f) => f.friendUserId == targetUserId);
+    if (!_blockedUsers.any((b) => b.userId == targetUserId)) {
+      _blockedUsers.insert(
+        0,
+        BlockedUser(
+          userId: targetUserId,
+          displayName: existing?.displayName ?? '已屏蔽用户',
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+    _notify();
+  }
+
+  @override
+  Future<void> unblockUser(String targetUserId) async {
+    _blockedUsers.removeWhere((b) => b.userId == targetUserId);
+    _notify();
+  }
+
+  @override
+  Future<void> reportUser({
+    String? targetUserId,
+    int? kitchenId,
+    required String reason,
+    String detail = '',
+  }) async {
+    if (reason.trim().isEmpty) throw Exception('reason_required');
+  }
+
+  @override
+  Future<VisitKitchensBundle> fetchVisitKitchens() async {
+    final friendUserIds = _friends
+        .where((f) => f.status == 'accepted' && !_isBlockedDemo(f.friendUserId))
+        .map((f) => f.friendUserId)
+        .toSet();
+    final myKitchensAll = await fetchMyKitchens();
+    final friendKitchens = _kitchens
+        .where((k) => friendUserIds.contains(k.ownerId) && !_isBlockedDemo(k.ownerId))
+        .map((k) {
+          final m = _members.where((e) => e.kitchenId == k.id && e.userId == _user.id).firstOrNull;
+          return k.copyWith(memberId: m?.id, role: m?.role, myNickname: m?.nickname, isOwner: false);
+        })
+        .toList();
+    final fkIds = friendKitchens.map((k) => k.id).toSet();
+    final joinedKitchens = myKitchensAll
+        .where((k) => !k.isOwner && !fkIds.contains(k.id) && !_isBlockedDemo(k.ownerId))
+        .toList();
+    final myKitchens = myKitchensAll.where((k) => k.isOwner).toList();
+    return VisitKitchensBundle(
+      friendKitchens: friendKitchens,
+      joinedKitchens: joinedKitchens,
+      myKitchens: myKitchens,
+    );
+  }
+
+  @override
+  Future<List<SocialFeedEvent>> fetchSocialFeed() async {
+    final events = <SocialFeedEvent>[];
+    for (final inv in _treatInvitations.where((i) => i.status == 'sent' && !_isBlockedDemo(i.hostId))) {
+      events.add(
+        SocialFeedEvent(
+          id: 'treat-${inv.id}',
+          kind: 'treat_invite',
+          kitchenId: inv.kitchenId,
+          kitchenName: inv.kitchenName,
+          actorName: inv.hostName,
+          title: '${inv.hostName} 发来请客邀请：${inv.title}',
+          subtitle: '${inv.mealDate} ${inv.mealTime} · ${inv.kitchenName}',
+          createdAt: inv.createdAt,
+        ),
+      );
+    }
+    for (final w in _wishes.where((w) => !_isBlockedDemo(w.requesterId)).take(5)) {
+      events.add(
+        SocialFeedEvent(
+          id: 'wish-${w.id}',
+          kind: 'wish',
+          kitchenId: w.kitchenId,
+          kitchenName: w.kitchenName,
+          dishId: w.dishId,
+          actorName: w.requesterName,
+          title: '${w.requesterName} 许愿想吃「${w.dishName}」',
+          subtitle: '在「${w.kitchenName}」许愿池',
+          createdAt: w.createdAt,
+        ),
+      );
+    }
+    for (final k in _kitchens.where((k) => !k.isOwner && !_isBlockedDemo(k.ownerId))) {
+      final topDish = _dishes.where((d) => d.kitchenId == k.id && d.isPublic).firstOrNull;
+      if (topDish != null) {
+        events.add(
+          SocialFeedEvent(
+            id: 'dish-${topDish.id}',
+            kind: 'new_dish',
+            kitchenId: k.id,
+            kitchenName: k.name,
+            dishId: topDish.id,
+            actorName: k.chefBio.isNotEmpty ? k.chefBio.split('·').first.trim() : k.name,
+            title: '「${k.name}」推荐招牌菜《${topDish.name}》',
+            subtitle: k.openStatusText,
+            createdAt: topDish.createdAt ?? DateTime.now().subtract(const Duration(hours: 6)),
+          ),
+        );
+      }
+    }
+    events.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return events.take(20).toList();
+  }
+
+  @override
+  Future<List<DishWish>> fetchKitchenWishes(int kitchenId) async {
+    return _wishes.where((w) => w.kitchenId == kitchenId).toList();
+  }
+
+  @override
+  Future<DishWish> createDishWish(
+    int kitchenId, {
+    int? dishId,
+    required String dishName,
+    String note = '',
+    String? preferredDate,
+    String requesterName = '',
+  }) async {
+    final name = dishName.trim();
+    if (name.isEmpty) throw Exception('wish_dish_required');
+    final kitchen = _kitchens.where((k) => k.id == kitchenId).firstOrNull;
+    final wish = DishWish(
+      id: _nextId(),
+      kitchenId: kitchenId,
+      kitchenName: kitchen?.name ?? '',
+      requesterId: _user.id,
+      requesterName: requesterName.trim().isEmpty ? _user.displayName : requesterName.trim(),
+      dishId: dishId,
+      dishName: name,
+      note: note.trim(),
+      preferredDate: preferredDate,
+      status: 'pending',
+      createdAt: DateTime.now(),
+    );
+    _wishes.insert(0, wish);
+    _notify();
+    return wish;
+  }
+
+  @override
+  Future<DishWish> respondDishWish(
+    int wishId, {
+    required String action,
+    String reply = '',
+    bool convertToDish = false,
+    bool convertToReservation = false,
+    String? orderDate,
+    String? mealTimeStart,
+  }) async {
+    final idx = _wishes.indexWhere((w) => w.id == wishId);
+    if (idx < 0) throw Exception('wish_not_found');
+    final old = _wishes[idx];
+    final nextStatus = action == 'accept' ? 'accepted' : (action == 'defer' ? 'deferred' : 'declined');
+    int? createdDishId = old.createdDishId;
+    int? createdOrderId = old.createdOrderId;
+
+    if (action == 'accept' && convertToDish && old.dishId == null && createdDishId == null) {
+      final created = await createDish(
+        kitchenId: old.kitchenId,
+        name: old.dishName,
+        description: '来自 ${old.requesterName} 的许愿',
+        tags: const ['许愿新作'],
+        isPublic: false,
+      );
+      createdDishId = created.id;
+    }
+    if (action == 'accept' && convertToReservation && createdOrderId == null) {
+      final targetDishId = old.dishId ?? createdDishId;
+      final dishObj = _dishes.where((d) => d.id == targetDishId).firstOrNull ??
+          Dish(id: targetDishId ?? 0, kitchenId: old.kitchenId, name: old.dishName);
+      final ord = await createOrder(
+        kitchenId: old.kitchenId,
+        items: [CartEntry(dish: dishObj, count: 1)],
+        dinerName: old.requesterName,
+        note: '由许愿池转预约${reply.trim().isNotEmpty ? '：${reply.trim()}' : ''}',
+        orderDate: orderDate ?? old.preferredDate ?? todayDateString(DateTime.now().add(const Duration(days: 1))),
+        mealTimeType: 'point',
+        mealTimeStart: mealTimeStart ?? '18:30',
+      );
+      createdOrderId = ord.id;
+    }
+
+    final updated = DishWish(
+      id: old.id,
+      kitchenId: old.kitchenId,
+      kitchenName: old.kitchenName,
+      requesterId: old.requesterId,
+      requesterName: old.requesterName,
+      dishId: old.dishId,
+      dishName: old.dishName,
+      note: old.note,
+      preferredDate: old.preferredDate,
+      status: nextStatus,
+      chefReply: reply.trim(),
+      createdDishId: createdDishId,
+      createdOrderId: createdOrderId,
+      createdAt: old.createdAt,
+    );
+    _wishes[idx] = updated;
+    _notify();
+    return updated;
+  }
+
+  @override
+  Future<TreatInvitationsBundle> fetchTreatInvitations() async {
+    return TreatInvitationsBundle(
+      received: _treatInvitations
+          .where((i) => i.inviteeId == _user.id && !_isBlockedDemo(i.hostId))
+          .toList(),
+      sent: _treatInvitations
+          .where((i) => i.hostId == _user.id && (i.inviteeId == null || !_isBlockedDemo(i.inviteeId!)))
+          .toList(),
+    );
+  }
+
+  @override
+  Future<TreatInvitation> createTreatInvitation(
+    int kitchenId, {
+    String? inviteeId,
+    String inviteeName = '',
+    required String title,
+    String message = '',
+    required String mealDate,
+    String mealTime = '18:30',
+    List<int> recommendedDishIds = const [],
+  }) async {
+    final kitchen = _kitchens.where((k) => k.id == kitchenId).firstOrNull;
+    final dishNames = _dishes
+        .where((d) => d.kitchenId == kitchenId && recommendedDishIds.contains(d.id))
+        .map((d) => d.name)
+        .toList();
+    final inv = TreatInvitation(
+      id: _nextId(),
+      kitchenId: kitchenId,
+      kitchenName: kitchen?.name ?? '',
+      hostId: _user.id,
+      hostName: _user.displayName,
+      inviteeId: inviteeId,
+      inviteeName: inviteeName.trim().isEmpty ? '好朋友' : inviteeName.trim(),
+      code: 'INV${_randomCode().substring(0, 5)}',
+      title: title.trim().isEmpty ? '请你来我家吃饭！' : title.trim(),
+      message: message.trim(),
+      mealDate: mealDate,
+      mealTime: mealTime,
+      recommendedDishIds: recommendedDishIds,
+      recommendedDishNames: dishNames,
+      status: 'sent',
+      createdAt: DateTime.now(),
+    );
+    _treatInvitations.insert(0, inv);
+    _notify();
+    return inv;
+  }
+
+  @override
+  Future<TreatInvitation> rsvpTreatInvitation(
+    int invitationId, {
+    required String status,
+    String note = '',
+  }) async {
+    final idx = _treatInvitations.indexWhere((i) => i.id == invitationId);
+    if (idx < 0) throw Exception('invitation_not_found');
+    final old = _treatInvitations[idx];
+    final updated = TreatInvitation(
+      id: old.id,
+      kitchenId: old.kitchenId,
+      kitchenName: old.kitchenName,
+      hostId: old.hostId,
+      hostName: old.hostName,
+      inviteeId: old.inviteeId ?? _user.id,
+      inviteeName: old.inviteeName,
+      code: old.code,
+      title: old.title,
+      message: old.message,
+      mealDate: old.mealDate,
+      mealTime: old.mealTime,
+      recommendedDishIds: old.recommendedDishIds,
+      recommendedDishNames: old.recommendedDishNames,
+      status: status,
+      rsvpNote: note.trim(),
+      createdAt: old.createdAt,
+    );
+    _treatInvitations[idx] = updated;
+    _notify();
+    return updated;
+  }
+
+  @override
+  Future<void> cancelTreatInvitation(int invitationId) async {
+    final idx = _treatInvitations.indexWhere((i) => i.id == invitationId);
+    if (idx < 0) return;
+    final old = _treatInvitations[idx];
+    _treatInvitations[idx] = TreatInvitation(
+      id: old.id,
+      kitchenId: old.kitchenId,
+      kitchenName: old.kitchenName,
+      hostId: old.hostId,
+      hostName: old.hostName,
+      inviteeId: old.inviteeId,
+      inviteeName: old.inviteeName,
+      code: old.code,
+      title: old.title,
+      message: old.message,
+      mealDate: old.mealDate,
+      mealTime: old.mealTime,
+      recommendedDishIds: old.recommendedDishIds,
+      recommendedDishNames: old.recommendedDishNames,
+      status: 'cancelled',
+      rsvpNote: old.rsvpNote,
+      createdAt: old.createdAt,
+    );
+    _notify();
+  }
+
+  DishReactionSummary _buildDemoReactionSummary(int dishId) {
+    final map = _dishReactions[dishId] ?? const <String, Set<String>>{};
+    final counts = <String, int>{
+      'like': map['like']?.length ?? 0,
+      'favorite': map['favorite']?.length ?? 0,
+      'yummy': map['yummy']?.length ?? 0,
+      'want': map['want']?.length ?? 0,
+    };
+    final mine = <String>{
+      for (final k in const ['like', 'favorite', 'yummy', 'want'])
+        if (map[k]?.contains(_user.id) == true) k,
+    };
+    return DishReactionSummary(dishId: dishId, counts: counts, myReactions: mine);
+  }
+
+  @override
+  Future<DishReactionSummary> fetchDishReactions(int dishId) async {
+    return _buildDemoReactionSummary(dishId);
+  }
+
+  @override
+  Future<DishReactionSummary> toggleDishReaction(int dishId, String kind) async {
+    final map = _dishReactions.putIfAbsent(
+      dishId,
+      () => {
+        'like': <String>{},
+        'favorite': <String>{},
+        'yummy': <String>{},
+        'want': <String>{},
+      },
+    );
+    final set = map.putIfAbsent(kind, () => <String>{});
+    if (!set.remove(_user.id)) {
+      set.add(_user.id);
+    }
+    _notify();
+    return _buildDemoReactionSummary(dishId);
+  }
+
+  @override
+  Future<List<Dish>> fetchFavoriteDishes() async {
+    final favIds = _dishReactions.entries
+        .where((e) => e.value['favorite']?.contains(_user.id) == true)
+        .map((e) => e.key)
+        .toSet();
+    return _dishes.where((d) => favIds.contains(d.id)).toList();
   }
 }

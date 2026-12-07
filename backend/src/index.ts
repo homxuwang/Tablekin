@@ -290,14 +290,68 @@ async function getMembership(
   };
 }
 
+function friendPair(a: string, b: string): [string, string] {
+  return a < b ? [a, b] : [b, a];
+}
+
+async function isBlockedBetween(db: D1Database, userA: string, userB: string): Promise<boolean> {
+  if (!userA || !userB || userA === userB) return false;
+  const row = await db
+    .prepare(
+      `SELECT 1 AS hit FROM user_blocks
+       WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)
+       LIMIT 1`,
+    )
+    .bind(userA, userB, userB, userA)
+    .first<{ hit: number }>();
+  return row != null;
+}
+
+async function areFriends(db: D1Database, userA: string, userB: string): Promise<boolean> {
+  if (!userA || !userB || userA === userB) return false;
+  const [low, high] = friendPair(userA, userB);
+  const row = await db
+    .prepare(`SELECT 1 AS hit FROM friendships WHERE user_low = ? AND user_high = ? AND status = 'accepted' LIMIT 1`)
+    .bind(low, high)
+    .first<{ hit: number }>();
+  return row != null;
+}
+
+async function ensureUserFriendCode(db: D1Database, userId: string): Promise<string> {
+  const row = await db
+    .prepare('SELECT friend_code FROM users WHERE id = ?')
+    .bind(userId)
+    .first<{ friend_code: string | null }>();
+  if (row?.friend_code) return row.friend_code;
+  for (let i = 0; i < 6; i++) {
+    const code = `TK${generateInviteCode(6)}`;
+    try {
+      await db.prepare('UPDATE users SET friend_code = ? WHERE id = ? AND friend_code IS NULL').bind(code, userId).run();
+      const updated = await db
+        .prepare('SELECT friend_code FROM users WHERE id = ?')
+        .bind(userId)
+        .first<{ friend_code: string | null }>();
+      if (updated?.friend_code) return updated.friend_code;
+    } catch {
+      // retry collision
+    }
+  }
+  return generateInviteCode(8);
+}
+
 async function canViewKitchen(env: AppEnv, kitchenId: number, userId: string): Promise<boolean> {
+  const k = await env.DB.prepare('SELECT owner_id, is_public FROM kitchens WHERE id = ?')
+    .bind(kitchenId)
+    .first<{ owner_id: string; is_public: number }>();
+  if (!k) return false;
+  if (k.owner_id === userId) return true;
+  if (await isBlockedBetween(env.DB, userId, k.owner_id)) return false;
+
   const m = await getMembership(env.DB, kitchenId, userId);
   if (m) return true;
+  if (await areFriends(env.DB, userId, k.owner_id)) return true;
   if (!isPublicEnabled(env)) return false;
-  const k = await env.DB.prepare('SELECT is_public FROM kitchens WHERE id = ?')
-    .bind(kitchenId)
-    .first<{ is_public: number }>();
-  return k != null && k.is_public !== 0;
+  return k.is_public !== 0;
 }
 
 async function issueAuthResponse(
@@ -5486,6 +5540,1056 @@ app.post('/api/kitchens/:id/shopping-list/clear-checked', async (c) => {
     .bind(kitchenId)
     .run();
   return c.json({ ok: true, deleted: Number(res.meta.changes ?? 0) });
+});
+
+// ---------- Phase 5: Independent Friends, Blocks/Reports, Wishes, Treat Invitations & Dish Reactions ----------
+
+const VALID_REACTION_KINDS = new Set(['like', 'favorite', 'yummy', 'want']);
+
+function mapWishRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    kitchen_id: Number(row.kitchen_id),
+    kitchen_name: row.kitchen_name ? String(row.kitchen_name) : '',
+    requester_id: String(row.requester_id ?? ''),
+    requester_name: String(row.requester_name ?? '朋友'),
+    dish_id: row.dish_id != null ? Number(row.dish_id) : null,
+    dish_name: String(row.dish_name ?? ''),
+    note: String(row.note ?? ''),
+    preferred_date: row.preferred_date ? String(row.preferred_date) : null,
+    status: String(row.status ?? 'pending'),
+    chef_reply: String(row.chef_reply ?? ''),
+    created_dish_id: row.created_dish_id != null ? Number(row.created_dish_id) : null,
+    created_order_id: row.created_order_id != null ? Number(row.created_order_id) : null,
+    created_at: String(row.created_at ?? nowIso()),
+    updated_at: String(row.updated_at ?? nowIso()),
+  };
+}
+
+function mapTreatInvitationRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    kitchen_id: Number(row.kitchen_id),
+    kitchen_name: row.kitchen_name ? String(row.kitchen_name) : '',
+    host_id: String(row.host_id ?? ''),
+    host_name: String(row.host_name ?? '主厨'),
+    invitee_id: row.invitee_id ? String(row.invitee_id) : null,
+    invitee_name: String(row.invitee_name ?? ''),
+    code: String(row.code ?? ''),
+    title: String(row.title ?? ''),
+    message: String(row.message ?? ''),
+    meal_date: String(row.meal_date ?? ''),
+    meal_time: String(row.meal_time ?? '18:30'),
+    recommended_dish_ids: parseJsonArray(row.recommended_dish_ids)
+      .map((x) => Number(x))
+      .filter((x) => Number.isFinite(x)),
+    recommended_dish_names: parseJsonArray(row.recommended_dish_names),
+    status: String(row.status ?? 'sent'),
+    rsvp_note: String(row.rsvp_note ?? ''),
+    created_at: String(row.created_at ?? nowIso()),
+    responded_at: row.responded_at ? String(row.responded_at) : null,
+  };
+}
+
+// 1. Personal Friend Code & Friendships
+app.get('/api/friends/my-code', async (c) => {
+  const uid = c.get('userId');
+  const code = await ensureUserFriendCode(c.env.DB, uid);
+  return c.json({ friend_code: code });
+});
+
+app.get('/api/friends', async (c) => {
+  const uid = c.get('userId');
+  const myCode = await ensureUserFriendCode(c.env.DB, uid);
+
+  const rows = await c.env.DB.prepare(
+    `SELECT f.*,
+            u_req.display_name AS req_name, u_req.friend_code AS req_code,
+            u_add.display_name AS add_name, u_add.friend_code AS add_code
+     FROM friendships f
+     JOIN users u_req ON u_req.id = f.requester_id
+     JOIN users u_add ON u_add.id = f.addressee_id
+     WHERE (f.user_low = ? OR f.user_high = ?) AND f.status IN ('pending', 'accepted')
+     ORDER BY f.updated_at DESC`,
+  )
+    .bind(uid, uid)
+    .all<Record<string, unknown>>();
+
+  const friends: Record<string, unknown>[] = [];
+  const incoming: Record<string, unknown>[] = [];
+  const outgoing: Record<string, unknown>[] = [];
+
+  for (const r of rows.results) {
+    const isRequester = String(r.requester_id) === uid;
+    const peerId = isRequester ? String(r.addressee_id) : String(r.requester_id);
+    const peerName = isRequester ? String(r.add_name ?? '朋友') : String(r.req_name ?? '朋友');
+    const peerCode = isRequester ? String(r.add_code ?? '') : String(r.req_code ?? '');
+    const mapped = {
+      id: Number(r.id),
+      friend_user_id: peerId,
+      display_name: peerName || '朋友',
+      friend_code: peerCode,
+      status: String(r.status),
+      note: String(r.note ?? ''),
+      is_incoming: !isRequester,
+      created_at: String(r.created_at ?? nowIso()),
+    };
+    if (r.status === 'accepted') {
+      friends.push(mapped);
+    } else if (!isRequester) {
+      incoming.push(mapped);
+    } else {
+      outgoing.push(mapped);
+    }
+  }
+
+  const blockedRows = await c.env.DB.prepare(
+    `SELECT b.blocked_id, b.created_at, u.display_name
+     FROM user_blocks b
+     JOIN users u ON u.id = b.blocked_id
+     WHERE b.blocker_id = ?
+     ORDER BY b.created_at DESC`,
+  )
+    .bind(uid)
+    .all<{ blocked_id: string; created_at: string; display_name: string }>();
+
+  return c.json({
+    my_friend_code: myCode,
+    friends,
+    incoming_requests: incoming,
+    outgoing_requests: outgoing,
+    blocked_users: blockedRows.results.map((b) => ({
+      user_id: b.blocked_id,
+      display_name: b.display_name || '已屏蔽用户',
+      created_at: b.created_at,
+    })),
+  });
+});
+
+app.post('/api/friends/request', async (c) => {
+  const uid = c.get('userId');
+  const myName = c.get('userName') || '朋友';
+  const allowed = await checkRateLimit(c.env.DB, `friend_req:${uid}`, 20, 300);
+  if (!allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const body = await c.req.json<{ friendCode?: string; note?: string }>();
+  const code = (body.friendCode ?? '').trim().toUpperCase();
+  if (!code) return c.json({ error: 'friend_code_not_found' }, 400);
+
+  const target = await c.env.DB.prepare('SELECT id, display_name FROM users WHERE UPPER(friend_code) = ?')
+    .bind(code)
+    .first<{ id: string; display_name: string }>();
+  if (!target) return c.json({ error: 'friend_code_not_found' }, 404);
+  if (target.id === uid) return c.json({ error: 'cannot_friend_self' }, 400);
+  if (await isBlockedBetween(c.env.DB, uid, target.id)) {
+    return c.json({ error: 'user_blocked' }, 403);
+  }
+
+  const [low, high] = friendPair(uid, target.id);
+  const existing = await c.env.DB.prepare(
+    'SELECT id, status, requester_id FROM friendships WHERE user_low = ? AND user_high = ?',
+  )
+    .bind(low, high)
+    .first<{ id: number; status: string; requester_id: string }>();
+
+  const now = nowIso();
+  const note = (body.note ?? '').trim().slice(0, 80);
+
+  if (existing) {
+    if (existing.status === 'accepted') return c.json({ error: 'already_friends' }, 409);
+    if (existing.status === 'pending' && existing.requester_id === uid) {
+      return c.json({ error: 'friend_request_already_sent' }, 409);
+    }
+    if (existing.status === 'pending' && existing.requester_id === target.id) {
+      // Mutual request -> auto-accept!
+      await c.env.DB.batch([
+        c.env.DB.prepare("UPDATE friendships SET status = 'accepted', updated_at = ? WHERE id = ?").bind(
+          now,
+          existing.id,
+        ),
+        c.env.DB.prepare(
+          `INSERT INTO notifications (user_id, title, body, created_at)
+           VALUES (?, '你们已经成为好友啦', ?, ?)`,
+        ).bind(target.id, `${myName} 接受了你的好友申请，现在可以互相串门点菜了`, now),
+      ]);
+      return c.json({ ok: true, status: 'accepted', id: existing.id }, 200);
+    }
+    // Previously declined -> re-open pending request
+    await c.env.DB.prepare(
+      `UPDATE friendships SET requester_id = ?, addressee_id = ?, status = 'pending', note = ?, updated_at = ? WHERE id = ?`,
+    )
+      .bind(uid, target.id, note, now, existing.id)
+      .run();
+    return c.json({ ok: true, status: 'pending', id: existing.id }, 201);
+  }
+
+  const ins = await c.env.DB.prepare(
+    `INSERT INTO friendships (user_low, user_high, requester_id, addressee_id, status, note, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
+  )
+    .bind(low, high, uid, target.id, note, now, now)
+    .run();
+
+  await c.env.DB.prepare(
+    `INSERT INTO notifications (user_id, title, body, created_at)
+     VALUES (?, '收到新的好友申请', ?, ?)`,
+  )
+    .bind(target.id, `${myName} 想加你为好友，常来串门蹭饭${note ? `：${note}` : ''}`, now)
+    .run();
+
+  return c.json({ ok: true, status: 'pending', id: Number(ins.meta.last_row_id) }, 201);
+});
+
+app.post('/api/friends/:id/respond', async (c) => {
+  const uid = c.get('userId');
+  const myName = c.get('userName') || '朋友';
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT * FROM friendships WHERE id = ?')
+    .bind(id)
+    .first<{ id: number; requester_id: string; addressee_id: string; status: string }>();
+  if (!row) return c.json({ error: 'friend_request_not_found' }, 404);
+  if (row.addressee_id !== uid) return c.json({ error: 'forbidden' }, 403);
+  if (row.status !== 'pending') return c.json({ error: 'friend_request_not_pending' }, 400);
+
+  const body = await c.req.json<{ action?: string }>();
+  const action = (body.action ?? '').trim().toLowerCase();
+  if (action !== 'accept' && action !== 'decline') {
+    return c.json({ error: 'invalid_action' }, 400);
+  }
+  const nextStatus = action === 'accept' ? 'accepted' : 'declined';
+  const now = nowIso();
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare('UPDATE friendships SET status = ?, updated_at = ? WHERE id = ?').bind(nextStatus, now, id),
+  ];
+  if (nextStatus === 'accepted') {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO notifications (user_id, title, body, created_at)
+         VALUES (?, '好友申请已通过', ?, ?)`,
+      ).bind(row.requester_id, `${myName} 通过了你的好友申请，快去逛逛TA的私房小馆吧`, now),
+    );
+  }
+  await c.env.DB.batch(stmts);
+  return c.json({ ok: true, status: nextStatus });
+});
+
+app.delete('/api/friends/:id', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT user_low, user_high FROM friendships WHERE id = ?')
+    .bind(id)
+    .first<{ user_low: string; user_high: string }>();
+  if (!row) return c.json({ error: 'friend_request_not_found' }, 404);
+  if (row.user_low !== uid && row.user_high !== uid) return c.json({ error: 'forbidden' }, 403);
+
+  await c.env.DB.prepare('DELETE FROM friendships WHERE id = ?').bind(id).run();
+  return c.json({ ok: true });
+});
+
+// 2. Block & Report (Safety & Privacy)
+app.post('/api/users/block', async (c) => {
+  const uid = c.get('userId');
+  const body = await c.req.json<{ userId?: string }>();
+  const targetId = (body.userId ?? '').trim();
+  if (!targetId || targetId === uid) return c.json({ error: 'invalid_target' }, 400);
+
+  const [low, high] = friendPair(uid, targetId);
+  const now = nowIso();
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?, ?, ?)`,
+    ).bind(uid, targetId, now),
+    c.env.DB.prepare('DELETE FROM friendships WHERE user_low = ? AND user_high = ?').bind(low, high),
+    c.env.DB.prepare(
+      `UPDATE treat_invitations SET status = 'cancelled'
+       WHERE ((host_id = ? AND invitee_id = ?) OR (host_id = ? AND invitee_id = ?)) AND status = 'sent'`,
+    ).bind(uid, targetId, targetId, uid),
+  ]);
+  return c.json({ ok: true });
+});
+
+app.delete('/api/users/block/:targetUserId', async (c) => {
+  const uid = c.get('userId');
+  const targetId = c.req.param('targetUserId');
+  await c.env.DB.prepare('DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?')
+    .bind(uid, targetId)
+    .run();
+  return c.json({ ok: true });
+});
+
+app.post('/api/users/report', async (c) => {
+  const uid = c.get('userId');
+  const body = await c.req.json<{
+    targetUserId?: string | null;
+    kitchenId?: number | null;
+    reason?: string;
+    detail?: string;
+  }>();
+  const reason = (body.reason ?? '').trim().slice(0, 60);
+  if (!reason) return c.json({ error: 'reason_required' }, 400);
+  const detail = (body.detail ?? '').trim().slice(0, 300);
+
+  const res = await c.env.DB.prepare(
+    `INSERT INTO user_reports (reporter_id, target_user_id, kitchen_id, reason, detail, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 'open', ?)`,
+  )
+    .bind(uid, body.targetUserId ?? null, body.kitchenId ?? null, reason, detail, nowIso())
+    .run();
+  return c.json({ ok: true, report_id: Number(res.meta.last_row_id) }, 201);
+});
+
+// 3. Visit Friends' Kitchens ("串门") & Bounded Friend Activity Feed
+app.get('/api/social/visit-kitchens', async (c) => {
+  const uid = c.get('userId');
+
+  // Accepted friend IDs (excluding blocked)
+  const friendRows = await c.env.DB.prepare(
+    `SELECT CASE WHEN f.user_low = ? THEN f.user_high ELSE f.user_low END AS fid
+     FROM friendships f
+     WHERE (f.user_low = ? OR f.user_high = ?) AND f.status = 'accepted'`,
+  )
+    .bind(uid, uid, uid)
+    .all<{ fid: string }>();
+  const friendIds = friendRows.results.map((r) => r.fid);
+
+  const blockedRows = await c.env.DB.prepare(
+    'SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?',
+  )
+    .bind(uid, uid)
+    .all<{ blocker_id: string; blocked_id: string }>();
+  const blockedSet = new Set<string>();
+  for (const b of blockedRows.results) {
+    blockedSet.add(b.blocker_id === uid ? b.blocked_id : b.blocker_id);
+  }
+
+  const activeFriends = friendIds.filter((fid) => !blockedSet.has(fid));
+
+  const friendKitchens: ReturnType<typeof mapKitchenRow>[] = [];
+  if (activeFriends.length > 0) {
+    const ph = activeFriends.map(() => '?').join(',');
+    const fkRows = await c.env.DB.prepare(
+      `SELECT k.*, m.id AS member_id, m.role AS role, m.nickname AS my_nickname
+       FROM kitchens k
+       LEFT JOIN kitchen_members m ON m.kitchen_id = k.id AND m.user_id = ?
+       WHERE k.owner_id IN (${ph})
+       ORDER BY CASE WHEN k.open_status = 'open' THEN 0 WHEN k.open_status = 'reservation' THEN 1 ELSE 2 END, k.id DESC`,
+    )
+      .bind(uid, ...activeFriends)
+      .all<Record<string, unknown>>();
+    for (const r of fkRows.results) {
+      friendKitchens.push(mapKitchenRow(r));
+    }
+  }
+
+  const myMemberRows = await c.env.DB.prepare(
+    `SELECT k.*, m.id AS member_id, m.role AS role, m.nickname AS my_nickname
+     FROM kitchens k
+     JOIN kitchen_members m ON m.kitchen_id = k.id AND m.user_id = ?
+     ORDER BY k.id DESC`,
+  )
+    .bind(uid)
+    .all<Record<string, unknown>>();
+
+  const friendKitchenIds = new Set(friendKitchens.map((k) => k.id));
+  const joinedKitchens: ReturnType<typeof mapKitchenRow>[] = [];
+  const myKitchens: ReturnType<typeof mapKitchenRow>[] = [];
+
+  for (const r of myMemberRows.results) {
+    const mapped = mapKitchenRow(r);
+    if (mapped.owner_id === uid) {
+      myKitchens.push(mapped);
+    } else if (!blockedSet.has(mapped.owner_id) && !friendKitchenIds.has(mapped.id)) {
+      joinedKitchens.push(mapped);
+    }
+  }
+
+  return c.json({
+    friend_kitchens: friendKitchens,
+    joined_kitchens: joinedKitchens,
+    my_kitchens: myKitchens,
+  });
+});
+
+// Strictly bounded (max 20) acquaintance-only activity feed — zero strangers, zero infinite scroll
+app.get('/api/social/feed', async (c) => {
+  const uid = c.get('userId');
+
+  const friendRows = await c.env.DB.prepare(
+    `SELECT CASE WHEN f.user_low = ? THEN f.user_high ELSE f.user_low END AS fid
+     FROM friendships f
+     WHERE (f.user_low = ? OR f.user_high = ?) AND f.status = 'accepted'`,
+  )
+    .bind(uid, uid, uid)
+    .all<{ fid: string }>();
+  const blockedRows = await c.env.DB.prepare(
+    'SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?',
+  )
+    .bind(uid, uid)
+    .all<{ blocker_id: string; blocked_id: string }>();
+  const blockedSet = new Set<string>();
+  for (const b of blockedRows.results) {
+    blockedSet.add(b.blocker_id === uid ? b.blocked_id : b.blocker_id);
+  }
+  const friendIds = friendRows.results.map((r) => r.fid).filter((id) => !blockedSet.has(id));
+
+  // Visible kitchen IDs: my kitchens + joined kitchens + friends' kitchens (excluding blocked owners)
+  const memKitchenRows = await c.env.DB.prepare(
+    `SELECT k.id, k.owner_id FROM kitchens k
+     JOIN kitchen_members m ON m.kitchen_id = k.id AND m.user_id = ?`,
+  )
+    .bind(uid)
+    .all<{ id: number; owner_id: string }>();
+  const visibleKitchenIds = new Set<number>();
+  for (const r of memKitchenRows.results) {
+    if (!blockedSet.has(r.owner_id)) visibleKitchenIds.add(Number(r.id));
+  }
+  if (friendIds.length > 0) {
+    const ph = friendIds.map(() => '?').join(',');
+    const fk = await c.env.DB.prepare(`SELECT id FROM kitchens WHERE owner_id IN (${ph})`)
+      .bind(...friendIds)
+      .all<{ id: number }>();
+    for (const r of fk.results) visibleKitchenIds.add(Number(r.id));
+  }
+
+  const events: {
+    id: string;
+    kind: 'new_dish' | 'wish' | 'treat_invite' | 'rating';
+    kitchen_id: number;
+    kitchen_name: string;
+    dish_id: number | null;
+    actor_name: string;
+    title: string;
+    subtitle: string;
+    created_at: string;
+  }[] = [];
+
+  const kIds = Array.from(visibleKitchenIds);
+  if (kIds.length > 0) {
+    const ph = kIds.map(() => '?').join(',');
+
+    // Recent public dishes in friends'/shared kitchens (excluding caller's own creations unless needed)
+    const dishRows = await c.env.DB.prepare(
+      `SELECT d.id, d.kitchen_id, d.name, d.is_signature, d.created_at, k.name AS kitchen_name, u.display_name AS chef_name
+       FROM dishes d
+       JOIN kitchens k ON k.id = d.kitchen_id
+       JOIN users u ON u.id = k.owner_id
+       WHERE d.kitchen_id IN (${ph}) AND d.is_public = 1 AND d.is_available = 1
+       ORDER BY d.created_at DESC LIMIT 8`,
+    )
+      .bind(...kIds)
+      .all<Record<string, unknown>>();
+    for (const d of dishRows.results) {
+      const sig = Number(d.is_signature ?? 0) !== 0;
+      events.push({
+        id: `dish-${d.id}`,
+        kind: 'new_dish',
+        kitchen_id: Number(d.kitchen_id),
+        kitchen_name: String(d.kitchen_name ?? ''),
+        dish_id: Number(d.id),
+        actor_name: String(d.chef_name ?? '主厨'),
+        title: `${d.chef_name || '主厨'} 上新了${sig ? '招牌菜' : '新菜'}「${d.name}」`,
+        subtitle: `来自「${d.kitchen_name}」· 去尝尝看`,
+        created_at: String(d.created_at ?? nowIso()),
+      });
+    }
+
+    // Recent wishes in visible kitchens
+    const wishRows = await c.env.DB.prepare(
+      `SELECT w.id, w.kitchen_id, w.dish_id, w.dish_name, w.requester_id, w.requester_name, w.status, w.created_at, k.name AS kitchen_name
+       FROM dish_wishes w
+       JOIN kitchens k ON k.id = w.kitchen_id
+       WHERE w.kitchen_id IN (${ph})
+       ORDER BY w.created_at DESC LIMIT 6`,
+    )
+      .bind(...kIds)
+      .all<Record<string, unknown>>();
+    for (const w of wishRows.results) {
+      if (blockedSet.has(String(w.requester_id))) continue;
+      events.push({
+        id: `wish-${w.id}`,
+        kind: 'wish',
+        kitchen_id: Number(w.kitchen_id),
+        kitchen_name: String(w.kitchen_name ?? ''),
+        dish_id: w.dish_id != null ? Number(w.dish_id) : null,
+        actor_name: String(w.requester_name ?? '朋友'),
+        title: `${w.requester_name || '朋友'} 许愿想吃「${w.dish_name}」`,
+        subtitle: `在「${w.kitchen_name}」许愿池`,
+        created_at: String(w.created_at ?? nowIso()),
+      });
+    }
+  }
+
+  // Recent treat invitations sent to/from user
+  const invRows = await c.env.DB.prepare(
+    `SELECT t.*, k.name AS kitchen_name
+     FROM treat_invitations t
+     JOIN kitchens k ON k.id = t.kitchen_id
+     WHERE (t.invitee_id = ? OR t.host_id = ?) AND t.status IN ('sent', 'accepted')
+     ORDER BY t.created_at DESC LIMIT 6`,
+  )
+    .bind(uid, uid)
+    .all<Record<string, unknown>>();
+  for (const inv of invRows.results) {
+    if (blockedSet.has(String(inv.host_id)) || (inv.invitee_id && blockedSet.has(String(inv.invitee_id)))) {
+      continue;
+    }
+    events.push({
+      id: `treat-${inv.id}`,
+      kind: 'treat_invite',
+      kitchen_id: Number(inv.kitchen_id),
+      kitchen_name: String(inv.kitchen_name ?? ''),
+      dish_id: null,
+      actor_name: String(inv.host_name ?? '主厨'),
+      title: `${inv.host_name || '主厨'} 发来请客邀请：${inv.title}`,
+      subtitle: `${inv.meal_date} ${inv.meal_time} · ${inv.kitchen_name}`,
+      created_at: String(inv.created_at ?? nowIso()),
+    });
+  }
+
+  events.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  return c.json({ events: events.slice(0, 20) });
+});
+
+// 4. Dish Wish Pool (美食许愿池)
+app.get('/api/kitchens/:id/wishes', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
+
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  const canManage = m?.canManage === true;
+
+  const rows = canManage
+    ? await c.env.DB.prepare(
+        `SELECT w.*, k.name AS kitchen_name FROM dish_wishes w
+         JOIN kitchens k ON k.id = w.kitchen_id
+         WHERE w.kitchen_id = ?
+         ORDER BY CASE WHEN w.status = 'pending' THEN 0 ELSE 1 END, w.id DESC LIMIT 60`,
+      )
+        .bind(kitchenId)
+        .all<Record<string, unknown>>()
+    : await c.env.DB.prepare(
+        `SELECT w.*, k.name AS kitchen_name FROM dish_wishes w
+         JOIN kitchens k ON k.id = w.kitchen_id
+         WHERE w.kitchen_id = ? AND (w.requester_id = ? OR w.status IN ('accepted', 'fulfilled'))
+         ORDER BY w.id DESC LIMIT 60`,
+      )
+        .bind(kitchenId, uid)
+        .all<Record<string, unknown>>();
+
+  return c.json({ wishes: rows.results.map(mapWishRow) });
+});
+
+app.post('/api/kitchens/:id/wishes', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  if (!(await canViewKitchen(c.env, kitchenId, uid))) return c.json({ error: 'forbidden' }, 403);
+
+  const body = await c.req.json<{
+    dishId?: number | null;
+    dishName?: string;
+    note?: string;
+    preferredDate?: string | null;
+    requesterName?: string;
+  }>();
+
+  let dishId: number | null = body.dishId != null ? Number(body.dishId) : null;
+  let dishName = (body.dishName ?? '').trim().slice(0, 40);
+
+  if (dishId != null) {
+    const d = await c.env.DB.prepare('SELECT id, name FROM dishes WHERE id = ? AND kitchen_id = ?')
+      .bind(dishId, kitchenId)
+      .first<{ id: number; name: string }>();
+    if (!d) return c.json({ error: 'dish_not_in_kitchen' }, 400);
+    dishName = d.name;
+  }
+  if (!dishName) return c.json({ error: 'wish_dish_required' }, 400);
+
+  const preferredDate = body.preferredDate && /^\d{4}-\d{2}-\d{2}$/.test(body.preferredDate)
+    ? body.preferredDate
+    : null;
+  const note = (body.note ?? '').trim().slice(0, 200);
+  const requesterName = (body.requesterName ?? '').trim().slice(0, 20) || c.get('userName') || '朋友';
+  const now = nowIso();
+
+  const res = await c.env.DB.prepare(
+    `INSERT INTO dish_wishes
+       (kitchen_id, requester_id, requester_name, dish_id, dish_name, note, preferred_date, status, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+  )
+    .bind(kitchenId, uid, requesterName, dishId, dishName, note, preferredDate, now, now)
+    .run();
+  const wishId = Number(res.meta.last_row_id);
+
+  await notifyKitchenManagers(
+    c.env.DB,
+    kitchenId,
+    uid,
+    null,
+    `${requesterName} 在许愿池点名想吃「${dishName}」`,
+    note || '去许愿池看看要不要安排上吧',
+    now,
+  );
+
+  const row = await c.env.DB.prepare(
+    `SELECT w.*, k.name AS kitchen_name FROM dish_wishes w JOIN kitchens k ON k.id = w.kitchen_id WHERE w.id = ?`,
+  )
+    .bind(wishId)
+    .first<Record<string, unknown>>();
+  return c.json({ wish: mapWishRow(row!) }, 201);
+});
+
+app.post('/api/wishes/:wishId/respond', async (c) => {
+  const uid = c.get('userId');
+  const wishId = Number(c.req.param('wishId'));
+  const wish = await c.env.DB.prepare('SELECT * FROM dish_wishes WHERE id = ?')
+    .bind(wishId)
+    .first<Record<string, unknown>>();
+  if (!wish) return c.json({ error: 'wish_not_found' }, 404);
+
+  const kitchenId = Number(wish.kitchen_id);
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{
+    action?: string; // 'accept' | 'defer' | 'decline'
+    reply?: string;
+    convertToDish?: boolean;
+    convertToReservation?: boolean;
+    orderDate?: string;
+    mealTimeStart?: string;
+  }>();
+  const action = (body.action ?? '').trim().toLowerCase();
+  if (!['accept', 'defer', 'decline'].includes(action)) {
+    return c.json({ error: 'invalid_action' }, 400);
+  }
+
+  const nextStatus = action === 'accept' ? 'accepted' : action === 'defer' ? 'deferred' : 'declined';
+  const reply = (body.reply ?? '').trim().slice(0, 200);
+  const now = nowIso();
+  let createdDishId: number | null = wish.created_dish_id != null ? Number(wish.created_dish_id) : null;
+  let createdOrderId: number | null = wish.created_order_id != null ? Number(wish.created_order_id) : null;
+
+  // Optional: convert custom wish into a menu draft dish (unpublished by default so chef can polish it)
+  if (action === 'accept' && body.convertToDish === true && wish.dish_id == null && createdDishId == null) {
+    const cnt = await c.env.DB.prepare('SELECT COUNT(*) AS cnt FROM dishes WHERE kitchen_id = ?')
+      .bind(kitchenId)
+      .first<{ cnt: number }>();
+    const dRes = await c.env.DB.prepare(
+      `INSERT INTO dishes
+         (kitchen_id, owner_id, name, description, recipe, image_paths, tags,
+          is_public, is_recipe_public, is_available, is_signature, prep_status, sort_order, created_at, updated_at)
+       VALUES (?, ?, ?, ?, '', '[]', '["许愿新作"]', 0, 1, 1, 0, 'need_buy', ?, ?, ?)`,
+    )
+      .bind(
+        kitchenId,
+        uid,
+        String(wish.dish_name),
+        `来自 ${wish.requester_name} 的美食许愿${wish.note ? `：${wish.note}` : ''}`,
+        Number(cnt?.cnt ?? 0) + 1,
+        now,
+        now,
+      )
+      .run();
+    createdDishId = Number(dRes.meta.last_row_id);
+  }
+
+  // Optional: convert wish into a scheduled reservation order
+  if (action === 'accept' && body.convertToReservation === true && createdOrderId == null) {
+    const targetDishId = wish.dish_id != null ? Number(wish.dish_id) : createdDishId;
+    const orderDate =
+      body.orderDate && /^\d{4}-\d{2}-\d{2}$/.test(body.orderDate)
+        ? body.orderDate
+        : (wish.preferred_date ? String(wish.preferred_date) : addDaysIso(todayBeijingDate(), 1));
+    const mealTimeStart =
+      body.mealTimeStart && /^([01]\d|2[0-3]):[0-5]\d$/.test(body.mealTimeStart)
+        ? body.mealTimeStart
+        : '18:30';
+    const kitchenRow = await c.env.DB.prepare('SELECT owner_id FROM kitchens WHERE id = ?')
+      .bind(kitchenId)
+      .first<{ owner_id: string }>();
+    const oRes = await c.env.DB.prepare(
+      `INSERT INTO orders
+         (kitchen_id, owner_id, diner_id, diner_name, status, note, order_date, meal_time_type, meal_time_start, created_at)
+       VALUES (?, ?, ?, ?, 'pending', ?, ?, 'point', ?, ?)`,
+    )
+      .bind(
+        kitchenId,
+        kitchenRow?.owner_id ?? uid,
+        String(wish.requester_id),
+        String(wish.requester_name ?? '朋友'),
+        `由许愿池转预约${reply ? `：${reply}` : ''}`,
+        orderDate,
+        mealTimeStart,
+        now,
+      )
+      .run();
+    createdOrderId = Number(oRes.meta.last_row_id);
+    await c.env.DB.prepare(
+      `INSERT INTO order_items (order_id, dish_id, dish_name, quantity) VALUES (?, ?, ?, 1)`,
+    )
+      .bind(createdOrderId, targetDishId, String(wish.dish_name))
+      .run();
+  }
+
+  await c.env.DB.prepare(
+    `UPDATE dish_wishes
+     SET status = ?, chef_reply = ?, created_dish_id = ?, created_order_id = ?, updated_at = ?
+     WHERE id = ?`,
+  )
+    .bind(nextStatus, reply, createdDishId, createdOrderId, now, wishId)
+    .run();
+
+  if (String(wish.requester_id) !== uid) {
+    const title =
+      action === 'accept'
+        ? `主厨答应安排你的许愿「${wish.dish_name}」啦！`
+        : action === 'defer'
+          ? `主厨把「${wish.dish_name}」记到改天清单里了`
+          : `主厨婉拒了这次「${wish.dish_name}」许愿`;
+    await c.env.DB.prepare(
+      `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(wish.requester_id, kitchenId, createdOrderId, title, reply || '快去看看主厨的留言吧', now)
+      .run();
+  }
+
+  const updated = await c.env.DB.prepare(
+    `SELECT w.*, k.name AS kitchen_name FROM dish_wishes w JOIN kitchens k ON k.id = w.kitchen_id WHERE w.id = ?`,
+  )
+    .bind(wishId)
+    .first<Record<string, unknown>>();
+  return c.json({ wish: mapWishRow(updated!) });
+});
+
+// 5. Treat Invitations (请客邀请函)
+app.get('/api/treat-invitations', async (c) => {
+  const uid = c.get('userId');
+  const blockedRows = await c.env.DB.prepare(
+    'SELECT blocker_id, blocked_id FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?',
+  )
+    .bind(uid, uid)
+    .all<{ blocker_id: string; blocked_id: string }>();
+  const blockedSet = new Set<string>();
+  for (const b of blockedRows.results) {
+    blockedSet.add(b.blocker_id === uid ? b.blocked_id : b.blocker_id);
+  }
+
+  const recvRows = await c.env.DB.prepare(
+    `SELECT t.*, k.name AS kitchen_name FROM treat_invitations t
+     JOIN kitchens k ON k.id = t.kitchen_id
+     WHERE t.invitee_id = ? ORDER BY t.id DESC LIMIT 40`,
+  )
+    .bind(uid)
+    .all<Record<string, unknown>>();
+  const sentRows = await c.env.DB.prepare(
+    `SELECT t.*, k.name AS kitchen_name FROM treat_invitations t
+     JOIN kitchens k ON k.id = t.kitchen_id
+     WHERE t.host_id = ? ORDER BY t.id DESC LIMIT 40`,
+  )
+    .bind(uid)
+    .all<Record<string, unknown>>();
+
+  return c.json({
+    received: recvRows.results.filter((r) => !blockedSet.has(String(r.host_id))).map(mapTreatInvitationRow),
+    sent: sentRows.results
+      .filter((r) => !r.invitee_id || !blockedSet.has(String(r.invitee_id)))
+      .map(mapTreatInvitationRow),
+  });
+});
+
+app.post('/api/kitchens/:id/treat-invitations', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const m = await getMembership(c.env.DB, kitchenId, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{
+    inviteeId?: string | null;
+    inviteeName?: string;
+    title?: string;
+    message?: string;
+    mealDate?: string;
+    mealTime?: string;
+    recommendedDishIds?: number[];
+  }>();
+
+  const inviteeId = body.inviteeId?.trim() || null;
+  if (inviteeId) {
+    if (await isBlockedBetween(c.env.DB, uid, inviteeId)) {
+      return c.json({ error: 'user_blocked' }, 403);
+    }
+  }
+
+  const title = (body.title ?? '').trim().slice(0, 60) || '请你来我家吃饭！';
+  const message = (body.message ?? '').trim().slice(0, 240);
+  const mealDate =
+    body.mealDate && /^\d{4}-\d{2}-\d{2}$/.test(body.mealDate)
+      ? body.mealDate
+      : addDaysIso(todayBeijingDate(), 1);
+  const mealTime = (body.mealTime ?? '18:30').trim().slice(0, 16) || '18:30';
+  const hostName = m.nickname || c.get('userName') || '主厨';
+
+  let inviteeName = (body.inviteeName ?? '').trim().slice(0, 24);
+  if (inviteeId && !inviteeName) {
+    const u = await c.env.DB.prepare('SELECT display_name FROM users WHERE id = ?')
+      .bind(inviteeId)
+      .first<{ display_name: string }>();
+    inviteeName = u?.display_name || '好朋友';
+  }
+
+  const rawDishIds = Array.isArray(body.recommendedDishIds)
+    ? body.recommendedDishIds.map((x) => Number(x)).filter((x) => Number.isFinite(x) && x > 0).slice(0, 10)
+    : [];
+  let validDishIds: number[] = [];
+  let dishNames: string[] = [];
+  if (rawDishIds.length > 0) {
+    const ph = rawDishIds.map(() => '?').join(',');
+    const dRows = await c.env.DB.prepare(
+      `SELECT id, name FROM dishes WHERE kitchen_id = ? AND id IN (${ph})`,
+    )
+      .bind(kitchenId, ...rawDishIds)
+      .all<{ id: number; name: string }>();
+    validDishIds = dRows.results.map((d) => Number(d.id));
+    dishNames = dRows.results.map((d) => d.name);
+  }
+
+  const code = `INV${generateInviteCode(6)}`;
+  const now = nowIso();
+
+  const res = await c.env.DB.prepare(
+    `INSERT INTO treat_invitations
+       (kitchen_id, host_id, host_name, invitee_id, invitee_name, code, title, message, meal_date, meal_time,
+        recommended_dish_ids, recommended_dish_names, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?)`,
+  )
+    .bind(
+      kitchenId,
+      uid,
+      hostName,
+      inviteeId,
+      inviteeName || '好朋友',
+      code,
+      title,
+      message,
+      mealDate,
+      mealTime,
+      JSON.stringify(validDishIds),
+      JSON.stringify(dishNames),
+      now,
+    )
+    .run();
+  const invId = Number(res.meta.last_row_id);
+
+  if (inviteeId && inviteeId !== uid) {
+    await c.env.DB.prepare(
+      `INSERT INTO notifications (user_id, kitchen_id, title, body, created_at)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        inviteeId,
+        kitchenId,
+        `${hostName} 发来一张请客邀请函`,
+        `${title}（${mealDate} ${mealTime}）`,
+        now,
+      )
+      .run();
+  }
+
+  const row = await c.env.DB.prepare(
+    `SELECT t.*, k.name AS kitchen_name FROM treat_invitations t JOIN kitchens k ON k.id = t.kitchen_id WHERE t.id = ?`,
+  )
+    .bind(invId)
+    .first<Record<string, unknown>>();
+  return c.json({ invitation: mapTreatInvitationRow(row!) }, 201);
+});
+
+app.post('/api/treat-invitations/:id/rsvp', async (c) => {
+  const uid = c.get('userId');
+  const myName = c.get('userName') || '朋友';
+  const id = Number(c.req.param('id'));
+  const inv = await c.env.DB.prepare('SELECT * FROM treat_invitations WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown>>();
+  if (!inv) return c.json({ error: 'invitation_not_found' }, 404);
+  if (inv.invitee_id && String(inv.invitee_id) !== uid) {
+    return c.json({ error: 'forbidden' }, 403);
+  }
+  if (await isBlockedBetween(c.env.DB, uid, String(inv.host_id))) {
+    return c.json({ error: 'user_blocked' }, 403);
+  }
+  if (inv.status === 'cancelled') return c.json({ error: 'invitation_cancelled' }, 400);
+
+  const body = await c.req.json<{ status?: string; note?: string }>();
+  const status = (body.status ?? '').trim().toLowerCase();
+  if (status !== 'accepted' && status !== 'declined') {
+    return c.json({ error: 'invalid_action' }, 400);
+  }
+  const note = (body.note ?? '').trim().slice(0, 160);
+  const now = nowIso();
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE treat_invitations
+       SET invitee_id = COALESCE(invitee_id, ?), status = ?, rsvp_note = ?, responded_at = ?
+       WHERE id = ?`,
+    ).bind(uid, status, note, now, id),
+  ];
+
+  // Auto-grant guest membership when accepting a treat invitation so friend can immediately browse & order
+  if (status === 'accepted') {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO kitchen_members (kitchen_id, user_id, role, nickname, created_at)
+         VALUES (?, ?, 'guest', ?, ?)`,
+      ).bind(Number(inv.kitchen_id), uid, myName, now),
+    );
+  }
+  if (String(inv.host_id) !== uid) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO notifications (user_id, kitchen_id, title, body, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).bind(
+        inv.host_id,
+        Number(inv.kitchen_id),
+        status === 'accepted' ? `${myName} 接受了你的请客邀请！` : `${myName} 这次暂时来不了`,
+        note || (status === 'accepted' ? '不见不散，期待开饭！' : '下次再约～'),
+        now,
+      ),
+    );
+  }
+  await c.env.DB.batch(stmts);
+
+  const updated = await c.env.DB.prepare(
+    `SELECT t.*, k.name AS kitchen_name FROM treat_invitations t JOIN kitchens k ON k.id = t.kitchen_id WHERE t.id = ?`,
+  )
+    .bind(id)
+    .first<Record<string, unknown>>();
+  return c.json({ invitation: mapTreatInvitationRow(updated!) });
+});
+
+app.post('/api/treat-invitations/:id/cancel', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const inv = await c.env.DB.prepare('SELECT host_id FROM treat_invitations WHERE id = ?')
+    .bind(id)
+    .first<{ host_id: string }>();
+  if (!inv) return c.json({ error: 'invitation_not_found' }, 404);
+  if (inv.host_id !== uid) return c.json({ error: 'forbidden' }, 403);
+  await c.env.DB.prepare("UPDATE treat_invitations SET status = 'cancelled' WHERE id = ?").bind(id).run();
+  return c.json({ ok: true });
+});
+
+// 6. Dish Reactions (like / favorite / yummy / want) & My Favorites
+app.get('/api/dishes/:id/reactions', async (c) => {
+  const uid = c.get('userId');
+  const dishId = Number(c.req.param('id'));
+  const dish = await c.env.DB.prepare('SELECT id, kitchen_id, is_public FROM dishes WHERE id = ?')
+    .bind(dishId)
+    .first<{ id: number; kitchen_id: number; is_public: number }>();
+  if (!dish) return c.json({ error: 'not_found' }, 404);
+  if (!(await canViewKitchen(c.env, dish.kitchen_id, uid))) return c.json({ error: 'forbidden' }, 403);
+
+  const countRows = await c.env.DB.prepare(
+    'SELECT kind, COUNT(*) AS cnt FROM dish_reactions WHERE dish_id = ? GROUP BY kind',
+  )
+    .bind(dishId)
+    .all<{ kind: string; cnt: number }>();
+  const myRows = await c.env.DB.prepare(
+    'SELECT kind FROM dish_reactions WHERE dish_id = ? AND user_id = ?',
+  )
+    .bind(dishId, uid)
+    .all<{ kind: string }>();
+
+  const counts: Record<string, number> = { like: 0, favorite: 0, yummy: 0, want: 0 };
+  for (const r of countRows.results) counts[r.kind] = Number(r.cnt);
+  return c.json({
+    dish_id: dishId,
+    counts,
+    my_reactions: myRows.results.map((r) => r.kind),
+  });
+});
+
+app.post('/api/dishes/:id/reactions/toggle', async (c) => {
+  const uid = c.get('userId');
+  const dishId = Number(c.req.param('id'));
+  const dish = await c.env.DB.prepare('SELECT id, kitchen_id, is_public FROM dishes WHERE id = ?')
+    .bind(dishId)
+    .first<{ id: number; kitchen_id: number; is_public: number }>();
+  if (!dish) return c.json({ error: 'not_found' }, 404);
+  if (!(await canViewKitchen(c.env, dish.kitchen_id, uid))) return c.json({ error: 'forbidden' }, 403);
+
+  const body = await c.req.json<{ kind?: string }>();
+  const kind = (body.kind ?? '').trim().toLowerCase();
+  if (!VALID_REACTION_KINDS.has(kind)) return c.json({ error: 'invalid_reaction_kind' }, 400);
+
+  const existing = await c.env.DB.prepare(
+    'SELECT id FROM dish_reactions WHERE dish_id = ? AND user_id = ? AND kind = ?',
+  )
+    .bind(dishId, uid, kind)
+    .first<{ id: number }>();
+
+  let active = false;
+  if (existing) {
+    await c.env.DB.prepare('DELETE FROM dish_reactions WHERE id = ?').bind(existing.id).run();
+    active = false;
+  } else {
+    await c.env.DB.prepare(
+      `INSERT INTO dish_reactions (kitchen_id, dish_id, user_id, kind, created_at) VALUES (?, ?, ?, ?, ?)`,
+    )
+      .bind(dish.kitchen_id, dishId, uid, kind, nowIso())
+      .run();
+    active = true;
+  }
+
+  const countRows = await c.env.DB.prepare(
+    'SELECT kind, COUNT(*) AS cnt FROM dish_reactions WHERE dish_id = ? GROUP BY kind',
+  )
+    .bind(dishId)
+    .all<{ kind: string; cnt: number }>();
+  const myRows = await c.env.DB.prepare(
+    'SELECT kind FROM dish_reactions WHERE dish_id = ? AND user_id = ?',
+  )
+    .bind(dishId, uid)
+    .all<{ kind: string }>();
+
+  const counts: Record<string, number> = { like: 0, favorite: 0, yummy: 0, want: 0 };
+  for (const r of countRows.results) counts[r.kind] = Number(r.cnt);
+  return c.json({
+    dish_id: dishId,
+    kind,
+    active,
+    counts,
+    my_reactions: myRows.results.map((r) => r.kind),
+  });
+});
+
+app.get('/api/social/favorites', async (c) => {
+  const uid = c.get('userId');
+  const rows = await c.env.DB.prepare(
+    `SELECT d.*, k.name AS kitchen_name, k.owner_id AS kitchen_owner_id
+     FROM dish_reactions dr
+     JOIN dishes d ON d.id = dr.dish_id
+     JOIN kitchens k ON k.id = d.kitchen_id
+     WHERE dr.user_id = ? AND dr.kind = 'favorite' AND d.is_public = 1
+     ORDER BY dr.id DESC LIMIT 60`,
+  )
+    .bind(uid)
+    .all<Record<string, unknown>>();
+
+  const results: Record<string, unknown>[] = [];
+  for (const r of rows.results) {
+    if (await canViewKitchen(c.env, Number(r.kitchen_id), uid)) {
+      results.push({
+        ...mapDishRow(r, { includePrivateRecipe: false }),
+        kitchen_name: String(r.kitchen_name ?? ''),
+      });
+    }
+  }
+  return c.json({ dishes: results });
 });
 
 app.onError((err, c) => {

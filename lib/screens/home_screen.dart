@@ -8,6 +8,8 @@ import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/onboarding_card.dart';
+import 'dish_detail_screen.dart';
+import 'friends_social_screen.dart';
 import 'join_kitchen_screen.dart';
 import 'kitchen_form_screen.dart';
 import 'members_screen.dart';
@@ -33,6 +35,8 @@ class _HomeScreenState extends State<HomeScreen> {
   Map<String, String> _coverUrls = {};
   List<KitchenOrder> _ongoingOrders = [];
   List<Kitchen> _allMyKitchens = [];
+  List<SocialFeedEvent> _feedEvents = [];
+  List<TreatInvitation> _pendingInvitations = [];
   int _totalMyOrdersCount = 0;
   Kitchen? _lastKitchen;
 
@@ -63,6 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final backend = state.backend;
       final myKitchens = await backend.fetchMyKitchens();
+      final visitBundle = await backend.fetchVisitKitchens();
       final ownedIds = myKitchens.where((k) => k.isOwner).map((k) => k.id).toSet();
       final myIds = myKitchens.map((k) => k.id).toSet();
 
@@ -72,10 +77,21 @@ class _HomeScreenState extends State<HomeScreen> {
         final others = allPublic.where((k) => !ownedIds.contains(k.id)).toList();
         displayList = others.isNotEmpty ? others : allPublic;
       } else {
-        // 初版仅展示朋友间共享的厨房（我加入的亲友厨房优先；若暂未加入则展示我自己的厨房）
-        final friends = myKitchens.where((k) => !k.isOwner).toList();
-        displayList = friends.isNotEmpty ? friends : myKitchens;
+        // Phase 5 串门首页：优先展示好友私房小馆，其次已加入厨房，兜底展示自己厨房
+        final socialFirst = <Kitchen>[
+          ...visitBundle.friendKitchens,
+          ...visitBundle.joinedKitchens,
+        ];
+        displayList = socialFirst.isNotEmpty ? socialFirst : visitBundle.myKitchens;
       }
+
+      List<SocialFeedEvent> feed = const [];
+      List<TreatInvitation> pendingInvs = const [];
+      try {
+        feed = await backend.fetchSocialFeed();
+        final invs = await backend.fetchTreatInvitations();
+        pendingInvs = invs.received.where((i) => i.status == 'sent').toList();
+      } catch (_) {}
 
       final counts = await backend.countPublicDishes(displayList.map((k) => k.id).toList());
       final myOrders = await backend.fetchMyOrders();
@@ -104,6 +120,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       setState(() {
         _allMyKitchens = myKitchens;
+        _feedEvents = feed;
+        _pendingInvitations = pendingInvs;
         _totalMyOrdersCount = myOrders.length;
         _ownedKitchenIds = ownedIds;
         _visibleKitchens = displayList;
@@ -159,6 +177,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(width: 8),
                   CircleIconButton(
+                    icon: CupertinoIcons.person_2,
+                    onTap: () async {
+                      await pushCupertino(context, const FriendsSocialScreen());
+                      _load();
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  CircleIconButton(
                     icon: CupertinoIcons.chart_bar,
                     onTap: () => pushCupertino(context, const StatsScreen()),
                   ),
@@ -202,6 +228,48 @@ class _HomeScreenState extends State<HomeScreen> {
               if (_error != null) ...[
                 const SizedBox(height: 14),
                 InfoBanner(message: _error!),
+              ],
+
+              // Pending treat invitation warm banner
+              if (_pendingInvitations.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                AppCard(
+                  color: AppColors.amberSoft,
+                  border: Border.all(color: AppColors.amberBorder),
+                  onTap: () async {
+                    await pushCupertino(context, const FriendsSocialScreen(initialSegment: 1));
+                    _load();
+                  },
+                  child: Row(
+                    children: [
+                      const Icon(CupertinoIcons.envelope_open_fill, size: 20, color: AppColors.amber),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '收到 ${_pendingInvitations.length} 张请客邀请函',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${_pendingInvitations.first.hostName}：${_pendingInvitations.first.title}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.amber),
+                    ],
+                  ),
+                ),
               ],
 
               // Subtle resume bar
@@ -487,6 +555,72 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   );
                 }),
+
+              // Strictly bounded acquaintance table feed (max 5 items, no infinite scroll)
+              if (_feedEvents.isNotEmpty) ...[
+                SectionHeader(
+                  title: '熟人餐桌小动态',
+                  trailing: GestureDetector(
+                    onTap: () => pushCupertino(context, const FriendsSocialScreen()),
+                    child: const Text(
+                      '好友与请客',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.accent),
+                    ),
+                  ),
+                ),
+                AppCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < _feedEvents.take(5).length; i++) ...[
+                        if (i > 0) const Divider(indent: 50),
+                        Builder(
+                          builder: (_) {
+                            final ev = _feedEvents[i];
+                            final icon = ev.kind == 'treat_invite'
+                                ? CupertinoIcons.envelope_open
+                                : (ev.kind == 'wish' ? CupertinoIcons.sparkles : CupertinoIcons.flame);
+                            return ListTile(
+                              dense: true,
+                              leading: Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: AppColors.surfaceSoft,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(icon, size: 16, color: AppColors.accent),
+                              ),
+                              title: Text(
+                                ev.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                ev.subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                              ),
+                              trailing: const Icon(CupertinoIcons.chevron_right, size: 14, color: AppColors.textMuted),
+                              onTap: () {
+                                if (ev.kind == 'treat_invite') {
+                                  pushCupertino(context, const FriendsSocialScreen(initialSegment: 1));
+                                } else if (ev.dishId != null) {
+                                  pushCupertino(context, DishDetailScreen(dishId: ev.dishId!));
+                                } else if (ev.kitchenId > 0) {
+                                  pushCupertino(context, MenuScreen(kitchenId: ev.kitchenId));
+                                }
+                              },
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),

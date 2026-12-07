@@ -15,6 +15,7 @@ import 'members_screen.dart';
 import 'menu_screen.dart';
 import 'prep_shopping_screen.dart';
 import 'stats_screen.dart';
+import 'wish_pool_screen.dart';
 
 class ManageScreen extends StatefulWidget {
   final int kitchenId;
@@ -383,6 +384,24 @@ class _ManageScreenState extends State<ManageScreen> {
                             } else {
                               showAppToast(context, '仅厨房主人可切换库存模式');
                             }
+                          },
+                        ),
+                        const Divider(indent: 56),
+                        _navRow(
+                          icon: CupertinoIcons.sparkles,
+                          title: '美食许愿池',
+                          subtitle: '查看亲友点名想吃的菜，一键答应或转预约',
+                          onTap: () async {
+                            await pushCupertino(
+                              context,
+                              WishPoolScreen(
+                                kitchenId: widget.kitchenId,
+                                kitchenName: kitchen?.name ?? '我的小馆',
+                                canManage: true,
+                                existingDishes: _dishes,
+                              ),
+                            );
+                            _load();
                           },
                         ),
                         const Divider(indent: 56),

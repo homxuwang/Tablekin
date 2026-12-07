@@ -76,6 +76,18 @@ const Map<String, String> _rpcErrors = {
   'invalid_prep_status': '菜品备菜状态无效',
   'invalid_stock_status': '食材余量状态无效',
   'shopping_item_not_found': '找不到这条采购项',
+  'friend_code_not_found': '找不到这个好友码，请核对后再试',
+  'cannot_friend_self': '不能添加自己为好友哦',
+  'user_blocked': '双方已存在屏蔽关系，无法执行此操作',
+  'already_friends': '你们已经是好友啦',
+  'friend_request_already_sent': '已经发过好友申请了，等对方通过吧',
+  'friend_request_not_found': '找不到这条好友记录',
+  'wish_dish_required': '请填写想吃的菜名',
+  'wish_not_found': '找不到这条许愿记录',
+  'invitation_not_found': '找不到这张请客邀请函',
+  'invitation_cancelled': '这张请客邀请函已被主人取消',
+  'invalid_reaction_kind': '互动类型无效',
+  'reason_required': '请选择或填写举报原因',
 };
 
 String friendlyError(Object error) {

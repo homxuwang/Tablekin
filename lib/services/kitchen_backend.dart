@@ -285,6 +285,60 @@ abstract class KitchenBackend {
   Future<void> deleteShoppingListItem(int itemId);
   Future<void> clearCheckedShoppingItems(int kitchenId);
 
+  // Phase 5: Independent Friends, Visit Kitchens, Wishes, Treat Invitations & Dish Reactions
+  Future<FriendsBundle> fetchFriends();
+  Future<void> sendFriendRequest(String friendCode, {String note = ''});
+  Future<void> respondFriendRequest(int friendshipId, {required bool accept});
+  Future<void> removeFriend(int friendshipId);
+  Future<void> blockUser(String targetUserId);
+  Future<void> unblockUser(String targetUserId);
+  Future<void> reportUser({
+    String? targetUserId,
+    int? kitchenId,
+    required String reason,
+    String detail = '',
+  });
+  Future<VisitKitchensBundle> fetchVisitKitchens();
+  Future<List<SocialFeedEvent>> fetchSocialFeed();
+  Future<List<DishWish>> fetchKitchenWishes(int kitchenId);
+  Future<DishWish> createDishWish(
+    int kitchenId, {
+    int? dishId,
+    required String dishName,
+    String note = '',
+    String? preferredDate,
+    String requesterName = '',
+  });
+  Future<DishWish> respondDishWish(
+    int wishId, {
+    required String action, // 'accept' | 'defer' | 'decline'
+    String reply = '',
+    bool convertToDish = false,
+    bool convertToReservation = false,
+    String? orderDate,
+    String? mealTimeStart,
+  });
+  Future<TreatInvitationsBundle> fetchTreatInvitations();
+  Future<TreatInvitation> createTreatInvitation(
+    int kitchenId, {
+    String? inviteeId,
+    String inviteeName = '',
+    required String title,
+    String message = '',
+    required String mealDate,
+    String mealTime = '18:30',
+    List<int> recommendedDishIds = const [],
+  });
+  Future<TreatInvitation> rsvpTreatInvitation(
+    int invitationId, {
+    required String status, // 'accepted' | 'declined'
+    String note = '',
+  });
+  Future<void> cancelTreatInvitation(int invitationId);
+  Future<DishReactionSummary> fetchDishReactions(int dishId);
+  Future<DishReactionSummary> toggleDishReaction(int dishId, String kind);
+  Future<List<Dish>> fetchFavoriteDishes();
+
   /// Demo-only helper to simulate a friend placing an order to your kitchen.
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

@@ -7,8 +7,10 @@ import 'package:tablekin/main.dart';
 import 'package:tablekin/models/models.dart';
 import 'package:tablekin/screens/ai_menu_wizard_screen.dart';
 import 'package:tablekin/screens/auth_screen.dart';
+import 'package:tablekin/screens/friends_social_screen.dart';
 import 'package:tablekin/screens/menu_screen.dart';
 import 'package:tablekin/screens/prep_shopping_screen.dart';
+import 'package:tablekin/screens/wish_pool_screen.dart';
 import 'package:tablekin/services/local_demo_backend.dart';
 import 'package:tablekin/state/app_state.dart';
 import 'package:tablekin/theme/app_theme.dart';
@@ -515,6 +517,50 @@ void main() {
       expect(ingsAfterFinish.first.stock, 200);
       expect(ingsAfterFinish.first.reservedStock, 0);
     });
+
+    test('Phase 5 independent friends, wishes, treat invitations, reactions, feed, and block', () async {
+      final backend = LocalDemoKitchenBackend();
+
+      final fBundle = await backend.fetchFriends();
+      expect(fBundle.myFriendCode, isNotEmpty);
+      expect(fBundle.friends.length, 2);
+
+      // Dish wish create & respond with convertToDish
+      final wish = await backend.createDishWish(1, dishName: '鲜虾云吞面', note: '周末想吃');
+      final responded = await backend.respondDishWish(
+        wish.id,
+        action: 'accept',
+        reply: '安排！',
+        convertToDish: true,
+      );
+      expect(responded.status, 'accepted');
+      expect(responded.createdDishId, isNotNull);
+
+      // Treat invitation create & RSVP
+      final invsBefore = await backend.fetchTreatInvitations();
+      expect(invsBefore.received.isNotEmpty, true);
+      final rsvp = await backend.rsvpTreatInvitation(
+        invsBefore.received.first.id,
+        status: 'accepted',
+        note: '一定到！',
+      );
+      expect(rsvp.status, 'accepted');
+
+      // Dish reaction toggle + favorites
+      final rx = await backend.toggleDishReaction(101, 'favorite');
+      expect(rx.isActive('favorite'), true);
+      final favs = await backend.fetchFavoriteDishes();
+      expect(favs.any((d) => d.id == 101), true);
+
+      // Block friend hides their kitchen from visit list
+      final friendToBlock = fBundle.friends.first;
+      await backend.blockUser(friendToBlock.friendUserId);
+      final visitAfterBlock = await backend.fetchVisitKitchens();
+      expect(
+        visitAfterBlock.friendKitchens.any((k) => k.ownerId == friendToBlock.friendUserId),
+        false,
+      );
+    });
   });
 
   testWidgets('TablekinApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
@@ -654,5 +700,42 @@ void main() {
     await tester.tap(find.text('多订单采购清单'));
     await tester.pumpAndSettle();
     expect(find.text('从订单合并生成采购清单'), findsOneWidget);
+  });
+
+  testWidgets('Phase 5 FriendsSocialScreen and WishPoolScreen render cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const FriendsSocialScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('好友与请客'), findsOneWidget);
+    expect(find.text('我的专属好友码'), findsOneWidget);
+
+    await tester.tap(find.textContaining('请客函'));
+    await tester.pumpAndSettle();
+    expect(find.text('发一张请客邀请函'), findsOneWidget);
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const WishPoolScreen(kitchenId: 1, kitchenName: '我的私房小厨', canManage: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('我的私房小厨 · 许愿池'), findsOneWidget);
+    expect(find.text('回复许愿'), findsOneWidget);
   });
 }
