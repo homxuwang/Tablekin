@@ -1,9 +1,9 @@
 # Tablekin 2.0 开发进度追踪（PROGRESS）
 
 - **最后更新**：2026-12-07
-- **当前阶段**：Phase 7 开发与自动化测试已完成，等待验收确认后推送并进入 Phase 8
+- **当前阶段**：Phase 0–8 全部完成并已推送至 `origin/ios`（见 [HANDOFF.md](./HANDOFF.md) 了解后续生产部署与跨端上线任务）
 
-## 阶段进度表（8 / 9）
+## 阶段进度表（9 / 9）
 
 | 阶段 | 名称 | 优先级 | 状态 | 验收状态 | 备注 |
 | --- | --- | --- | --- | --- | --- |
@@ -14,8 +14,8 @@
 | Phase 4 | 轻量化库存、智能备菜与采购 | P1 | **已完成** | 已推 `origin/ios` (`5ac5e97`) | 见 [PHASE4_REPORT.md](./PHASE4_REPORT.md) |
 | Phase 5 | 好友厨房与熟人美食互动 | P1 | **已完成** | 已推 `origin/ios` (`83f0c85`) | 见 [PHASE5_REPORT.md](./PHASE5_REPORT.md) |
 | Phase 6 | 多人饭局与聚餐协作 | P1 | **已完成** | 已推 `origin/ios` (`c274a3b`) | 见 [PHASE6_REPORT.md](./PHASE6_REPORT.md) |
-| Phase 7 | 美食回忆录与生活记录 | P2 | **已完成** | 待人工验收 | 见 [PHASE7_REPORT.md](./PHASE7_REPORT.md)；后端 15/15 + Flutter 25/25 通过 |
-| Phase 8 | 个性化主题、商业化与运营 | P2 | 未开始 | — | 待核心留存验证后启动 |
+| Phase 7 | 美食回忆录与生活记录 | P2 | **已完成** | 已推 `origin/ios` (`239f264`) | 见 [PHASE7_REPORT.md](./PHASE7_REPORT.md) |
+| Phase 8 | 个性化主题、商业化与运营 | P2 | **已完成** | 已推 `origin/ios` | 见 [PHASE8_REPORT.md](./PHASE8_REPORT.md)；后端 16/16 + Flutter 27/27 通过 |
 
 ---
 
@@ -61,4 +61,10 @@
 - 新增 D1 增量迁移 `0008_phase7_food_memories.sql`（`dishes.story`、`meal_memories` 含订单/饭局部分唯一索引与默认 `private`、`memory_dishes`、`memory_participants`、`memory_photos`、`memory_notes`）。
 - 落地严格默认私密与细粒度可见性控制（`private` / `participants` / `friends` + 拉黑即时收回 + R2 路径归属校验）、订单/饭局一键幂等沉淀回忆、同桌共同传图与留言、菜品故事与真实制作历史、以及真实聚合月度/年度统计接口。
 - 新增 Flutter `FoodMemoriesScreen`（时间轴/用餐日历/照片墙 + 筛选）、`FoodMemoryDetailScreen`、`MemoryShareCardSheet`（月度/年度 3x PNG 复古分享卡），并接入菜品详情、订单详情、饭局详情与「我的」页面。
-- 测试结果：`tsc --noEmit` 0 错误、后端测试 **15/15 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **25/25 通过**。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **15/15 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **25/25 通过**；已推送至 `origin/ios` (`239f264`)。
+
+### Phase 8（2026-12-07）
+- 新增 D1 增量迁移 `0009_phase8_themes_entitlements_analytics.sql`（`user_entitlements`、`purchase_receipts` 交易唯一防重放、`analytics_events` 最小匿名漏斗埋点）。
+- 落地数据驱动 6 套主题引擎（3 套永久免费 + 3 套 Plus 进阶，不复制业务页面代码）、服务端 Entitlement 强门控（Plus 主题写入校验 + 4 倍 AI 日配额）、fail-closed 合规支付验签框架，以及严禁上传菜谱与照片的双重白名单匿名埋点。
+- 新增 Flutter `ThemePlusScreen`（实时主题预览、多厨房应用、透明 Tablekin Plus 权益中心与恢复购买），并在「我的」与厨房管理页接入入口及隐私统计开关。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **16/16 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **27/27 通过**。

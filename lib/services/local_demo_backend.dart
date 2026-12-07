@@ -50,7 +50,33 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   final Map<int, List<MealMenuItem>> _mealMenuItems = {};
   final Map<int, List<MealTask>> _mealTasks = {};
   final List<MealMemory> _memories = [];
+  UserEntitlement _entitlement = const UserEntitlement();
+  final Map<String, int> _analyticsFunnel = {};
   int _aiUsedToday = 0;
+
+  static const Set<String> _kPlusThemeIds = {
+    'healing_journal',
+    'midnight_izakaya',
+    'french_patisserie',
+  };
+  static const List<PlusProduct> _kDemoProducts = [
+    PlusProduct(
+      productId: 'tablekin_plus_monthly',
+      plan: 'plus_monthly',
+      name: 'Tablekin Plus 月度会员',
+      durationDays: 31,
+      displayPriceCny: '¥12 / 月',
+      badge: '灵活体验',
+    ),
+    PlusProduct(
+      productId: 'tablekin_plus_yearly',
+      plan: 'plus_yearly',
+      name: 'Tablekin Plus 年度会员',
+      durationDays: 366,
+      displayPriceCny: '¥98 / 年',
+      badge: '省 32%',
+    ),
+  ];
   final Map<String, Uint8List> _uploadedImages = {};
   final Map<String, String> _uploadedDataUris = {};
   bool _coversLoaded = false;
@@ -969,6 +995,9 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) throw Exception('kitchen_name_required');
+    if (_kPlusThemeIds.contains(themeId) && !_entitlement.isPlus) {
+      throw Exception('entitlement_required');
+    }
     final id = _nextId();
     final now = DateTime.now();
     final cleanCover = (coverPath != null && coverPath.isNotEmpty) ? coverPath : null;
@@ -1053,6 +1082,12 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }) async {
     final idx = _kitchens.indexWhere((k) => k.id == kitchenId);
     if (idx < 0) throw Exception('kitchen_not_found');
+    if (themeId != null &&
+        themeId != _kitchens[idx].themeId &&
+        _kPlusThemeIds.contains(themeId) &&
+        !_entitlement.isPlus) {
+      throw Exception('entitlement_required');
+    }
     final updated = _kitchens[idx].copyWith(
       name: name.trim(),
       description: description.trim(),
@@ -4429,4 +4464,62 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     _notify();
     return clean;
   }
+
+  // ---------- Phase 8: Entitlements, Theme Engine & Privacy-Safe Analytics ----------
+
+  @override
+  Future<EntitlementBundle> fetchEntitlement() async {
+    return EntitlementBundle(
+      entitlement: _entitlement,
+      products: _kDemoProducts,
+      billingSandboxEnabled: true,
+    );
+  }
+
+  @override
+  Future<UserEntitlement> verifyPurchaseReceipt({
+    required String platform,
+    required String productId,
+    required String transactionId,
+    String receiptData = '',
+  }) async {
+    final prod = _kDemoProducts.where((p) => p.productId == productId).firstOrNull;
+    if (prod == null) throw Exception('invalid_product_id');
+    if (platform != 'sandbox_dev') {
+      throw Exception('billing_provider_not_configured');
+    }
+    _entitlement = UserEntitlement(
+      plan: prod.plan,
+      isPlus: true,
+      status: 'active',
+      provider: 'sandbox_dev',
+      expiresAt: DateTime.now().add(Duration(days: prod.durationDays)),
+      aiDailyQuota: 200,
+      unlockedThemeIds: const [
+        'retro_bistro',
+        'warm_wood',
+        'olive_garden',
+        'healing_journal',
+        'midnight_izakaya',
+        'french_patisserie',
+      ],
+    );
+    _notify();
+    return _entitlement;
+  }
+
+  @override
+  Future<UserEntitlement> restorePurchases() async => _entitlement;
+
+  @override
+  Future<void> trackAnalyticsEvent(
+    String eventName, {
+    Map<String, dynamic> properties = const {},
+    String platform = 'ios',
+  }) async {
+    _analyticsFunnel[eventName] = (_analyticsFunnel[eventName] ?? 0) + 1;
+  }
+
+  @override
+  Future<Map<String, int>> fetchMyAnalyticsFunnel() async => Map<String, int>.from(_analyticsFunnel);
 }

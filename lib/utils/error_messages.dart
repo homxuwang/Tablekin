@@ -101,6 +101,10 @@ const Map<String, String> _rpcErrors = {
   'memory_already_exists_private': '对方已经为这一顿创建了仅自己可见的私密回忆',
   'note_content_required': '请先写一句留言再发送',
   'invalid_image_path': '图片路径无效或没有权限',
+  'entitlement_required': '这款主题属于 Tablekin Plus 进阶主题，解锁后即可永久应用于你的小馆',
+  'billing_provider_not_configured': '当前版本尚未开通正式应用内购买，不会产生任何扣费',
+  'transaction_already_claimed': '该购买凭证已绑定至其他账号',
+  'invalid_product_id': '商品配置无效，请刷新后重试',
 };
 
 String friendlyError(Object error) {

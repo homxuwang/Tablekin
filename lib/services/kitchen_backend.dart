@@ -434,6 +434,22 @@ abstract class KitchenBackend {
   Future<DishStoryBundle> fetchDishStory(int dishId);
   Future<String> updateDishStory(int dishId, String story);
 
+  // Phase 8: Entitlements, Theme Engine & Privacy-Safe Funnel Telemetry
+  Future<EntitlementBundle> fetchEntitlement();
+  Future<UserEntitlement> verifyPurchaseReceipt({
+    required String platform,
+    required String productId,
+    required String transactionId,
+    String receiptData = '',
+  });
+  Future<UserEntitlement> restorePurchases();
+  Future<void> trackAnalyticsEvent(
+    String eventName, {
+    Map<String, dynamic> properties = const {},
+    String platform = 'ios',
+  });
+  Future<Map<String, int>> fetchMyAnalyticsFunnel();
+
   /// Demo-only helper to simulate a friend placing an order to your kitchen.
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

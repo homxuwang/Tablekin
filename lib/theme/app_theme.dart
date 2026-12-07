@@ -78,32 +78,37 @@ class AppRadius {
   static const double pill = 999;
 }
 
-/// Curated kitchen atmosphere presets (data-driven foundation for Theme Engine).
+/// Curated kitchen atmosphere presets (Phase 8 data-driven Theme Engine).
 class KitchenThemePreset {
   final String id;
   final String name;
   final String subtitle;
+  final bool isPlus;
   final Color paper;
   final Color headerBg;
   final Color ink;
   final Color accent;
   final Color badgeBg;
+  final double cardRadius;
 
   const KitchenThemePreset({
     required this.id,
     required this.name,
     required this.subtitle,
+    this.isPlus = false,
     required this.paper,
     required this.headerBg,
     required this.ink,
     required this.accent,
     required this.badgeBg,
+    this.cardRadius = 16,
   });
 
   static const KitchenThemePreset retroBistro = KitchenThemePreset(
     id: 'retro_bistro',
     name: '复古小馆',
     subtitle: '奶油纸张 · 暖棕 · 橄榄绿',
+    isPlus: false,
     paper: Color(0xFFFFFDF8),
     headerBg: Color(0xFF3B2A1E),
     ink: Color(0xFF2A1F18),
@@ -113,8 +118,9 @@ class KitchenThemePreset {
 
   static const KitchenThemePreset warmWood = KitchenThemePreset(
     id: 'warm_wood',
-    name: '暖木食堂',
+    name: '日式暖木食堂',
     subtitle: '胡桃木色 · 亚麻 · 焦糖暖调',
+    isPlus: false,
     paper: Color(0xFFFCF8F2),
     headerBg: Color(0xFF4A3322),
     ink: Color(0xFF2E2016),
@@ -126,6 +132,7 @@ class KitchenThemePreset {
     id: 'olive_garden',
     name: '橄榄花园',
     subtitle: '鼠尾草绿 · 象牙白 · 温柔草木',
+    isPlus: false,
     paper: Color(0xFFFAFBF6),
     headerBg: Color(0xFF2F402C),
     ink: Color(0xFF232E21),
@@ -133,11 +140,56 @@ class KitchenThemePreset {
     badgeBg: Color(0xFFE6EFE2),
   );
 
+  static const KitchenThemePreset healingJournal = KitchenThemePreset(
+    id: 'healing_journal',
+    name: '治愈手帐风',
+    subtitle: '奶杏手帐纸 · 樱花粉棕 · 温柔日常',
+    isPlus: true,
+    paper: Color(0xFFFFF9F5),
+    headerBg: Color(0xFF6B4944),
+    ink: Color(0xFF3A2825),
+    accent: Color(0xFFC96F63),
+    badgeBg: Color(0xFFFAEAE6),
+    cardRadius: 20,
+  );
+
+  static const KitchenThemePreset midnightIzakaya = KitchenThemePreset(
+    id: 'midnight_izakaya',
+    name: '深夜酒馆',
+    subtitle: '靛青夜色 · 琥珀灯火 · 微醺暖木',
+    isPlus: true,
+    paper: Color(0xFFF7F5F0),
+    headerBg: Color(0xFF233142),
+    ink: Color(0xFF1E2733),
+    accent: Color(0xFFC47D3B),
+    badgeBg: Color(0xFFEAECEF),
+    cardRadius: 14,
+  );
+
+  static const KitchenThemePreset frenchPatisserie = KitchenThemePreset(
+    id: 'french_patisserie',
+    name: '法式烘焙沙龙',
+    subtitle: '香槟奶油 · 复古玫瑰金 · 柔和灰绿',
+    isPlus: true,
+    paper: Color(0xFFFEFBF6),
+    headerBg: Color(0xFF5C4B51),
+    ink: Color(0xFF33282C),
+    accent: Color(0xFFB57B6E),
+    badgeBg: Color(0xFFF3ECE8),
+    cardRadius: 18,
+  );
+
   static const List<KitchenThemePreset> all = [
     retroBistro,
     warmWood,
     oliveGarden,
+    healingJournal,
+    midnightIzakaya,
+    frenchPatisserie,
   ];
+
+  static List<KitchenThemePreset> get freePresets =>
+      all.where((p) => !p.isPlus).toList(growable: false);
 
   static KitchenThemePreset byId(String id) {
     for (final preset in all) {

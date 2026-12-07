@@ -29,6 +29,17 @@ import {
   normalizePrepStatus,
   normalizeStockStatus,
 } from './inventory';
+import {
+  ALLOWED_ANALYTICS_EVENTS,
+  PLUS_PRODUCTS,
+  PLUS_PRODUCT_BY_ID,
+  THEME_CATALOG,
+  getUserEntitlement,
+  hashAnalyticsUserId,
+  isPlusTheme,
+  normalizeThemeIdV2,
+  sanitizeAnalyticsProperties,
+} from './entitlements';
 
 export type KitchenRole = 'owner' | 'chef' | 'guest';
 
@@ -40,6 +51,8 @@ type AppEnv = Env & {
   AI_TEXT_MODEL?: string;
   AI_VISION_MODEL?: string;
   AI_DAILY_QUOTA?: string;
+  ALLOW_SANDBOX_BILLING?: string;
+  APPLE_IAP_SHARED_SECRET?: string;
 };
 
 type AppVariables = {
@@ -121,13 +134,11 @@ function resolvePublicOrigin(env: AppEnv, reqUrl: string): string {
   }
 }
 
-const VALID_THEMES = new Set(['retro_bistro', 'warm_wood', 'olive_garden']);
 const VALID_OPEN_STATUSES = new Set(['open', 'reservation', 'closed']);
 const VALID_MENU_STYLES = new Set(['list', 'card']);
 
 function normalizeThemeId(raw: unknown): string {
-  const s = String(raw ?? 'retro_bistro').trim();
-  return VALID_THEMES.has(s) ? s : 'retro_bistro';
+  return normalizeThemeIdV2(raw);
 }
 
 function normalizeOpenStatus(raw: unknown): string {
@@ -1685,6 +1696,12 @@ app.post('/api/kitchens', async (c) => {
     : (body.linkIngredients === false ? 'light' : 'exact');
   const linkIngredients = inventoryMode !== 'light';
   const themeId = normalizeThemeId(body.themeId);
+  if (isPlusTheme(themeId)) {
+    const ent = await getUserEntitlement(c.env.DB, uid, resolveAiConfig(c.env).dailyQuota);
+    if (!ent.isPlus) {
+      return c.json({ error: 'entitlement_required', required_plan: 'plus', theme_id: themeId }, 403);
+    }
+  }
   const openStatus = normalizeOpenStatus(body.openStatus);
   const menuStyle = normalizeMenuStyle(body.menuStyle);
   const now = nowIso();
@@ -1804,7 +1821,14 @@ app.patch('/api/kitchens/:id', async (c) => {
   } else if (body.avatarPath !== undefined) {
     avatarPath = body.avatarPath && body.avatarPath.trim() ? body.avatarPath.trim() : null;
   }
-  const themeId = body.themeId !== undefined ? normalizeThemeId(body.themeId) : normalizeThemeId(existing.theme_id);
+  const existingThemeId = normalizeThemeId(existing.theme_id);
+  const themeId = body.themeId !== undefined ? normalizeThemeId(body.themeId) : existingThemeId;
+  if (body.themeId !== undefined && themeId !== existingThemeId && isPlusTheme(themeId)) {
+    const ent = await getUserEntitlement(c.env.DB, uid, resolveAiConfig(c.env).dailyQuota);
+    if (!ent.isPlus) {
+      return c.json({ error: 'entitlement_required', required_plan: 'plus', theme_id: themeId }, 403);
+    }
+  }
   const story = body.story !== undefined ? body.story.trim().slice(0, 300) : String(existing.story ?? '');
   const chefBio = body.chefBio !== undefined ? body.chefBio.trim().slice(0, 120) : String(existing.chef_bio ?? '');
   const openStatus =
@@ -4383,6 +4407,7 @@ function mapAiDraftRow(row: Record<string, unknown>) {
 
 async function getAiQuotaState(env: AppEnv, userId: string) {
   const cfg = resolveAiConfig(env);
+  const ent = await getUserEntitlement(env.DB, userId, cfg.dailyQuota);
   const today = todayBeijingDate();
   const row = await env.DB.prepare(
     'SELECT COUNT(*) AS cnt FROM ai_usage_logs WHERE user_id = ? AND usage_date = ?',
@@ -4393,9 +4418,9 @@ async function getAiQuotaState(env: AppEnv, userId: string) {
   return {
     cfg,
     today,
-    dailyQuota: cfg.dailyQuota,
+    dailyQuota: ent.aiDailyQuota,
     usedToday,
-    remainingToday: Math.max(0, cfg.dailyQuota - usedToday),
+    remainingToday: Math.max(0, ent.aiDailyQuota - usedToday),
   };
 }
 
@@ -8596,6 +8621,259 @@ app.patch('/api/dishes/:id/story', async (c) => {
     .bind(story, nowIso(), dishId)
     .run();
   return c.json({ ok: true, story });
+});
+
+// ============================================================================
+// Phase 8: Theme Engine, Server-Side Entitlements & Privacy-Safe Telemetry
+// ============================================================================
+
+app.get('/api/themes', async (c) => {
+  const uid = c.get('userId');
+  const ent = await getUserEntitlement(c.env.DB, uid, resolveAiConfig(c.env).dailyQuota);
+  return c.json({
+    is_plus: ent.isPlus,
+    themes: THEME_CATALOG.map((t) => ({
+      ...t,
+      unlocked: t.tier === 'free' || ent.isPlus,
+    })),
+  });
+});
+
+app.get('/api/entitlements/me', async (c) => {
+  const uid = c.get('userId');
+  const ent = await getUserEntitlement(c.env.DB, uid, resolveAiConfig(c.env).dailyQuota);
+  return c.json({
+    entitlement: {
+      plan: ent.plan,
+      is_plus: ent.isPlus,
+      status: ent.status,
+      provider: ent.provider,
+      expires_at: ent.expiresAt,
+      ai_daily_quota: ent.aiDailyQuota,
+      unlocked_theme_ids: ent.unlockedThemeIds,
+      features: {
+        plus_themes: ent.features.plusThemes,
+        expanded_ai_quota: ent.features.expandedAiQuota,
+        custom_share_card_styles: ent.features.customShareCardStyles,
+        core_features_always_free: ent.features.coreFeaturesAlwaysFree,
+      },
+    },
+    products: PLUS_PRODUCTS,
+    billing_sandbox_enabled: String(c.env.ALLOW_SANDBOX_BILLING) === 'true',
+  });
+});
+
+app.post('/api/entitlements/verify-receipt', async (c) => {
+  const uid = c.get('userId');
+  const body = await c.req.json<{
+    platform?: string;
+    productId?: string;
+    transactionId?: string;
+    receiptData?: string;
+  }>();
+
+  const platform = (body.platform ?? '').trim().toLowerCase();
+  const productId = (body.productId ?? '').trim();
+  const transactionId = (body.transactionId ?? '').trim().slice(0, 120);
+
+  const product = PLUS_PRODUCT_BY_ID.get(productId);
+  if (!product) return c.json({ error: 'invalid_product_id' }, 400);
+  if (!transactionId) return c.json({ error: 'transaction_id_required' }, 400);
+
+  const sandboxAllowed = String(c.env.ALLOW_SANDBOX_BILLING) === 'true';
+  if (!(platform === 'sandbox_dev' && sandboxAllowed)) {
+    // Fail closed in production until official Apple StoreKit / Google Play / WeChat Pay server credentials are verified
+    return c.json(
+      {
+        error: 'billing_provider_not_configured',
+        message: 'App Store / 微信支付正式票据验签尚未配置，暂不扣费',
+      },
+      503,
+    );
+  }
+
+  // Idempotent receipt verification: prevent transaction replay across accounts
+  const existingTx = await c.env.DB.prepare(
+    'SELECT user_id, product_id, expires_at FROM purchase_receipts WHERE transaction_id = ?',
+  )
+    .bind(transactionId)
+    .first<{ user_id: string; product_id: string; expires_at: string | null }>();
+  if (existingTx) {
+    if (existingTx.user_id !== uid) {
+      return c.json({ error: 'transaction_already_claimed' }, 409);
+    }
+    const ent = await getUserEntitlement(c.env.DB, uid, resolveAiConfig(c.env).dailyQuota);
+    return c.json({
+      ok: true,
+      already_verified: true,
+      entitlement: {
+        plan: ent.plan,
+        is_plus: ent.isPlus,
+        status: ent.status,
+        provider: ent.provider,
+        expires_at: ent.expiresAt,
+        ai_daily_quota: ent.aiDailyQuota,
+        unlocked_theme_ids: ent.unlockedThemeIds,
+      },
+    });
+  }
+
+  const now = nowIso();
+  const expiresAt = new Date(Date.now() + product.duration_days * 86400 * 1000).toISOString();
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO purchase_receipts (user_id, platform, product_id, transaction_id, status, expires_at, created_at)
+       VALUES (?, ?, ?, ?, 'verified', ?, ?)`,
+    ).bind(uid, 'sandbox_dev', product.product_id, transactionId, expiresAt, now),
+    c.env.DB.prepare(
+      `INSERT INTO user_entitlements (user_id, plan, status, provider, external_subscription_id, expires_at, created_at, updated_at)
+       VALUES (?, ?, 'active', 'sandbox_dev', ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         plan = excluded.plan,
+         status = 'active',
+         provider = excluded.provider,
+         external_subscription_id = excluded.external_subscription_id,
+         expires_at = excluded.expires_at,
+         updated_at = excluded.updated_at`,
+    ).bind(uid, product.plan, transactionId, expiresAt, now, now),
+  ]);
+
+  const ent = await getUserEntitlement(c.env.DB, uid, resolveAiConfig(c.env).dailyQuota);
+  return c.json({
+    ok: true,
+    already_verified: false,
+    entitlement: {
+      plan: ent.plan,
+      is_plus: ent.isPlus,
+      status: ent.status,
+      provider: ent.provider,
+      expires_at: ent.expiresAt,
+      ai_daily_quota: ent.aiDailyQuota,
+      unlocked_theme_ids: ent.unlockedThemeIds,
+    },
+  });
+});
+
+app.post('/api/entitlements/restore', async (c) => {
+  const uid = c.get('userId');
+  const now = nowIso();
+  const latestValid = await c.env.DB.prepare(
+    `SELECT product_id, platform, transaction_id, expires_at
+     FROM purchase_receipts
+     WHERE user_id = ? AND status = 'verified' AND (expires_at IS NULL OR expires_at > ?)
+     ORDER BY expires_at DESC LIMIT 1`,
+  )
+    .bind(uid, now)
+    .first<{ product_id: string; platform: string; transaction_id: string; expires_at: string | null }>();
+
+  let restored = false;
+  if (latestValid) {
+    const product = PLUS_PRODUCT_BY_ID.get(latestValid.product_id);
+    if (product) {
+      await c.env.DB.prepare(
+        `INSERT INTO user_entitlements (user_id, plan, status, provider, external_subscription_id, expires_at, created_at, updated_at)
+         VALUES (?, ?, 'active', ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           plan = excluded.plan,
+           status = 'active',
+           provider = excluded.provider,
+           external_subscription_id = excluded.external_subscription_id,
+           expires_at = excluded.expires_at,
+           updated_at = excluded.updated_at`,
+      )
+        .bind(uid, product.plan, latestValid.platform, latestValid.transaction_id, latestValid.expires_at, now, now)
+        .run();
+      restored = true;
+    }
+  }
+
+  const ent = await getUserEntitlement(c.env.DB, uid, resolveAiConfig(c.env).dailyQuota);
+  return c.json({
+    restored,
+    entitlement: {
+      plan: ent.plan,
+      is_plus: ent.isPlus,
+      status: ent.status,
+      provider: ent.provider,
+      expires_at: ent.expiresAt,
+      ai_daily_quota: ent.aiDailyQuota,
+      unlocked_theme_ids: ent.unlockedThemeIds,
+    },
+  });
+});
+
+app.post('/api/analytics/events', async (c) => {
+  const uid = c.get('userId');
+  const allowed = await checkRateLimit(c.env.DB, `analytics:${uid}`, 60, 60);
+  if (!allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const body = await c.req.json<{
+    eventName?: string;
+    properties?: Record<string, unknown>;
+    platform?: string;
+    appVersion?: string;
+    events?: {
+      eventName?: string;
+      properties?: Record<string, unknown>;
+      platform?: string;
+      appVersion?: string;
+    }[];
+  }>();
+
+  const rawList = Array.isArray(body.events) && body.events.length > 0
+    ? body.events.slice(0, 20)
+    : [{ eventName: body.eventName, properties: body.properties, platform: body.platform, appVersion: body.appVersion }];
+
+  const userHash = await hashAnalyticsUserId(uid, c.env.JWT_SECRET);
+  const now = nowIso();
+  const stmts: D1PreparedStatement[] = [];
+  let accepted = 0;
+
+  for (const item of rawList) {
+    const name = String(item.eventName ?? '').trim();
+    if (!ALLOWED_ANALYTICS_EVENTS.has(name)) {
+      if (rawList.length === 1) {
+        return c.json({ error: 'invalid_event_name' }, 400);
+      }
+      continue;
+    }
+    const safeProps = sanitizeAnalyticsProperties(item.properties);
+    const plat = ['ios', 'android', 'wechat', 'web'].includes(String(item.platform ?? '').toLowerCase())
+      ? String(item.platform).toLowerCase()
+      : 'unknown';
+    const ver = String(item.appVersion ?? '').trim().slice(0, 20);
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO analytics_events (user_id_hash, event_name, properties_json, platform, app_version, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).bind(userHash, name, JSON.stringify(safeProps), plat, ver, now),
+    );
+    accepted += 1;
+  }
+
+  if (stmts.length > 0) await c.env.DB.batch(stmts);
+  return c.json({ ok: true, accepted }, 201);
+});
+
+app.get('/api/analytics/funnel', async (c) => {
+  const uid = c.get('userId');
+  const userHash = await hashAnalyticsUserId(uid, c.env.JWT_SECRET);
+  const since = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+  const rows = await c.env.DB.prepare(
+    `SELECT event_name, COUNT(*) AS cnt
+     FROM analytics_events
+     WHERE user_id_hash = ? AND created_at >= ?
+     GROUP BY event_name`,
+  )
+    .bind(userHash, since)
+    .all<{ event_name: string; cnt: number }>();
+
+  const counts: Record<string, number> = {};
+  for (const r of rows.results) {
+    counts[r.event_name] = Number(r.cnt ?? 0);
+  }
+  return c.json({ window_days: 30, events: counts });
 });
 
 app.onError((err, c) => {

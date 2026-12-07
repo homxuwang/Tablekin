@@ -13,6 +13,7 @@ import 'package:tablekin/screens/friends_social_screen.dart';
 import 'package:tablekin/screens/meal_events_screen.dart';
 import 'package:tablekin/screens/menu_screen.dart';
 import 'package:tablekin/screens/prep_shopping_screen.dart';
+import 'package:tablekin/screens/theme_plus_screen.dart';
 import 'package:tablekin/screens/wish_pool_screen.dart';
 import 'package:tablekin/services/local_demo_backend.dart';
 import 'package:tablekin/state/app_state.dart';
@@ -688,6 +689,54 @@ void main() {
       expect(summary.totalPhotos, greaterThanOrEqualTo(1));
       expect(summary.topDishes.isNotEmpty, true);
     });
+
+    test('Phase 8 Theme Engine, entitlement Plus gating, fail-closed billing, and privacy-safe analytics', () async {
+      final backend = LocalDemoKitchenBackend();
+
+      expect(KitchenThemePreset.all.length, 6);
+      expect(KitchenThemePreset.freePresets.length, 3);
+
+      // Free user cannot create kitchen with Plus theme
+      await expectLater(
+        () => backend.createKitchen(name: '手帐测试', themeId: 'healing_journal'),
+        throwsA(predicate((e) => e.toString().contains('entitlement_required'))),
+      );
+
+      // Fail-closed non-sandbox billing rejects forged verification
+      await expectLater(
+        () => backend.verifyPurchaseReceipt(
+          platform: 'apple_storekit',
+          productId: 'tablekin_plus_yearly',
+          transactionId: 'tx-fake',
+        ),
+        throwsA(predicate((e) => e.toString().contains('billing_provider_not_configured'))),
+      );
+
+      // Sandbox verification unlocks all 6 themes & 200 daily AI quota
+      final ent = await backend.verifyPurchaseReceipt(
+        platform: 'sandbox_dev',
+        productId: 'tablekin_plus_yearly',
+        transactionId: 'tx-demo-001',
+      );
+      expect(ent.isPlus, true);
+      expect(ent.aiDailyQuota, 200);
+      expect(ent.isThemeUnlocked('healing_journal'), true);
+
+      final plusKitchen = await backend.createKitchen(name: '手帐小馆', themeId: 'healing_journal');
+      expect(plusKitchen.themeId, 'healing_journal');
+
+      // Analytics funnel tracking & opt-out
+      SharedPreferences.setMockInitialValues({});
+      final state = AppState();
+      await state.init();
+      await state.setAnalyticsOptIn(false);
+      await state.trackFunnelEvent('theme_applied', properties: {'theme_id': 'retro_bistro'});
+      expect((await state.backend.fetchMyAnalyticsFunnel()).isEmpty, true);
+
+      await state.setAnalyticsOptIn(true);
+      await state.trackFunnelEvent('theme_applied', properties: {'theme_id': 'retro_bistro'});
+      expect((await state.backend.fetchMyAnalyticsFunnel())['theme_applied'], 1);
+    });
   });
 
   testWidgets('TablekinApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
@@ -972,5 +1021,33 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('菜品故事与制作记录'), 200);
     expect(find.text('菜品故事与制作记录'), findsOneWidget);
+  });
+
+  testWidgets('Phase 8 ThemePlusScreen renders 6 data-driven themes and transparent Plus center cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const ThemePlusScreen(initialKitchenId: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('小馆主题与 Plus'), findsOneWidget);
+    expect(find.text('复古小馆'), findsWidgets);
+    expect(find.text('治愈手帐风'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Tablekin Plus 权益说明'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Tablekin Plus 权益说明'), findsOneWidget);
+    expect(find.textContaining('永久免费'), findsWidgets);
   });
 }

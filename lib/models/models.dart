@@ -2758,6 +2758,98 @@ class DishStoryBundle {
   }
 }
 
+// ---------- Phase 8: Theme Engine, Entitlements & Privacy-Safe Analytics ----------
+
+class PlusProduct {
+  final String productId;
+  final String plan;
+  final String name;
+  final int durationDays;
+  final String displayPriceCny;
+  final String badge;
+
+  const PlusProduct({
+    required this.productId,
+    required this.plan,
+    required this.name,
+    required this.durationDays,
+    required this.displayPriceCny,
+    this.badge = '',
+  });
+
+  factory PlusProduct.fromJson(Map<String, dynamic> json) {
+    return PlusProduct(
+      productId: (json['product_id'] ?? '').toString(),
+      plan: (json['plan'] ?? '').toString(),
+      name: (json['name'] ?? '').toString(),
+      durationDays: (json['duration_days'] as num?)?.toInt() ?? 31,
+      displayPriceCny: (json['display_price_cny'] ?? '').toString(),
+      badge: (json['badge'] ?? '').toString(),
+    );
+  }
+}
+
+class UserEntitlement {
+  final String plan; // free | plus_monthly | plus_yearly
+  final bool isPlus;
+  final String status; // free | active | expired | revoked
+  final String provider;
+  final DateTime? expiresAt;
+  final int aiDailyQuota;
+  final List<String> unlockedThemeIds;
+
+  const UserEntitlement({
+    this.plan = 'free',
+    this.isPlus = false,
+    this.status = 'free',
+    this.provider = 'none',
+    this.expiresAt,
+    this.aiDailyQuota = 50,
+    this.unlockedThemeIds = const ['retro_bistro', 'warm_wood', 'olive_garden'],
+  });
+
+  bool isThemeUnlocked(String themeId) => unlockedThemeIds.contains(themeId);
+
+  factory UserEntitlement.fromJson(Map<String, dynamic> json) {
+    return UserEntitlement(
+      plan: (json['plan'] ?? 'free').toString(),
+      isPlus: json['is_plus'] == true,
+      status: (json['status'] ?? 'free').toString(),
+      provider: (json['provider'] ?? 'none').toString(),
+      expiresAt: DateTime.tryParse((json['expires_at'] ?? '').toString()),
+      aiDailyQuota: (json['ai_daily_quota'] as num?)?.toInt() ?? 50,
+      unlockedThemeIds: ((json['unlocked_theme_ids'] as List?) ?? const ['retro_bistro', 'warm_wood', 'olive_garden'])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+}
+
+class EntitlementBundle {
+  final UserEntitlement entitlement;
+  final List<PlusProduct> products;
+  final bool billingSandboxEnabled;
+
+  const EntitlementBundle({
+    this.entitlement = const UserEntitlement(),
+    this.products = const [],
+    this.billingSandboxEnabled = false,
+  });
+
+  factory EntitlementBundle.fromJson(Map<String, dynamic> json) {
+    return EntitlementBundle(
+      entitlement: json['entitlement'] is Map
+          ? UserEntitlement.fromJson(Map<String, dynamic>.from(json['entitlement'] as Map))
+          : const UserEntitlement(),
+      products: ((json['products'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => PlusProduct.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      billingSandboxEnabled: json['billing_sandbox_enabled'] == true,
+    );
+  }
+}
+
 String _formatNum(double value) {
   if (value == value.roundToDouble()) {
     return value.toInt().toString();

@@ -16,6 +16,7 @@ class AppState extends ChangeNotifier {
   static const _kSeenDishIds = 'tablekin_seen_dish_ids';
   static const _kThemeMode = 'tablekin_theme_mode';
   static const _kOnboardingDismissed = 'tablekin_onboarding_dismissed';
+  static const _kAnalyticsOptIn = 'tablekin_analytics_opt_in';
 
   final LocalDemoKitchenBackend _demoBackend = LocalDemoKitchenBackend();
   KitchenBackend _backend;
@@ -34,6 +35,7 @@ class AppState extends ChangeNotifier {
   bool showMenuUpdateBadges = true;
   ThemeMode themeMode = ThemeMode.light;
   bool onboardingDismissed = false;
+  bool analyticsOptIn = true;
   final Set<int> _seenDishIds = {};
 
   // Live summary counts for badges
@@ -59,6 +61,7 @@ class AppState extends ChangeNotifier {
     lastKitchenId = prefs.getInt(_kLastKitchenId);
     showMenuUpdateBadges = prefs.getBool(_kShowUpdateBadges) ?? true;
     onboardingDismissed = prefs.getBool(_kOnboardingDismissed) ?? false;
+    analyticsOptIn = prefs.getBool(_kAnalyticsOptIn) ?? true;
     final rawTheme = prefs.getString(_kThemeMode) ?? 'light';
     themeMode = rawTheme == 'dark'
         ? ThemeMode.dark
@@ -241,6 +244,22 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kDinerName, dinerName);
+  }
+
+  Future<void> setAnalyticsOptIn(bool value) async {
+    analyticsOptIn = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kAnalyticsOptIn, value);
+  }
+
+  /// Best-effort privacy-safe funnel telemetry (strictly allowlisted, never uploads recipes or photos).
+  Future<void> trackFunnelEvent(
+    String eventName, {
+    Map<String, dynamic> properties = const {},
+  }) async {
+    if (!analyticsOptIn || !isSignedIn) return;
+    await _backend.trackAnalyticsEvent(eventName, properties: properties);
   }
 
   Future<void> setLastKitchenId(int kitchenId) async {

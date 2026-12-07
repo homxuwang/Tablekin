@@ -11,6 +11,7 @@ import 'auth_screen.dart';
 import 'food_memories_screen.dart';
 import 'friends_social_screen.dart';
 import 'stats_screen.dart';
+import 'theme_plus_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final bool embeddedInTab;
@@ -257,6 +258,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
                   onTap: () => pushCupertino(context, const FriendsSocialScreen()),
                 ),
+                const Divider(indent: 52),
+                ListTile(
+                  leading: const Icon(CupertinoIcons.paintbrush_fill, color: AppColors.primary),
+                  title: const Text('小馆主题与 Tablekin Plus', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('6 套氛围主题预览 · 核心功能永久免费', style: TextStyle(fontSize: 12.5)),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
+                  onTap: () => pushCupertino(context, const ThemePlusScreen()),
+                ),
               ],
             ),
           ),
@@ -314,6 +323,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       value: state.showMenuUpdateBadges,
                       activeTrackColor: AppColors.olive,
                       onChanged: (v) => state.setShowMenuUpdateBadges(v),
+                    ),
+                  ],
+                ),
+                const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('匿名体验改进统计', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                          SizedBox(height: 3),
+                          Text(
+                            '仅记录最小漏斗事件，绝不上传私人菜谱、日记或原始照片',
+                            style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    CupertinoSwitch(
+                      value: state.analyticsOptIn,
+                      activeTrackColor: AppColors.olive,
+                      onChanged: (v) => state.setAnalyticsOptIn(v),
                     ),
                   ],
                 ),

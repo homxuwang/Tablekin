@@ -1640,6 +1640,33 @@ class SupabaseKitchenBackend implements KitchenBackend {
   @override
   Future<String> updateDishStory(int dishId, String story) async => story;
 
+  // Phase 8: Entitlements & Analytics
+  @override
+  Future<EntitlementBundle> fetchEntitlement() async => const EntitlementBundle();
+
+  @override
+  Future<UserEntitlement> verifyPurchaseReceipt({
+    required String platform,
+    required String productId,
+    required String transactionId,
+    String receiptData = '',
+  }) async {
+    throw Exception('billing_provider_not_configured');
+  }
+
+  @override
+  Future<UserEntitlement> restorePurchases() async => const UserEntitlement();
+
+  @override
+  Future<void> trackAnalyticsEvent(
+    String eventName, {
+    Map<String, dynamic> properties = const {},
+    String platform = 'ios',
+  }) async {}
+
+  @override
+  Future<Map<String, int>> fetchMyAnalyticsFunnel() async => const {};
+
   @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

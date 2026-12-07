@@ -15,6 +15,7 @@ import 'members_screen.dart';
 import 'menu_screen.dart';
 import 'prep_shopping_screen.dart';
 import 'stats_screen.dart';
+import 'theme_plus_screen.dart';
 import 'wish_pool_screen.dart';
 
 class ManageScreen extends StatefulWidget {
@@ -444,12 +445,25 @@ class _ManageScreenState extends State<ManageScreen> {
                           },
                         ),
                         const Divider(indent: 56),
-                        if (kitchen?.isOwner == true)
+                        if (kitchen?.isOwner == true) ...[
+                          _navRow(
+                            icon: CupertinoIcons.paintbrush,
+                            title: '小馆主题与氛围',
+                            subtitle: '当前：${KitchenThemePreset.byId(kitchen!.themeId).name} · 切换主题与 Plus 权益',
+                            onTap: () async {
+                              await pushCupertino(
+                                context,
+                                ThemePlusScreen(initialKitchenId: widget.kitchenId),
+                              );
+                              _load();
+                            },
+                          ),
+                          const Divider(indent: 56),
                           _navRow(
                             icon: CupertinoIcons.slider_horizontal_3,
                             title: '资料与可见性',
                             subtitle: AppConfig.enablePublicKitchens
-                                ? '${kitchen!.scopeText} · 名称、简介、封面与公开/私密设置'
+                                ? '${kitchen.scopeText} · 名称、简介、封面与公开/私密设置'
                                 : '亲友共享 · 名称、简介、封面与关联设置',
                             onTap: () async {
                               final res = await pushCupertino(
@@ -462,7 +476,8 @@ class _ManageScreenState extends State<ManageScreen> {
                                 _load();
                               }
                             },
-                          )
+                          ),
+                        ]
                         else
                           ListTile(
                             leading: Container(

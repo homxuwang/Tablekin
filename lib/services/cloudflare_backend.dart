@@ -1810,6 +1810,61 @@ class CloudflareKitchenBackend implements KitchenBackend {
     return (data['story'] ?? story.trim()).toString();
   }
 
+  // ---------- Phase 8: Entitlements & Privacy-Safe Funnel Analytics ----------
+
+  @override
+  Future<EntitlementBundle> fetchEntitlement() async {
+    final data = await _request('GET', '/api/entitlements/me');
+    return EntitlementBundle.fromJson(data);
+  }
+
+  @override
+  Future<UserEntitlement> verifyPurchaseReceipt({
+    required String platform,
+    required String productId,
+    required String transactionId,
+    String receiptData = '',
+  }) async {
+    final data = await _request('POST', '/api/entitlements/verify-receipt', body: {
+      'platform': platform,
+      'productId': productId,
+      'transactionId': transactionId,
+      if (receiptData.isNotEmpty) 'receiptData': receiptData,
+    });
+    return UserEntitlement.fromJson(Map<String, dynamic>.from(data['entitlement'] as Map));
+  }
+
+  @override
+  Future<UserEntitlement> restorePurchases() async {
+    final data = await _request('POST', '/api/entitlements/restore');
+    return UserEntitlement.fromJson(Map<String, dynamic>.from(data['entitlement'] as Map));
+  }
+
+  @override
+  Future<void> trackAnalyticsEvent(
+    String eventName, {
+    Map<String, dynamic> properties = const {},
+    String platform = 'ios',
+  }) async {
+    try {
+      await _request('POST', '/api/analytics/events', body: {
+        'eventName': eventName,
+        'properties': properties,
+        'platform': platform,
+        'appVersion': '2.0.0',
+      });
+    } catch (_) {
+      // Telemetry is strictly best-effort and never breaks UX.
+    }
+  }
+
+  @override
+  Future<Map<String, int>> fetchMyAnalyticsFunnel() async {
+    final data = await _request('GET', '/api/analytics/funnel');
+    final raw = data['events'] is Map ? Map<String, dynamic>.from(data['events'] as Map) : const <String, dynamic>{};
+    return {for (final e in raw.entries) e.key: (e.value as num?)?.toInt() ?? 0};
+  }
+
   @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }
