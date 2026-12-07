@@ -96,6 +96,11 @@ const Map<String, String> _rpcErrors = {
   'meal_event_not_confirmed': '请先敲定饭局最终菜单',
   'meal_menu_items_required': '请至少保留一道最终菜品',
   'task_title_required': '请填写分工任务内容',
+  'memory_title_required': '请先给这段餐桌回忆起个标题',
+  'memory_not_found': '找不到这条美食回忆',
+  'memory_already_exists_private': '对方已经为这一顿创建了仅自己可见的私密回忆',
+  'note_content_required': '请先写一句留言再发送',
+  'invalid_image_path': '图片路径无效或没有权限',
 };
 
 String friendlyError(Object error) {

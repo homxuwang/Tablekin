@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
+import 'food_memories_screen.dart';
 import 'menu_screen.dart';
 
 class OrderDetailScreen extends StatefulWidget {
@@ -302,6 +303,19 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                         () => state.backend.cancelOrder(order.id),
                                         '已撤销点单',
                                       ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          if (order.status == 'done') ...[
+                            PrimaryPillButton(
+                              label: '沉淀为美食回忆',
+                              icon: CupertinoIcons.book_fill,
+                              onPressed: () => showCaptureMemorySheet(
+                                context,
+                                orderId: order.id,
+                                defaultTitle: '${order.kitchenName.isNotEmpty ? order.kitchenName : '私房小馆'}的一顿饭',
+                                defaultStory: order.note,
+                              ),
                             ),
                             const SizedBox(height: 10),
                           ],

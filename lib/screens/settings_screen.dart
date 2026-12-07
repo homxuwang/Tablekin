@@ -8,6 +8,8 @@ import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import 'auth_screen.dart';
+import 'food_memories_screen.dart';
+import 'friends_social_screen.dart';
 import 'stats_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -218,6 +220,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onPressed: () => pushCupertino(context, const AuthScreen()),
                     child: const Text('去登录', style: TextStyle(color: Colors.white, fontSize: 13)),
                   ),
+              ],
+            ),
+          ),
+
+          const SectionHeader(title: '美食生活与社交'),
+          AppCard(
+            padding: EdgeInsets.zero,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(CupertinoIcons.book_fill, color: AppColors.accent),
+                  title: const Text('美食回忆录', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('时间轴、用餐日历、照片墙与隐私控制', style: TextStyle(fontSize: 12.5)),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
+                  onTap: () => pushCupertino(context, const FoodMemoriesScreen()),
+                ),
+                const Divider(indent: 52),
+                ListTile(
+                  leading: const Icon(CupertinoIcons.sparkles, color: AppColors.amber),
+                  title: const Text('月度 / 年度回忆分享卡', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('生成真实餐桌统计复古 PNG 卡片', style: TextStyle(fontSize: 12.5)),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
+                  onTap: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.transparent,
+                    builder: (_) => const MemoryShareCardSheet(),
+                  ),
+                ),
+                const Divider(indent: 52),
+                ListTile(
+                  leading: const Icon(CupertinoIcons.person_2_fill, color: AppColors.olive),
+                  title: const Text('好友与请客邀请函', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  subtitle: const Text('专属好友码、串门与收藏夹', style: TextStyle(fontSize: 12.5)),
+                  trailing: const Icon(CupertinoIcons.chevron_right, size: 16, color: AppColors.textMuted),
+                  onTap: () => pushCupertino(context, const FriendsSocialScreen()),
+                ),
               ],
             ),
           ),

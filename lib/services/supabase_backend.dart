@@ -1537,6 +1537,109 @@ class SupabaseKitchenBackend implements KitchenBackend {
   @override
   Future<void> deleteMealTask(int eventId, int taskId) async {}
 
+  // Phase 7: Food Memoir & Dining Life Log (requires unified Cloudflare backend)
+  @override
+  Future<String> uploadMemoryImage(Uint8List bytes, String filename) => uploadDishImage(bytes, filename);
+
+  @override
+  Future<List<MealMemory>> fetchMemories({
+    int? kitchenId,
+    int? dishId,
+    String? participantId,
+    String? month,
+    String? year,
+    String scope = 'all',
+  }) async => const [];
+
+  @override
+  Future<MealMemory> fetchMemoryDetail(int memoryId) async {
+    throw Exception('美食回忆录需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<MealMemory> createMemory({
+    required String title,
+    String story = '',
+    String mood = '',
+    required String memoryDate,
+    int? kitchenId,
+    String visibility = 'private',
+    List<MemoryDishItem> dishes = const [],
+    List<MemoryParticipant> participants = const [],
+    List<String> photoPaths = const [],
+  }) async {
+    throw Exception('美食回忆录需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<MemoryCaptureResult> captureMemoryFromOrder(
+    int orderId, {
+    String? title,
+    String story = '',
+    String mood = '',
+    String visibility = 'private',
+  }) async {
+    throw Exception('美食回忆录需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<MemoryCaptureResult> captureMemoryFromMealEvent(
+    int eventId, {
+    String? title,
+    String story = '',
+    String mood = '',
+    String visibility = 'private',
+  }) async {
+    throw Exception('美食回忆录需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<MealMemory> updateMemory(
+    int memoryId, {
+    String? title,
+    String? story,
+    String? mood,
+    String? memoryDate,
+    String? visibility,
+  }) async {
+    throw Exception('美食回忆录需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> deleteMemory(int memoryId) async {}
+
+  @override
+  Future<MemoryPhoto> addMemoryPhoto(
+    int memoryId, {
+    required String imagePath,
+    String caption = '',
+    int? dishId,
+  }) async {
+    throw Exception('美食回忆录需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> deleteMemoryPhoto(int memoryId, int photoId) async {}
+
+  @override
+  Future<MemoryNote> addMemoryNote(int memoryId, String content) async {
+    throw Exception('美食回忆录需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> deleteMemoryNote(int memoryId, int noteId) async {}
+
+  @override
+  Future<MemorySummary> fetchMemorySummary({required String year, String? month}) async =>
+      MemorySummary(year: year, month: month, periodLabel: month != null ? '$year年$month月' : '$year年度');
+
+  @override
+  Future<DishStoryBundle> fetchDishStory(int dishId) async =>
+      DishStoryBundle(dishId: dishId, dishName: '');
+
+  @override
+  Future<String> updateDishStory(int dishId, String story) async => story;
+
   @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

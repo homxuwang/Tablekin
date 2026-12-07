@@ -377,6 +377,7 @@ class Dish {
   final int? categoryId;
   final String name;
   final String description;
+  final String story;
   final String recipe;
   final String? imagePath;
   final List<String> imagePaths;
@@ -396,6 +397,7 @@ class Dish {
     this.categoryId,
     required this.name,
     this.description = '',
+    this.story = '',
     this.recipe = '',
     this.imagePath,
     this.imagePaths = const [],
@@ -438,6 +440,7 @@ class Dish {
     bool clearCategory = false,
     String? name,
     String? description,
+    String? story,
     String? recipe,
     String? imagePath,
     List<String>? imagePaths,
@@ -457,6 +460,7 @@ class Dish {
       categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
       name: name ?? this.name,
       description: description ?? this.description,
+      story: story ?? this.story,
       recipe: recipe ?? this.recipe,
       imagePath: imagePath ?? this.imagePath,
       imagePaths: imagePaths ?? this.imagePaths,
@@ -493,6 +497,7 @@ class Dish {
       categoryId: (json['category_id'] as num?)?.toInt(),
       name: (json['name'] ?? '').toString(),
       description: (json['description'] ?? '').toString(),
+      story: (json['story'] ?? '').toString(),
       recipe: (json['recipe'] ?? '').toString(),
       imagePath: rawPaths.isNotEmpty ? rawPaths.first : null,
       imagePaths: rawPaths,
@@ -2349,6 +2354,406 @@ class MealEventDetail {
           .toList(),
       reservedCount: (json['reserved_count'] as num?)?.toInt() ?? 0,
       shoppingAdded: (json['shopping_added'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+// ---------- Phase 7: Food Memoir & Dining Life Log Models ----------
+
+class MemoryDishItem {
+  final int id;
+  final int memoryId;
+  final int? dishId;
+  final String dishName;
+  final double? rating;
+  final String note;
+
+  const MemoryDishItem({
+    this.id = 0,
+    this.memoryId = 0,
+    this.dishId,
+    required this.dishName,
+    this.rating,
+    this.note = '',
+  });
+
+  Map<String, dynamic> toCreateJson() => {
+        if (dishId != null) 'dishId': dishId,
+        'dishName': dishName,
+        if (rating != null) 'rating': rating,
+        if (note.isNotEmpty) 'note': note,
+      };
+
+  factory MemoryDishItem.fromJson(Map<String, dynamic> json) {
+    return MemoryDishItem(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      memoryId: (json['memory_id'] as num?)?.toInt() ?? 0,
+      dishId: (json['dish_id'] as num?)?.toInt(),
+      dishName: (json['dish_name'] ?? '').toString(),
+      rating: (json['rating'] as num?)?.toDouble(),
+      note: (json['note'] ?? '').toString(),
+    );
+  }
+}
+
+class MemoryParticipant {
+  final int id;
+  final int memoryId;
+  final String? userId;
+  final String displayName;
+  final String role; // host | diner
+
+  const MemoryParticipant({
+    this.id = 0,
+    this.memoryId = 0,
+    this.userId,
+    required this.displayName,
+    this.role = 'diner',
+  });
+
+  Map<String, dynamic> toCreateJson() => {
+        if (userId != null) 'userId': userId,
+        'displayName': displayName,
+        'role': role,
+      };
+
+  factory MemoryParticipant.fromJson(Map<String, dynamic> json) {
+    return MemoryParticipant(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      memoryId: (json['memory_id'] as num?)?.toInt() ?? 0,
+      userId: json['user_id']?.toString(),
+      displayName: (json['display_name'] ?? '朋友').toString(),
+      role: (json['role'] ?? 'diner').toString(),
+    );
+  }
+}
+
+class MemoryPhoto {
+  final int id;
+  final int memoryId;
+  final String uploaderId;
+  final String uploaderName;
+  final String imagePath;
+  final String caption;
+  final int? dishId;
+  final DateTime createdAt;
+
+  const MemoryPhoto({
+    required this.id,
+    required this.memoryId,
+    required this.uploaderId,
+    this.uploaderName = '朋友',
+    required this.imagePath,
+    this.caption = '',
+    this.dishId,
+    required this.createdAt,
+  });
+
+  factory MemoryPhoto.fromJson(Map<String, dynamic> json) {
+    return MemoryPhoto(
+      id: (json['id'] as num).toInt(),
+      memoryId: (json['memory_id'] as num?)?.toInt() ?? 0,
+      uploaderId: (json['uploader_id'] ?? '').toString(),
+      uploaderName: (json['uploader_name'] ?? '朋友').toString(),
+      imagePath: (json['image_path'] ?? '').toString(),
+      caption: (json['caption'] ?? '').toString(),
+      dishId: (json['dish_id'] as num?)?.toInt(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+}
+
+class MemoryNote {
+  final int id;
+  final int memoryId;
+  final String authorId;
+  final String authorName;
+  final String content;
+  final DateTime createdAt;
+
+  const MemoryNote({
+    required this.id,
+    required this.memoryId,
+    required this.authorId,
+    this.authorName = '朋友',
+    required this.content,
+    required this.createdAt,
+  });
+
+  factory MemoryNote.fromJson(Map<String, dynamic> json) {
+    return MemoryNote(
+      id: (json['id'] as num).toInt(),
+      memoryId: (json['memory_id'] as num?)?.toInt() ?? 0,
+      authorId: (json['author_id'] ?? '').toString(),
+      authorName: (json['author_name'] ?? '朋友').toString(),
+      content: (json['content'] ?? '').toString(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+}
+
+class MealMemory {
+  final int id;
+  final String authorId;
+  final String authorName;
+  final int? kitchenId;
+  final String kitchenName;
+  final int? orderId;
+  final int? mealEventId;
+  final String title;
+  final String story;
+  final String mood;
+  final String memoryDate;
+  final String visibility; // private | participants | friends
+  final bool isAuthor;
+  final bool canContribute;
+  final List<MemoryDishItem> dishes;
+  final List<MemoryParticipant> participants;
+  final List<MemoryPhoto> photos;
+  final List<MemoryNote> notes;
+  final DateTime createdAt;
+
+  const MealMemory({
+    required this.id,
+    required this.authorId,
+    this.authorName = '我',
+    this.kitchenId,
+    this.kitchenName = '',
+    this.orderId,
+    this.mealEventId,
+    required this.title,
+    this.story = '',
+    this.mood = '',
+    required this.memoryDate,
+    this.visibility = 'private',
+    this.isAuthor = true,
+    this.canContribute = true,
+    this.dishes = const [],
+    this.participants = const [],
+    this.photos = const [],
+    this.notes = const [],
+    required this.createdAt,
+  });
+
+  String get visibilityLabel {
+    switch (visibility) {
+      case 'participants':
+        return '同桌可见';
+      case 'friends':
+        return '好友可见';
+      default:
+        return '仅自己可见';
+    }
+  }
+
+  factory MealMemory.fromJson(Map<String, dynamic> json) {
+    return MealMemory(
+      id: (json['id'] as num).toInt(),
+      authorId: (json['author_id'] ?? '').toString(),
+      authorName: (json['author_name'] ?? '朋友').toString(),
+      kitchenId: (json['kitchen_id'] as num?)?.toInt(),
+      kitchenName: (json['kitchen_name'] ?? '').toString(),
+      orderId: (json['order_id'] as num?)?.toInt(),
+      mealEventId: (json['meal_event_id'] as num?)?.toInt(),
+      title: (json['title'] ?? '').toString(),
+      story: (json['story'] ?? '').toString(),
+      mood: (json['mood'] ?? '').toString(),
+      memoryDate: (json['memory_date'] ?? '').toString(),
+      visibility: (json['visibility'] ?? 'private').toString(),
+      isAuthor: json['is_author'] == true,
+      canContribute: json['can_contribute'] != false,
+      dishes: ((json['dishes'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MemoryDishItem.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      participants: ((json['participants'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MemoryParticipant.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      photos: ((json['photos'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MemoryPhoto.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      notes: ((json['notes'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MemoryNote.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ?? DateTime.now(),
+    );
+  }
+}
+
+class MemoryCaptureResult {
+  final MealMemory memory;
+  final bool alreadyExists;
+
+  const MemoryCaptureResult({required this.memory, this.alreadyExists = false});
+}
+
+class MemoryCountRank {
+  final int? id;
+  final String? userId;
+  final String name;
+  final int count;
+
+  const MemoryCountRank({this.id, this.userId, required this.name, required this.count});
+}
+
+class MemorySummary {
+  final String year;
+  final String? month;
+  final String periodLabel;
+  final int totalMeals;
+  final int totalPhotos;
+  final int totalNotes;
+  final int uniqueDishesCount;
+  final List<MemoryCountRank> topDishes;
+  final List<MemoryCountRank> topCompanions;
+  final List<MemoryCountRank> topMoods;
+  final List<MemoryCountRank> kitchenBreakdown;
+  final List<String> activeDays;
+
+  const MemorySummary({
+    required this.year,
+    this.month,
+    required this.periodLabel,
+    this.totalMeals = 0,
+    this.totalPhotos = 0,
+    this.totalNotes = 0,
+    this.uniqueDishesCount = 0,
+    this.topDishes = const [],
+    this.topCompanions = const [],
+    this.topMoods = const [],
+    this.kitchenBreakdown = const [],
+    this.activeDays = const [],
+  });
+
+  factory MemorySummary.fromJson(Map<String, dynamic> json) {
+    return MemorySummary(
+      year: (json['year'] ?? '').toString(),
+      month: json['month']?.toString(),
+      periodLabel: (json['period_label'] ?? '').toString(),
+      totalMeals: (json['total_meals'] as num?)?.toInt() ?? 0,
+      totalPhotos: (json['total_photos'] as num?)?.toInt() ?? 0,
+      totalNotes: (json['total_notes'] as num?)?.toInt() ?? 0,
+      uniqueDishesCount: (json['unique_dishes_count'] as num?)?.toInt() ?? 0,
+      topDishes: ((json['top_dishes'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MemoryCountRank(
+                id: (e['dish_id'] as num?)?.toInt(),
+                name: (e['dish_name'] ?? '').toString(),
+                count: (e['count'] as num?)?.toInt() ?? 0,
+              ))
+          .toList(),
+      topCompanions: ((json['top_companions'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MemoryCountRank(
+                userId: e['user_id']?.toString(),
+                name: (e['display_name'] ?? '').toString(),
+                count: (e['count'] as num?)?.toInt() ?? 0,
+              ))
+          .toList(),
+      topMoods: ((json['top_moods'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MemoryCountRank(
+                name: (e['mood'] ?? '').toString(),
+                count: (e['count'] as num?)?.toInt() ?? 0,
+              ))
+          .toList(),
+      kitchenBreakdown: ((json['kitchen_breakdown'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => MemoryCountRank(
+                id: (e['kitchen_id'] as num?)?.toInt(),
+                name: (e['kitchen_name'] ?? '').toString(),
+                count: (e['count'] as num?)?.toInt() ?? 0,
+              ))
+          .toList(),
+      activeDays: ((json['active_days'] as List?) ?? const []).map((e) => e.toString()).toList(),
+    );
+  }
+}
+
+class DishHistoryEntry {
+  final int memoryId;
+  final String title;
+  final String memoryDate;
+  final String mood;
+  final String story;
+  final String dishNote;
+  final double? dishRating;
+  final List<String> participantNames;
+  final List<String> photoPaths;
+  final String visibility;
+
+  const DishHistoryEntry({
+    required this.memoryId,
+    required this.title,
+    required this.memoryDate,
+    this.mood = '',
+    this.story = '',
+    this.dishNote = '',
+    this.dishRating,
+    this.participantNames = const [],
+    this.photoPaths = const [],
+    this.visibility = 'private',
+  });
+
+  factory DishHistoryEntry.fromJson(Map<String, dynamic> json) {
+    return DishHistoryEntry(
+      memoryId: (json['memory_id'] as num).toInt(),
+      title: (json['title'] ?? '').toString(),
+      memoryDate: (json['memory_date'] ?? '').toString(),
+      mood: (json['mood'] ?? '').toString(),
+      story: (json['story'] ?? '').toString(),
+      dishNote: (json['dish_note'] ?? '').toString(),
+      dishRating: (json['dish_rating'] as num?)?.toDouble(),
+      participantNames: ((json['participant_names'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      photoPaths: ((json['photo_paths'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      visibility: (json['visibility'] ?? 'private').toString(),
+    );
+  }
+}
+
+class DishStoryBundle {
+  final int dishId;
+  final String dishName;
+  final String story;
+  final int cookedOrderCount;
+  final int memoryCount;
+  final double avgRating;
+  final int ratingCount;
+  final String? lastCookedDate;
+  final List<String> photoPaths;
+  final List<DishHistoryEntry> history;
+
+  const DishStoryBundle({
+    required this.dishId,
+    required this.dishName,
+    this.story = '',
+    this.cookedOrderCount = 0,
+    this.memoryCount = 0,
+    this.avgRating = 0,
+    this.ratingCount = 0,
+    this.lastCookedDate,
+    this.photoPaths = const [],
+    this.history = const [],
+  });
+
+  factory DishStoryBundle.fromJson(Map<String, dynamic> json) {
+    return DishStoryBundle(
+      dishId: (json['dish_id'] as num).toInt(),
+      dishName: (json['dish_name'] ?? '').toString(),
+      story: (json['story'] ?? '').toString(),
+      cookedOrderCount: (json['cooked_order_count'] as num?)?.toInt() ?? 0,
+      memoryCount: (json['memory_count'] as num?)?.toInt() ?? 0,
+      avgRating: (json['avg_rating'] as num?)?.toDouble() ?? 0,
+      ratingCount: (json['rating_count'] as num?)?.toInt() ?? 0,
+      lastCookedDate: json['last_cooked_date']?.toString(),
+      photoPaths: ((json['photo_paths'] as List?) ?? const []).map((e) => e.toString()).toList(),
+      history: ((json['history'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => DishHistoryEntry.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
     );
   }
 }

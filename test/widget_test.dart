@@ -7,6 +7,8 @@ import 'package:tablekin/main.dart';
 import 'package:tablekin/models/models.dart';
 import 'package:tablekin/screens/ai_menu_wizard_screen.dart';
 import 'package:tablekin/screens/auth_screen.dart';
+import 'package:tablekin/screens/dish_detail_screen.dart';
+import 'package:tablekin/screens/food_memories_screen.dart';
 import 'package:tablekin/screens/friends_social_screen.dart';
 import 'package:tablekin/screens/meal_events_screen.dart';
 import 'package:tablekin/screens/menu_screen.dart';
@@ -644,6 +646,48 @@ void main() {
       final completed = await backend.fetchMealEventDetail(created.event.id);
       expect(completed.event.isCompleted, true);
     });
+
+    test('Phase 7 food memories: default-private capture, idempotency, collaborative photo/note, dish story, and summary', () async {
+      final backend = LocalDemoKitchenBackend();
+
+      final initialMems = await backend.fetchMemories();
+      expect(initialMems.length, greaterThanOrEqualTo(2));
+
+      // Capture from seeded meal event 951 -> defaults to 'private'
+      final cap1 = await backend.captureMemoryFromMealEvent(951, story: '大伙一起烤肉聊天');
+      expect(cap1.alreadyExists, false);
+      expect(cap1.memory.visibility, 'private');
+
+      // Idempotent second capture returns same memory
+      final cap2 = await backend.captureMemoryFromMealEvent(951);
+      expect(cap2.alreadyExists, true);
+      expect(cap2.memory.id, cap1.memory.id);
+
+      // Update visibility -> participants & add collaborative photo + note
+      final updated = await backend.updateMemory(cap1.memory.id, visibility: 'participants');
+      expect(updated.visibility, 'participants');
+
+      final imgPath = await backend.uploadMemoryImage(Uint8List.fromList([137, 80, 78, 71]), 'dinner.png');
+      final ph = await backend.addMemoryPhoto(cap1.memory.id, imagePath: imgPath, caption: '开饭大合照', dishId: 101);
+      expect(ph.caption, '开饭大合照');
+
+      final note = await backend.addMemoryNote(cap1.memory.id, '下次还来蹭饭！');
+      expect(note.content, '下次还来蹭饭！');
+
+      // Dish story & real stats
+      await backend.updateDishStory(101, '焦糖冰糖小火慢炖，香气四溢');
+      final dishStory = await backend.fetchDishStory(101);
+      expect(dishStory.story, '焦糖冰糖小火慢炖，香气四溢');
+      expect(dishStory.memoryCount, greaterThanOrEqualTo(2));
+      expect(dishStory.photoPaths.contains(imgPath), true);
+
+      // Annual summary computes real stats
+      final year = todayDateString().substring(0, 4);
+      final summary = await backend.fetchMemorySummary(year: year);
+      expect(summary.totalMeals, greaterThanOrEqualTo(3));
+      expect(summary.totalPhotos, greaterThanOrEqualTo(1));
+      expect(summary.topDishes.isNotEmpty, true);
+    });
   });
 
   testWidgets('TablekinApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
@@ -857,5 +901,76 @@ void main() {
     expect(find.textContaining('共同选菜与投票'), findsOneWidget);
     expect(find.textContaining('聚餐分工带菜'), findsOneWidget);
     expect(find.text('主厨敲定最终菜单与份数'), findsOneWidget);
+  });
+
+  testWidgets('Phase 7 FoodMemoriesScreen, Detail, ShareCard, and DishDetail story render cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const FoodMemoriesScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('美食回忆录'), findsOneWidget);
+    expect(find.text('时间轴'), findsOneWidget);
+    expect(find.text('用餐日历'), findsOneWidget);
+    expect(find.text('照片墙'), findsOneWidget);
+    expect(find.text('雨夜的一锅红烧排骨'), findsOneWidget);
+
+    await tester.tap(find.text('用餐日历'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('天有记录'), findsOneWidget);
+
+    await tester.tap(find.text('照片墙'));
+    await tester.pumpAndSettle();
+    expect(find.text('照片墙还是空的'), findsOneWidget);
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const FoodMemoryDetailScreen(memoryId: 1001),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('当晚菜单'), findsOneWidget);
+    expect(find.textContaining('餐桌相册'), findsOneWidget);
+    expect(find.textContaining('同桌留言'), findsOneWidget);
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(body: MemoryShareCardSheet()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('餐桌回忆分享卡'), findsOneWidget);
+    expect(find.text('保存 / 分享高清 PNG 回忆卡'), findsOneWidget);
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const DishDetailScreen(dishId: 101, canEdit: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('菜品故事与制作记录'), 200);
+    expect(find.text('菜品故事与制作记录'), findsOneWidget);
   });
 }

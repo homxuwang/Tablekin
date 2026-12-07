@@ -376,6 +376,64 @@ abstract class KitchenBackend {
   Future<void> toggleMealTaskDone(int eventId, int taskId);
   Future<void> deleteMealTask(int eventId, int taskId);
 
+  // Phase 7: Food Memoir & Dining Life Log
+  Future<String> uploadMemoryImage(Uint8List bytes, String filename);
+  Future<List<MealMemory>> fetchMemories({
+    int? kitchenId,
+    int? dishId,
+    String? participantId,
+    String? month,
+    String? year,
+    String scope = 'all',
+  });
+  Future<MealMemory> fetchMemoryDetail(int memoryId);
+  Future<MealMemory> createMemory({
+    required String title,
+    String story = '',
+    String mood = '',
+    required String memoryDate,
+    int? kitchenId,
+    String visibility = 'private',
+    List<MemoryDishItem> dishes = const [],
+    List<MemoryParticipant> participants = const [],
+    List<String> photoPaths = const [],
+  });
+  Future<MemoryCaptureResult> captureMemoryFromOrder(
+    int orderId, {
+    String? title,
+    String story = '',
+    String mood = '',
+    String visibility = 'private',
+  });
+  Future<MemoryCaptureResult> captureMemoryFromMealEvent(
+    int eventId, {
+    String? title,
+    String story = '',
+    String mood = '',
+    String visibility = 'private',
+  });
+  Future<MealMemory> updateMemory(
+    int memoryId, {
+    String? title,
+    String? story,
+    String? mood,
+    String? memoryDate,
+    String? visibility,
+  });
+  Future<void> deleteMemory(int memoryId);
+  Future<MemoryPhoto> addMemoryPhoto(
+    int memoryId, {
+    required String imagePath,
+    String caption = '',
+    int? dishId,
+  });
+  Future<void> deleteMemoryPhoto(int memoryId, int photoId);
+  Future<MemoryNote> addMemoryNote(int memoryId, String content);
+  Future<void> deleteMemoryNote(int memoryId, int noteId);
+  Future<MemorySummary> fetchMemorySummary({required String year, String? month});
+  Future<DishStoryBundle> fetchDishStory(int dishId);
+  Future<String> updateDishStory(int dishId, String story);
+
   /// Demo-only helper to simulate a friend placing an order to your kitchen.
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

@@ -1,9 +1,9 @@
 # Tablekin 2.0 开发进度追踪（PROGRESS）
 
 - **最后更新**：2026-12-07
-- **当前阶段**：Phase 6 开发与自动化测试已完成，等待验收确认后推送并进入 Phase 7
+- **当前阶段**：Phase 7 开发与自动化测试已完成，等待验收确认后推送并进入 Phase 8
 
-## 阶段进度表（7 / 9）
+## 阶段进度表（8 / 9）
 
 | 阶段 | 名称 | 优先级 | 状态 | 验收状态 | 备注 |
 | --- | --- | --- | --- | --- | --- |
@@ -13,8 +13,8 @@
 | Phase 3 | AI 极速创建菜单 | P0 | **已完成** | 已推 `origin/ios` (`ca93f4c`) | 见 [PHASE3_REPORT.md](./PHASE3_REPORT.md) |
 | Phase 4 | 轻量化库存、智能备菜与采购 | P1 | **已完成** | 已推 `origin/ios` (`5ac5e97`) | 见 [PHASE4_REPORT.md](./PHASE4_REPORT.md) |
 | Phase 5 | 好友厨房与熟人美食互动 | P1 | **已完成** | 已推 `origin/ios` (`83f0c85`) | 见 [PHASE5_REPORT.md](./PHASE5_REPORT.md) |
-| Phase 6 | 多人饭局与聚餐协作 | P1 | **已完成** | 待人工验收 | 见 [PHASE6_REPORT.md](./PHASE6_REPORT.md)；后端 14/14 + Flutter 23/23 通过 |
-| Phase 7 | 美食回忆录与生活记录 | P2 | 未开始 | — | 依赖 Phase 5 & 6 |
+| Phase 6 | 多人饭局与聚餐协作 | P1 | **已完成** | 已推 `origin/ios` (`c274a3b`) | 见 [PHASE6_REPORT.md](./PHASE6_REPORT.md) |
+| Phase 7 | 美食回忆录与生活记录 | P2 | **已完成** | 待人工验收 | 见 [PHASE7_REPORT.md](./PHASE7_REPORT.md)；后端 15/15 + Flutter 25/25 通过 |
 | Phase 8 | 个性化主题、商业化与运营 | P2 | 未开始 | — | 待核心留存验证后启动 |
 
 ---
@@ -55,4 +55,10 @@
 - 新增 D1 增量迁移 `0007_phase6_meal_events.sql`（`orders.meal_event_id` 唯一部分索引、`meal_events`、`meal_participants`、`meal_candidate_dishes`、`meal_votes`、`meal_menu_items`、`meal_tasks`）。
 - 落地独立多人饭局状态机、邀请码加入、RSVP 与忌口备注、共同选菜与投票、主厨敲定最终菜单（原子 `confirming` 锁 + 唯一关联单 + 复用 Phase 4 库存预留与采购清单 + `409` 幂等防重扣）、结束核销与取消释放、以及无付款/无 AA 的聚餐分工带菜体系。
 - 新增 Flutter `MealEventsScreen` 与 `MealEventDetailScreen`，并接入首页动态卡片与点单页顶栏入口。
-- 测试结果：`tsc --noEmit` 0 错误、后端测试 **14/14 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **23/23 通过**。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **14/14 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **23/23 通过**；已推送至 `origin/ios` (`c274a3b`)。
+
+### Phase 7（2026-12-07）
+- 新增 D1 增量迁移 `0008_phase7_food_memories.sql`（`dishes.story`、`meal_memories` 含订单/饭局部分唯一索引与默认 `private`、`memory_dishes`、`memory_participants`、`memory_photos`、`memory_notes`）。
+- 落地严格默认私密与细粒度可见性控制（`private` / `participants` / `friends` + 拉黑即时收回 + R2 路径归属校验）、订单/饭局一键幂等沉淀回忆、同桌共同传图与留言、菜品故事与真实制作历史、以及真实聚合月度/年度统计接口。
+- 新增 Flutter `FoodMemoriesScreen`（时间轴/用餐日历/照片墙 + 筛选）、`FoodMemoryDetailScreen`、`MemoryShareCardSheet`（月度/年度 3x PNG 复古分享卡），并接入菜品详情、订单详情、饭局详情与「我的」页面。
+- 测试结果：`tsc --noEmit` 0 错误、后端测试 **15/15 通过**、`flutter analyze` 0 Error / 0 Warning、`flutter test` **25/25 通过**。

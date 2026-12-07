@@ -200,6 +200,7 @@ function mapDishRow(row: Record<string, unknown>, options?: { includePrivateReci
     category_id: row.category_id != null ? Number(row.category_id) : null,
     name: String(row.name ?? ''),
     description: String(row.description ?? ''),
+    story: String(row.story ?? ''),
     recipe: canSeeRecipe ? String(row.recipe ?? '') : '',
     image_path: paths[0] ?? null,
     image_paths: paths,
@@ -2614,6 +2615,7 @@ app.patch('/api/dishes/:id', async (c) => {
     clearCategory?: boolean;
     name?: string;
     description?: string;
+    story?: string;
     recipe?: string;
     imagePaths?: string[];
     tags?: string[];
@@ -2636,7 +2638,7 @@ app.patch('/api/dishes/:id', async (c) => {
 
   await c.env.DB.prepare(
     `UPDATE dishes SET
-      category_id = ?, name = ?, description = ?, recipe = ?,
+      category_id = ?, name = ?, description = ?, story = ?, recipe = ?,
       image_path = ?, image_paths = ?, tags = ?,
       is_public = ?, is_recipe_public = ?, is_available = ?, is_signature = ?, prep_status = ?, updated_at = ?
      WHERE id = ?`,
@@ -2645,6 +2647,7 @@ app.patch('/api/dishes/:id', async (c) => {
       categoryId ?? null,
       body.name !== undefined ? body.name.trim() : String(existing.name),
       body.description !== undefined ? body.description.trim() : String(existing.description ?? ''),
+      body.story !== undefined ? body.story.trim().slice(0, 1000) : String(existing.story ?? ''),
       body.recipe !== undefined ? body.recipe.trim() : String(existing.recipe ?? ''),
       imagePaths[0] ?? null,
       JSON.stringify(imagePaths),
@@ -2729,7 +2732,8 @@ app.post('/api/kitchens/:id/reorder', async (c) => {
 
 app.post('/api/images/upload', async (c) => {
   const uid = c.get('userId');
-  const kind = c.req.query('kind') === 'kitchen' ? 'kitchens' : 'dishes';
+  const rawKind = c.req.query('kind');
+  const kind = rawKind === 'kitchen' ? 'kitchens' : rawKind === 'memory' ? 'memories' : 'dishes';
   const rawName = (c.req.query('filename') ?? 'image.jpg').replace(/[^a-zA-Z0-9._-]/g, '');
   const ext = rawName.includes('.') ? rawName.split('.').pop()!.toLowerCase() : 'jpg';
   const safeExt = ['jpg', 'jpeg', 'png', 'webp', 'heic'].includes(ext) ? ext : 'jpg';
@@ -7566,6 +7570,1032 @@ app.delete('/api/meal-events/:id/tasks/:taskId', async (c) => {
 
   await c.env.DB.prepare('DELETE FROM meal_tasks WHERE id = ?').bind(taskId).run();
   return c.json({ ok: true });
+});
+
+// ============================================================================
+// Phase 7: Food Memoir & Dining Life Log (美食回忆录与生活记录)
+// ============================================================================
+
+const VALID_MEMORY_VISIBILITIES = new Set(['private', 'participants', 'friends']);
+
+function normalizeMemoryVisibility(raw: unknown): 'private' | 'participants' | 'friends' {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s === 'participants') return 'participants';
+  if (s === 'friends') return 'friends';
+  return 'private';
+}
+
+async function getMemoryAccess(
+  db: D1Database,
+  memory: { id: number; author_id: string; visibility: string },
+  uid: string,
+): Promise<{ canView: boolean; isAuthor: boolean; isParticipant: boolean; canContribute: boolean }> {
+  if (memory.author_id === uid) {
+    return { canView: true, isAuthor: true, isParticipant: true, canContribute: true };
+  }
+  if (await isBlockedBetween(db, uid, memory.author_id)) {
+    return { canView: false, isAuthor: false, isParticipant: false, canContribute: false };
+  }
+  const vis = normalizeMemoryVisibility(memory.visibility);
+  if (vis === 'private') {
+    return { canView: false, isAuthor: false, isParticipant: false, canContribute: false };
+  }
+  const part = await db
+    .prepare('SELECT id FROM memory_participants WHERE memory_id = ? AND user_id = ?')
+    .bind(memory.id, uid)
+    .first<{ id: number }>();
+  const isParticipant = Boolean(part);
+  if (vis === 'participants') {
+    return {
+      canView: isParticipant,
+      isAuthor: false,
+      isParticipant,
+      canContribute: isParticipant,
+    };
+  }
+  // vis === 'friends'
+  const friend = isParticipant ? true : await areFriends(db, uid, memory.author_id);
+  return {
+    canView: friend,
+    isAuthor: false,
+    isParticipant,
+    canContribute: friend,
+  };
+}
+
+async function hydrateMemories(
+  db: D1Database,
+  rows: Record<string, unknown>[],
+  uid: string,
+) {
+  if (rows.length === 0) return [];
+  const memIds = rows.map((r) => Number(r.id));
+  const ph = memIds.map(() => '?').join(',');
+
+  const kitchenIds = Array.from(
+    new Set(rows.map((r) => (r.kitchen_id != null ? Number(r.kitchen_id) : 0)).filter((id) => id > 0)),
+  );
+  const authorIds = Array.from(new Set(rows.map((r) => String(r.author_id ?? '')).filter(Boolean)));
+
+  const [kitchenRows, authorRows, dishRows, partRows, photoRows, noteRows] = await Promise.all([
+    kitchenIds.length > 0
+      ? db
+          .prepare(`SELECT id, name FROM kitchens WHERE id IN (${kitchenIds.map(() => '?').join(',')})`)
+          .bind(...kitchenIds)
+          .all<{ id: number; name: string }>()
+      : Promise.resolve({ results: [] as { id: number; name: string }[] }),
+    authorIds.length > 0
+      ? db
+          .prepare(`SELECT id, display_name FROM users WHERE id IN (${authorIds.map(() => '?').join(',')})`)
+          .bind(...authorIds)
+          .all<{ id: string; display_name: string }>()
+      : Promise.resolve({ results: [] as { id: string; display_name: string }[] }),
+    db
+      .prepare(`SELECT * FROM memory_dishes WHERE memory_id IN (${ph}) ORDER BY id ASC`)
+      .bind(...memIds)
+      .all<Record<string, unknown>>(),
+    db
+      .prepare(`SELECT * FROM memory_participants WHERE memory_id IN (${ph}) ORDER BY id ASC`)
+      .bind(...memIds)
+      .all<Record<string, unknown>>(),
+    db
+      .prepare(`SELECT * FROM memory_photos WHERE memory_id IN (${ph}) ORDER BY created_at ASC, id ASC`)
+      .bind(...memIds)
+      .all<Record<string, unknown>>(),
+    db
+      .prepare(`SELECT * FROM memory_notes WHERE memory_id IN (${ph}) ORDER BY created_at ASC, id ASC`)
+      .bind(...memIds)
+      .all<Record<string, unknown>>(),
+  ]);
+
+  const kitchenNameMap = new Map(kitchenRows.results.map((k) => [Number(k.id), k.name]));
+  const authorNameMap = new Map(authorRows.results.map((u) => [u.id, u.display_name || '朋友']));
+
+  const dishesByMem = new Map<number, Record<string, unknown>[]>();
+  for (const d of dishRows.results) {
+    const mid = Number(d.memory_id);
+    const arr = dishesByMem.get(mid) ?? [];
+    arr.push({
+      id: Number(d.id),
+      memory_id: mid,
+      dish_id: d.dish_id != null ? Number(d.dish_id) : null,
+      dish_name: String(d.dish_name ?? ''),
+      rating: d.rating != null ? Number(d.rating) : null,
+      note: String(d.note ?? ''),
+    });
+    dishesByMem.set(mid, arr);
+  }
+
+  const partsByMem = new Map<number, Record<string, unknown>[]>();
+  for (const p of partRows.results) {
+    const mid = Number(p.memory_id);
+    const arr = partsByMem.get(mid) ?? [];
+    arr.push({
+      id: Number(p.id),
+      memory_id: mid,
+      user_id: p.user_id != null ? String(p.user_id) : null,
+      display_name: String(p.display_name ?? '朋友'),
+      role: String(p.role ?? 'diner'),
+    });
+    partsByMem.set(mid, arr);
+  }
+
+  const photosByMem = new Map<number, Record<string, unknown>[]>();
+  for (const phRow of photoRows.results) {
+    const mid = Number(phRow.memory_id);
+    const arr = photosByMem.get(mid) ?? [];
+    arr.push({
+      id: Number(phRow.id),
+      memory_id: mid,
+      uploader_id: String(phRow.uploader_id ?? ''),
+      uploader_name: String(phRow.uploader_name ?? '朋友'),
+      image_path: String(phRow.image_path ?? ''),
+      caption: String(phRow.caption ?? ''),
+      dish_id: phRow.dish_id != null ? Number(phRow.dish_id) : null,
+      created_at: String(phRow.created_at ?? nowIso()),
+    });
+    photosByMem.set(mid, arr);
+  }
+
+  const notesByMem = new Map<number, Record<string, unknown>[]>();
+  for (const n of noteRows.results) {
+    const mid = Number(n.memory_id);
+    const arr = notesByMem.get(mid) ?? [];
+    arr.push({
+      id: Number(n.id),
+      memory_id: mid,
+      author_id: String(n.author_id ?? ''),
+      author_name: String(n.author_name ?? '朋友'),
+      content: String(n.content ?? ''),
+      created_at: String(n.created_at ?? nowIso()),
+    });
+    notesByMem.set(mid, arr);
+  }
+
+  return rows.map((r) => {
+    const mid = Number(r.id);
+    const authorId = String(r.author_id ?? '');
+    const kid = r.kitchen_id != null ? Number(r.kitchen_id) : null;
+    const isAuthor = authorId === uid;
+    return {
+      id: mid,
+      author_id: authorId,
+      author_name: authorNameMap.get(authorId) ?? '朋友',
+      kitchen_id: kid,
+      kitchen_name: kid != null ? kitchenNameMap.get(kid) ?? '' : '',
+      order_id: r.order_id != null ? Number(r.order_id) : null,
+      meal_event_id: r.meal_event_id != null ? Number(r.meal_event_id) : null,
+      title: String(r.title ?? ''),
+      story: String(r.story ?? ''),
+      mood: String(r.mood ?? ''),
+      memory_date: String(r.memory_date ?? ''),
+      visibility: normalizeMemoryVisibility(r.visibility),
+      is_author: isAuthor,
+      can_contribute: true,
+      dishes: dishesByMem.get(mid) ?? [],
+      participants: partsByMem.get(mid) ?? [],
+      photos: photosByMem.get(mid) ?? [],
+      notes: notesByMem.get(mid) ?? [],
+      created_at: String(r.created_at ?? nowIso()),
+      updated_at: String(r.updated_at ?? nowIso()),
+    };
+  });
+}
+
+async function getAcceptedFriendIds(db: D1Database, uid: string): Promise<string[]> {
+  const rows = await db
+    .prepare(
+      `SELECT CASE WHEN user_low = ? THEN user_high ELSE user_low END AS friend_id
+       FROM friendships
+       WHERE status = 'accepted' AND (user_low = ? OR user_high = ?)`,
+    )
+    .bind(uid, uid, uid)
+    .all<{ friend_id: string }>();
+  return rows.results.map((r) => String(r.friend_id));
+}
+
+async function fetchVisibleMemoryRows(
+  db: D1Database,
+  uid: string,
+  opts?: {
+    kitchenId?: number;
+    dishId?: number;
+    participantId?: string;
+    month?: string;
+    year?: string;
+    scope?: string;
+    ownOrParticipatingOnly?: boolean;
+  },
+) {
+  const friendIds = opts?.ownOrParticipatingOnly ? [] : await getAcceptedFriendIds(db, uid);
+  const friendList = friendIds.filter((f) => f !== uid);
+  let sql = `
+    SELECT DISTINCT m.*
+    FROM meal_memories m
+    LEFT JOIN memory_participants mp ON mp.memory_id = m.id
+    WHERE (
+      m.author_id = ?
+      OR (mp.user_id = ? AND m.visibility IN ('participants', 'friends'))
+  `;
+  const params: unknown[] = [uid, uid];
+  if (friendList.length > 0 && opts?.scope !== 'mine') {
+    sql += ` OR (m.visibility = 'friends' AND m.author_id IN (${friendList.map(() => '?').join(',')}))`;
+    params.push(...friendList);
+  }
+  sql += ')';
+
+  if (opts?.scope === 'mine') {
+    sql += ' AND m.author_id = ?';
+    params.push(uid);
+  } else if (opts?.scope === 'shared') {
+    sql += ' AND m.author_id <> ?';
+    params.push(uid);
+  }
+  if (opts?.kitchenId && Number.isFinite(opts.kitchenId)) {
+    sql += ' AND m.kitchen_id = ?';
+    params.push(opts.kitchenId);
+  }
+  if (opts?.dishId && Number.isFinite(opts.dishId)) {
+    sql += ' AND EXISTS (SELECT 1 FROM memory_dishes md WHERE md.memory_id = m.id AND md.dish_id = ?)';
+    params.push(opts.dishId);
+  }
+  if (opts?.participantId) {
+    sql += ' AND EXISTS (SELECT 1 FROM memory_participants mp2 WHERE mp2.memory_id = m.id AND mp2.user_id = ?)';
+    params.push(opts.participantId);
+  }
+  if (opts?.month && /^\d{4}-\d{2}$/.test(opts.month)) {
+    sql += ' AND m.memory_date LIKE ?';
+    params.push(`${opts.month}%`);
+  } else if (opts?.year && /^\d{4}$/.test(opts.year)) {
+    sql += ' AND m.memory_date LIKE ?';
+    params.push(`${opts.year}%`);
+  }
+
+  sql += ' ORDER BY m.memory_date DESC, m.created_at DESC LIMIT 120';
+  const raw = await db.prepare(sql).bind(...params).all<Record<string, unknown>>();
+
+  const visible: Record<string, unknown>[] = [];
+  for (const row of raw.results) {
+    const access = await getMemoryAccess(
+      db,
+      {
+        id: Number(row.id),
+        author_id: String(row.author_id ?? ''),
+        visibility: String(row.visibility ?? 'private'),
+      },
+      uid,
+    );
+    if (access.canView) visible.push(row);
+  }
+  return visible;
+}
+
+app.get('/api/memories', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = c.req.query('kitchenId') ? Number(c.req.query('kitchenId')) : undefined;
+  const dishId = c.req.query('dishId') ? Number(c.req.query('dishId')) : undefined;
+  const participantId = c.req.query('participantId')?.trim() || undefined;
+  const month = c.req.query('month')?.trim() || undefined;
+  const year = c.req.query('year')?.trim() || undefined;
+  const scope = c.req.query('scope')?.trim() || 'all';
+
+  const rows = await fetchVisibleMemoryRows(c.env.DB, uid, {
+    kitchenId,
+    dishId,
+    participantId,
+    month,
+    year,
+    scope,
+  });
+  const memories = await hydrateMemories(c.env.DB, rows, uid);
+  return c.json({ memories });
+});
+
+app.get('/api/memories/summary', async (c) => {
+  const uid = c.get('userId');
+  const today = todayBeijingDate();
+  const rawYear = c.req.query('year')?.trim() || today.slice(0, 4);
+  const year = /^\d{4}$/.test(rawYear) ? rawYear : today.slice(0, 4);
+  const rawMonth = c.req.query('month')?.trim() || '';
+  const monthNum = /^(0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : '';
+  const monthFilter = monthNum ? `${year}-${monthNum}` : undefined;
+
+  // Summary reflects memories authored by or participated in by the user (real personal dining log)
+  const rows = await fetchVisibleMemoryRows(c.env.DB, uid, {
+    year,
+    month: monthFilter,
+    ownOrParticipatingOnly: true,
+  });
+  const memories = await hydrateMemories(c.env.DB, rows, uid);
+
+  const dishCounts = new Map<string, { dish_id: number | null; dish_name: string; count: number }>();
+  const companionCounts = new Map<string, { user_id: string | null; display_name: string; count: number }>();
+  const moodCounts = new Map<string, number>();
+  const kitchenCounts = new Map<number, { kitchen_id: number; kitchen_name: string; count: number }>();
+  const activeDaysSet = new Set<string>();
+  let totalPhotos = 0;
+  let totalNotes = 0;
+
+  for (const m of memories) {
+    if (m.memory_date) activeDaysSet.add(m.memory_date);
+    totalPhotos += m.photos.length;
+    totalNotes += m.notes.length;
+    if (m.mood) {
+      moodCounts.set(m.mood, (moodCounts.get(m.mood) ?? 0) + 1);
+    }
+    if (m.kitchen_id != null && m.kitchen_name) {
+      const prev = kitchenCounts.get(m.kitchen_id) ?? {
+        kitchen_id: m.kitchen_id,
+        kitchen_name: m.kitchen_name,
+        count: 0,
+      };
+      prev.count += 1;
+      kitchenCounts.set(m.kitchen_id, prev);
+    }
+    for (const d of m.dishes) {
+      const name = String(d.dish_name ?? '').trim();
+      if (!name) continue;
+      const key = d.dish_id != null ? `id:${d.dish_id}` : `name:${name}`;
+      const prev = dishCounts.get(key) ?? {
+        dish_id: d.dish_id != null ? Number(d.dish_id) : null,
+        dish_name: name,
+        count: 0,
+      };
+      prev.count += 1;
+      dishCounts.set(key, prev);
+    }
+    for (const p of m.participants) {
+      const pUid = p.user_id ? String(p.user_id) : null;
+      if (pUid === uid) continue;
+      const name = String(p.display_name ?? '').trim();
+      if (!name) continue;
+      const key = pUid ? `u:${pUid}` : `n:${name}`;
+      const prev = companionCounts.get(key) ?? { user_id: pUid, display_name: name, count: 0 };
+      prev.count += 1;
+      companionCounts.set(key, prev);
+    }
+  }
+
+  const topDishes = Array.from(dishCounts.values())
+    .sort((a, b) => b.count - a.count || a.dish_name.localeCompare(b.dish_name))
+    .slice(0, 6);
+  const topCompanions = Array.from(companionCounts.values())
+    .sort((a, b) => b.count - a.count || a.display_name.localeCompare(b.display_name))
+    .slice(0, 6);
+  const topMoods = Array.from(moodCounts.entries())
+    .map(([mood, count]) => ({ mood, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+  const kitchenBreakdown = Array.from(kitchenCounts.values()).sort((a, b) => b.count - a.count);
+  const activeDays = Array.from(activeDaysSet).sort();
+
+  const periodLabel = monthNum ? `${year}年${Number(monthNum)}月` : `${year}年度`;
+  return c.json({
+    summary: {
+      year,
+      month: monthNum || null,
+      period_label: periodLabel,
+      total_meals: memories.length,
+      total_photos: totalPhotos,
+      total_notes: totalNotes,
+      unique_dishes_count: dishCounts.size,
+      top_dishes: topDishes,
+      top_companions: topCompanions,
+      top_moods: topMoods,
+      kitchen_breakdown: kitchenBreakdown,
+      active_days: activeDays,
+    },
+  });
+});
+
+app.post('/api/memories', async (c) => {
+  const uid = c.get('userId');
+  const myName = c.get('userName') || '我';
+  const body = await c.req.json<{
+    title?: string;
+    story?: string;
+    mood?: string;
+    memoryDate?: string;
+    kitchenId?: number | null;
+    visibility?: string;
+    dishes?: { dishId?: number | null; dishName?: string; rating?: number | null; note?: string }[];
+    participants?: { userId?: string | null; displayName?: string; role?: string }[];
+    photoPaths?: string[];
+  }>();
+
+  const title = (body.title ?? '').trim().slice(0, 80);
+  if (!title) return c.json({ error: 'memory_title_required' }, 400);
+  const story = (body.story ?? '').trim().slice(0, 1200);
+  const mood = (body.mood ?? '').trim().slice(0, 24);
+  const rawDate = (body.memoryDate ?? '').trim();
+  const memoryDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : todayBeijingDate();
+  const visibility = normalizeMemoryVisibility(body.visibility); // defaults to 'private'
+  const kitchenId = body.kitchenId != null && Number(body.kitchenId) > 0 ? Number(body.kitchenId) : null;
+
+  if (kitchenId != null) {
+    const canSee = await canViewKitchen(c.env, kitchenId, uid);
+    if (!canSee) return c.json({ error: 'forbidden' }, 403);
+  }
+
+  const photoPaths = (body.photoPaths ?? []).map((p) => String(p ?? '').trim()).filter(Boolean).slice(0, 9);
+  for (const p of photoPaths) {
+    if (!p.startsWith(`${uid}/`)) {
+      return c.json({ error: 'invalid_image_path' }, 403);
+    }
+  }
+
+  const now = nowIso();
+  const ins = await c.env.DB.prepare(
+    `INSERT INTO meal_memories (author_id, kitchen_id, title, story, mood, memory_date, visibility, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(uid, kitchenId, title, story, mood, memoryDate, visibility, now, now)
+    .run();
+  const memId = Number(ins.meta.last_row_id);
+
+  const stmts: D1PreparedStatement[] = [];
+  // Always include author in participants
+  stmts.push(
+    c.env.DB.prepare(
+      `INSERT OR IGNORE INTO memory_participants (memory_id, user_id, display_name, role)
+       VALUES (?, ?, ?, 'host')`,
+    ).bind(memId, uid, myName),
+  );
+
+  for (const p of (body.participants ?? []).slice(0, 20)) {
+    const pUid = p.userId ? String(p.userId).trim() : null;
+    if (pUid === uid) continue;
+    const pName = (p.displayName ?? '').trim().slice(0, 40);
+    if (!pName && !pUid) continue;
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO memory_participants (memory_id, user_id, display_name, role)
+         VALUES (?, ?, ?, ?)`,
+      ).bind(memId, pUid, pName || '朋友', p.role === 'host' ? 'host' : 'diner'),
+    );
+  }
+
+  for (const d of (body.dishes ?? []).slice(0, 30)) {
+    const dName = (d.dishName ?? '').trim().slice(0, 80);
+    if (!dName) continue;
+    const dId = d.dishId != null && Number(d.dishId) > 0 ? Number(d.dishId) : null;
+    const rating = d.rating != null && Number(d.rating) >= 1 && Number(d.rating) <= 5 ? Number(d.rating) : null;
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO memory_dishes (memory_id, dish_id, dish_name, rating, note)
+         VALUES (?, ?, ?, ?, ?)`,
+      ).bind(memId, dId, dName, rating, (d.note ?? '').trim().slice(0, 200)),
+    );
+  }
+
+  for (const p of photoPaths) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO memory_photos (memory_id, uploader_id, uploader_name, image_path, caption, created_at)
+         VALUES (?, ?, ?, ?, '', ?)`,
+      ).bind(memId, uid, myName, p, now),
+    );
+  }
+
+  if (stmts.length > 0) await c.env.DB.batch(stmts);
+  const row = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE id = ?')
+    .bind(memId)
+    .first<Record<string, unknown>>();
+  const [hydrated] = await hydrateMemories(c.env.DB, [row!], uid);
+  return c.json({ memory: hydrated }, 201);
+});
+
+app.post('/api/memories/from-order/:orderId', async (c) => {
+  const uid = c.get('userId');
+  const myName = c.get('userName') || '我';
+  const orderId = Number(c.req.param('orderId'));
+  const order = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ?')
+    .bind(orderId)
+    .first<{
+      id: number;
+      kitchen_id: number;
+      owner_id: string;
+      diner_id: string;
+      diner_name: string;
+      status: string;
+      order_date: string;
+      note: string;
+    }>();
+  if (!order) return c.json({ error: 'order_not_found' }, 404);
+
+  const isDiner = order.diner_id === uid;
+  const m = await getMembership(c.env.DB, order.kitchen_id, uid);
+  if (!isDiner && !m?.canManage) return c.json({ error: 'forbidden' }, 403);
+
+  const existing = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE order_id = ?')
+    .bind(orderId)
+    .first<Record<string, unknown>>();
+  if (existing) {
+    const access = await getMemoryAccess(
+      c.env.DB,
+      {
+        id: Number(existing.id),
+        author_id: String(existing.author_id ?? ''),
+        visibility: String(existing.visibility ?? 'private'),
+      },
+      uid,
+    );
+    if (!access.canView) return c.json({ error: 'memory_already_exists_private' }, 409);
+    const [hydrated] = await hydrateMemories(c.env.DB, [existing], uid);
+    return c.json({ memory: hydrated, already_exists: true });
+  }
+
+  const body = await c.req
+    .json<{ title?: string; story?: string; mood?: string; visibility?: string }>()
+    .catch(() => ({} as { title?: string; story?: string; mood?: string; visibility?: string }));
+
+  const kitchen = await c.env.DB.prepare('SELECT name, owner_id FROM kitchens WHERE id = ?')
+    .bind(order.kitchen_id)
+    .first<{ name: string; owner_id: string }>();
+  const ownerUser = kitchen
+    ? await c.env.DB.prepare('SELECT display_name FROM users WHERE id = ?')
+        .bind(kitchen.owner_id)
+        .first<{ display_name: string }>()
+    : null;
+  const items = await c.env.DB.prepare('SELECT dish_id, dish_name FROM order_items WHERE order_id = ?')
+    .bind(orderId)
+    .all<{ dish_id: number | null; dish_name: string }>();
+
+  const title =
+    (body.title ?? '').trim().slice(0, 80) ||
+    `${kitchen?.name ?? '私房小馆'}的一顿饭`;
+  const story = (body.story ?? '').trim().slice(0, 1200) || order.note || '';
+  const mood = (body.mood ?? '').trim().slice(0, 24) || '暖胃';
+  const visibility = normalizeMemoryVisibility(body.visibility); // defaults to 'private'
+  const memoryDate = /^\d{4}-\d{2}-\d{2}$/.test(order.order_date) ? order.order_date : todayBeijingDate();
+  const now = nowIso();
+
+  let memId = 0;
+  try {
+    const ins = await c.env.DB.prepare(
+      `INSERT INTO meal_memories (author_id, kitchen_id, order_id, title, story, mood, memory_date, visibility, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(uid, order.kitchen_id, orderId, title, story, mood, memoryDate, visibility, now, now)
+      .run();
+    memId = Number(ins.meta.last_row_id);
+  } catch {
+    // Handle race on UNIQUE(order_id)
+    const raced = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE order_id = ?')
+      .bind(orderId)
+      .first<Record<string, unknown>>();
+    if (raced) {
+      const [hydrated] = await hydrateMemories(c.env.DB, [raced], uid);
+      return c.json({ memory: hydrated, already_exists: true });
+    }
+    throw new Error('memory_create_failed');
+  }
+
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT OR IGNORE INTO memory_participants (memory_id, user_id, display_name, role)
+       VALUES (?, ?, ?, 'host')`,
+    ).bind(memId, uid, myName),
+  ];
+  if (kitchen && kitchen.owner_id !== uid) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO memory_participants (memory_id, user_id, display_name, role)
+         VALUES (?, ?, ?, 'host')`,
+      ).bind(memId, kitchen.owner_id, ownerUser?.display_name || '主厨'),
+    );
+  }
+  if (order.diner_id && order.diner_id !== uid && !order.diner_id.startsWith('guest:')) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO memory_participants (memory_id, user_id, display_name, role)
+         VALUES (?, ?, ?, 'diner')`,
+      ).bind(memId, order.diner_id, order.diner_name || '食客'),
+    );
+  } else if (order.diner_id.startsWith('guest:') && order.diner_name) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO memory_participants (memory_id, user_id, display_name, role)
+         VALUES (?, NULL, ?, 'diner')`,
+      ).bind(memId, order.diner_name),
+    );
+  }
+  for (const it of items.results) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO memory_dishes (memory_id, dish_id, dish_name, note)
+         VALUES (?, ?, ?, '')`,
+      ).bind(memId, it.dish_id ?? null, it.dish_name),
+    );
+  }
+  await c.env.DB.batch(stmts);
+
+  const row = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE id = ?')
+    .bind(memId)
+    .first<Record<string, unknown>>();
+  const [hydrated] = await hydrateMemories(c.env.DB, [row!], uid);
+  return c.json({ memory: hydrated, already_exists: false }, 201);
+});
+
+app.post('/api/memories/from-meal-event/:eventId', async (c) => {
+  const uid = c.get('userId');
+  const myName = c.get('userName') || '我';
+  const eventId = Number(c.req.param('eventId'));
+  const access = await getMealEventAccess(c.env.DB, eventId, uid);
+  if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
+
+  const existing = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE meal_event_id = ?')
+    .bind(eventId)
+    .first<Record<string, unknown>>();
+  if (existing) {
+    const mAccess = await getMemoryAccess(
+      c.env.DB,
+      {
+        id: Number(existing.id),
+        author_id: String(existing.author_id ?? ''),
+        visibility: String(existing.visibility ?? 'private'),
+      },
+      uid,
+    );
+    if (!mAccess.canView) return c.json({ error: 'memory_already_exists_private' }, 409);
+    const [hydrated] = await hydrateMemories(c.env.DB, [existing], uid);
+    return c.json({ memory: hydrated, already_exists: true });
+  }
+
+  const body = await c.req
+    .json<{ title?: string; story?: string; mood?: string; visibility?: string }>()
+    .catch(() => ({} as { title?: string; story?: string; mood?: string; visibility?: string }));
+
+  const ev = access.event;
+  const title = (body.title ?? '').trim().slice(0, 80) || String(ev.title ?? '好友小聚');
+  const story = (body.story ?? '').trim().slice(0, 1200) || String(ev.description ?? '');
+  const mood = (body.mood ?? '').trim().slice(0, 24) || '欢聚';
+  const visibility = normalizeMemoryVisibility(body.visibility); // defaults to 'private'
+  const rawEvDate = String(ev.event_date ?? '');
+  const memoryDate = /^\d{4}-\d{2}-\d{2}$/.test(rawEvDate) ? rawEvDate : todayBeijingDate();
+  const now = nowIso();
+
+  let memId = 0;
+  try {
+    const ins = await c.env.DB.prepare(
+      `INSERT INTO meal_memories (author_id, kitchen_id, meal_event_id, title, story, mood, memory_date, visibility, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(uid, Number(ev.kitchen_id), eventId, title, story, mood, memoryDate, visibility, now, now)
+      .run();
+    memId = Number(ins.meta.last_row_id);
+  } catch {
+    const raced = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE meal_event_id = ?')
+      .bind(eventId)
+      .first<Record<string, unknown>>();
+    if (raced) {
+      const [hydrated] = await hydrateMemories(c.env.DB, [raced], uid);
+      return c.json({ memory: hydrated, already_exists: true });
+    }
+    throw new Error('memory_create_failed');
+  }
+
+  const [menuItems, candidates, participants] = await Promise.all([
+    c.env.DB.prepare('SELECT dish_id, dish_name, note FROM meal_menu_items WHERE event_id = ? ORDER BY id ASC')
+      .bind(eventId)
+      .all<{ dish_id: number | null; dish_name: string; note: string }>(),
+    c.env.DB.prepare('SELECT dish_id, dish_name, note FROM meal_candidate_dishes WHERE event_id = ? ORDER BY id ASC')
+      .bind(eventId)
+      .all<{ dish_id: number | null; dish_name: string; note: string }>(),
+    c.env.DB.prepare(
+      `SELECT user_id, display_name, role FROM meal_participants WHERE event_id = ? AND rsvp_status <> 'declined'`,
+    )
+      .bind(eventId)
+      .all<{ user_id: string; display_name: string; role: string }>(),
+  ]);
+
+  const dishSource = menuItems.results.length > 0 ? menuItems.results : candidates.results;
+  const stmts: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT OR IGNORE INTO memory_participants (memory_id, user_id, display_name, role)
+       VALUES (?, ?, ?, 'host')`,
+    ).bind(memId, uid, myName),
+  ];
+  for (const p of participants.results) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT OR IGNORE INTO memory_participants (memory_id, user_id, display_name, role)
+         VALUES (?, ?, ?, ?)`,
+      ).bind(memId, p.user_id, p.display_name || '朋友', p.role === 'host' ? 'host' : 'diner'),
+    );
+  }
+  for (const d of dishSource) {
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO memory_dishes (memory_id, dish_id, dish_name, note)
+         VALUES (?, ?, ?, ?)`,
+      ).bind(memId, d.dish_id ?? null, d.dish_name, d.note || ''),
+    );
+  }
+  await c.env.DB.batch(stmts);
+
+  const row = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE id = ?')
+    .bind(memId)
+    .first<Record<string, unknown>>();
+  const [hydrated] = await hydrateMemories(c.env.DB, [row!], uid);
+  return c.json({ memory: hydrated, already_exists: false }, 201);
+});
+
+app.get('/api/memories/:id', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown>>();
+  if (!row) return c.json({ error: 'memory_not_found' }, 404);
+  const access = await getMemoryAccess(
+    c.env.DB,
+    {
+      id,
+      author_id: String(row.author_id ?? ''),
+      visibility: String(row.visibility ?? 'private'),
+    },
+    uid,
+  );
+  if (!access.canView) return c.json({ error: 'forbidden' }, 403);
+  const [hydrated] = await hydrateMemories(c.env.DB, [row], uid);
+  return c.json({ memory: { ...hydrated, can_contribute: access.canContribute } });
+});
+
+app.patch('/api/memories/:id', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown>>();
+  if (!row) return c.json({ error: 'memory_not_found' }, 404);
+  if (String(row.author_id) !== uid) return c.json({ error: 'forbidden' }, 403);
+
+  const body = await c.req.json<{
+    title?: string;
+    story?: string;
+    mood?: string;
+    memoryDate?: string;
+    visibility?: string;
+  }>();
+
+  const title = body.title !== undefined ? body.title.trim().slice(0, 80) : String(row.title ?? '');
+  if (!title) return c.json({ error: 'memory_title_required' }, 400);
+  const story = body.story !== undefined ? body.story.trim().slice(0, 1200) : String(row.story ?? '');
+  const mood = body.mood !== undefined ? body.mood.trim().slice(0, 24) : String(row.mood ?? '');
+  const memoryDate =
+    body.memoryDate !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(body.memoryDate.trim())
+      ? body.memoryDate.trim()
+      : String(row.memory_date ?? todayBeijingDate());
+  const visibility =
+    body.visibility !== undefined
+      ? VALID_MEMORY_VISIBILITIES.has(body.visibility.trim().toLowerCase())
+        ? normalizeMemoryVisibility(body.visibility)
+        : normalizeMemoryVisibility(row.visibility)
+      : normalizeMemoryVisibility(row.visibility);
+
+  await c.env.DB.prepare(
+    `UPDATE meal_memories SET title = ?, story = ?, mood = ?, memory_date = ?, visibility = ?, updated_at = ? WHERE id = ?`,
+  )
+    .bind(title, story, mood, memoryDate, visibility, nowIso(), id)
+    .run();
+
+  const updated = await c.env.DB.prepare('SELECT * FROM meal_memories WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown>>();
+  const [hydrated] = await hydrateMemories(c.env.DB, [updated!], uid);
+  return c.json({ memory: hydrated });
+});
+
+app.delete('/api/memories/:id', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT author_id FROM meal_memories WHERE id = ?')
+    .bind(id)
+    .first<{ author_id: string }>();
+  if (!row) return c.json({ error: 'memory_not_found' }, 404);
+  if (row.author_id !== uid) return c.json({ error: 'forbidden' }, 403);
+
+  await c.env.DB.prepare('PRAGMA foreign_keys = ON').run();
+  await c.env.DB.prepare('DELETE FROM meal_memories WHERE id = ?').bind(id).run();
+  return c.json({ ok: true });
+});
+
+app.post('/api/memories/:id/photos', async (c) => {
+  const uid = c.get('userId');
+  const myName = c.get('userName') || '朋友';
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT id, author_id, visibility FROM meal_memories WHERE id = ?')
+    .bind(id)
+    .first<{ id: number; author_id: string; visibility: string }>();
+  if (!row) return c.json({ error: 'memory_not_found' }, 404);
+
+  const access = await getMemoryAccess(c.env.DB, row, uid);
+  if (!access.canContribute) return c.json({ error: 'forbidden' }, 403);
+
+  const body = await c.req.json<{ imagePath?: string; caption?: string; dishId?: number | null }>();
+  const imagePath = (body.imagePath ?? '').trim();
+  if (!imagePath || !imagePath.startsWith(`${uid}/`)) {
+    return c.json({ error: 'invalid_image_path' }, 403);
+  }
+  const caption = (body.caption ?? '').trim().slice(0, 140);
+  const dishId = body.dishId != null && Number(body.dishId) > 0 ? Number(body.dishId) : null;
+  const now = nowIso();
+
+  const ins = await c.env.DB.prepare(
+    `INSERT INTO memory_photos (memory_id, uploader_id, uploader_name, image_path, caption, dish_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  )
+    .bind(id, uid, myName, imagePath, caption, dishId, now)
+    .run();
+
+  return c.json(
+    {
+      photo: {
+        id: Number(ins.meta.last_row_id),
+        memory_id: id,
+        uploader_id: uid,
+        uploader_name: myName,
+        image_path: imagePath,
+        caption,
+        dish_id: dishId,
+        created_at: now,
+      },
+    },
+    201,
+  );
+});
+
+app.delete('/api/memories/:id/photos/:photoId', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const photoId = Number(c.req.param('photoId'));
+  const mem = await c.env.DB.prepare('SELECT author_id FROM meal_memories WHERE id = ?')
+    .bind(id)
+    .first<{ author_id: string }>();
+  if (!mem) return c.json({ error: 'memory_not_found' }, 404);
+  const photo = await c.env.DB.prepare('SELECT uploader_id FROM memory_photos WHERE id = ? AND memory_id = ?')
+    .bind(photoId, id)
+    .first<{ uploader_id: string }>();
+  if (!photo) return c.json({ error: 'not_found' }, 404);
+  if (photo.uploader_id !== uid && mem.author_id !== uid) return c.json({ error: 'forbidden' }, 403);
+
+  await c.env.DB.prepare('DELETE FROM memory_photos WHERE id = ?').bind(photoId).run();
+  return c.json({ ok: true });
+});
+
+app.post('/api/memories/:id/notes', async (c) => {
+  const uid = c.get('userId');
+  const myName = c.get('userName') || '朋友';
+  const id = Number(c.req.param('id'));
+  const row = await c.env.DB.prepare('SELECT id, author_id, visibility FROM meal_memories WHERE id = ?')
+    .bind(id)
+    .first<{ id: number; author_id: string; visibility: string }>();
+  if (!row) return c.json({ error: 'memory_not_found' }, 404);
+
+  const access = await getMemoryAccess(c.env.DB, row, uid);
+  if (!access.canContribute) return c.json({ error: 'forbidden' }, 403);
+
+  const body = await c.req.json<{ content?: string }>();
+  const content = (body.content ?? '').trim().slice(0, 400);
+  if (!content) return c.json({ error: 'note_content_required' }, 400);
+  const now = nowIso();
+
+  const ins = await c.env.DB.prepare(
+    `INSERT INTO memory_notes (memory_id, author_id, author_name, content, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  )
+    .bind(id, uid, myName, content, now)
+    .run();
+
+  return c.json(
+    {
+      note: {
+        id: Number(ins.meta.last_row_id),
+        memory_id: id,
+        author_id: uid,
+        author_name: myName,
+        content,
+        created_at: now,
+      },
+    },
+    201,
+  );
+});
+
+app.delete('/api/memories/:id/notes/:noteId', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const noteId = Number(c.req.param('noteId'));
+  const mem = await c.env.DB.prepare('SELECT author_id FROM meal_memories WHERE id = ?')
+    .bind(id)
+    .first<{ author_id: string }>();
+  if (!mem) return c.json({ error: 'memory_not_found' }, 404);
+  const note = await c.env.DB.prepare('SELECT author_id FROM memory_notes WHERE id = ? AND memory_id = ?')
+    .bind(noteId, id)
+    .first<{ author_id: string }>();
+  if (!note) return c.json({ error: 'not_found' }, 404);
+  if (note.author_id !== uid && mem.author_id !== uid) return c.json({ error: 'forbidden' }, 403);
+
+  await c.env.DB.prepare('DELETE FROM memory_notes WHERE id = ?').bind(noteId).run();
+  return c.json({ ok: true });
+});
+
+app.get('/api/dishes/:id/story', async (c) => {
+  const uid = c.get('userId');
+  const dishId = Number(c.req.param('id'));
+  const dish = await c.env.DB.prepare('SELECT id, kitchen_id, name, story, image_paths FROM dishes WHERE id = ?')
+    .bind(dishId)
+    .first<{ id: number; kitchen_id: number; name: string; story: string; image_paths: string }>();
+  if (!dish) return c.json({ error: 'not_found' }, 404);
+  if (!(await canViewKitchen(c.env, dish.kitchen_id, uid))) {
+    return c.json({ error: 'forbidden' }, 403);
+  }
+
+  // Real order stats (completed orders containing this dish)
+  const [orderStat, ratingStat, visibleMemRows] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT COUNT(DISTINCT o.id) AS cooked_count, MAX(o.order_date) AS last_cooked_date
+       FROM orders o
+       JOIN order_items oi ON oi.order_id = o.id
+       WHERE oi.dish_id = ? AND o.status = 'done'`,
+    )
+      .bind(dishId)
+      .first<{ cooked_count: number; last_cooked_date: string | null }>(),
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS rating_count, AVG(score) AS avg_score
+       FROM dish_ratings WHERE dish_id = ?`,
+    )
+      .bind(dishId)
+      .first<{ rating_count: number; avg_score: number | null }>(),
+    fetchVisibleMemoryRows(c.env.DB, uid, { dishId }),
+  ]);
+
+  const memories = await hydrateMemories(c.env.DB, visibleMemRows, uid);
+  const photoPaths: string[] = [];
+  const history = memories.map((m) => {
+    const matchedDish = m.dishes.find((d) => Number(d.dish_id) === dishId);
+    const dishPhotos = m.photos
+      .filter((p) => p.dish_id == null || Number(p.dish_id) === dishId)
+      .map((p) => String(p.image_path));
+    for (const p of dishPhotos) {
+      if (!photoPaths.includes(p)) photoPaths.push(p);
+    }
+    return {
+      memory_id: m.id,
+      title: m.title,
+      memory_date: m.memory_date,
+      mood: m.mood,
+      story: m.story,
+      dish_note: String(matchedDish?.note ?? ''),
+      dish_rating: matchedDish?.rating != null ? Number(matchedDish.rating) : null,
+      participant_names: m.participants.map((p) => String(p.display_name)),
+      photo_paths: dishPhotos,
+      visibility: m.visibility,
+    };
+  });
+
+  const lastDateFromMem = memories.length > 0 ? memories[0].memory_date : null;
+  const lastOrderDate = orderStat?.last_cooked_date ?? null;
+  const lastCookedDate =
+    lastDateFromMem && lastOrderDate
+      ? lastDateFromMem > lastOrderDate
+        ? lastDateFromMem
+        : lastOrderDate
+      : lastDateFromMem ?? lastOrderDate;
+
+  return c.json({
+    dish_story: {
+      dish_id: dishId,
+      dish_name: dish.name,
+      story: String(dish.story ?? ''),
+      cooked_order_count: Number(orderStat?.cooked_count ?? 0),
+      memory_count: memories.length,
+      avg_rating: ratingStat?.avg_score != null ? Number(Number(ratingStat.avg_score).toFixed(1)) : 0,
+      rating_count: Number(ratingStat?.rating_count ?? 0),
+      last_cooked_date: lastCookedDate,
+      photo_paths: photoPaths.slice(0, 12),
+      history,
+    },
+  });
+});
+
+app.patch('/api/dishes/:id/story', async (c) => {
+  const uid = c.get('userId');
+  const dishId = Number(c.req.param('id'));
+  const dish = await c.env.DB.prepare('SELECT kitchen_id FROM dishes WHERE id = ?')
+    .bind(dishId)
+    .first<{ kitchen_id: number }>();
+  if (!dish) return c.json({ error: 'not_found' }, 404);
+  const m = await getMembership(c.env.DB, dish.kitchen_id, uid);
+  if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
+
+  const body = await c.req.json<{ story?: string }>();
+  const story = (body.story ?? '').trim().slice(0, 1000);
+  await c.env.DB.prepare('UPDATE dishes SET story = ?, updated_at = ? WHERE id = ?')
+    .bind(story, nowIso(), dishId)
+    .run();
+  return c.json({ ok: true, story });
 });
 
 app.onError((err, c) => {

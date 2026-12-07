@@ -49,6 +49,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   final Map<int, Map<int, Set<String>>> _mealVotes = {}; // eventId -> { candId -> Set<userId> }
   final Map<int, List<MealMenuItem>> _mealMenuItems = {};
   final Map<int, List<MealTask>> _mealTasks = {};
+  final List<MealMemory> _memories = [];
   int _aiUsedToday = 0;
   final Map<String, Uint8List> _uploadedImages = {};
   final Map<String, String> _uploadedDataUris = {};
@@ -729,6 +730,74 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         createdBy: _meId,
       ),
     ];
+
+    // Phase 7: Seed demo food memories (default private + one shared with participants)
+    final memDate1 = todayDateString(now.subtract(const Duration(days: 2)));
+    final memDate2 = todayDateString(now.subtract(const Duration(days: 6)));
+    _memories.addAll([
+      MealMemory(
+        id: 1001,
+        authorId: _meId,
+        authorName: '我',
+        kitchenId: 1,
+        kitchenName: '我的私房小厨',
+        title: '雨夜的一锅红烧排骨',
+        story: '下班路上下起了小雨，回家慢火炖了 50 分钟排骨，满屋子都是焦糖冰糖香。和阿明边吃边聊到十点半。',
+        mood: '暖胃',
+        memoryDate: memDate1,
+        visibility: 'participants',
+        isAuthor: true,
+        canContribute: true,
+        dishes: const [
+          MemoryDishItem(id: 1011, memoryId: 1001, dishId: 101, dishName: '秘制红烧排骨', rating: 5, note: '收汁刚刚好，骨肉分离'),
+          MemoryDishItem(id: 1012, memoryId: 1001, dishId: 102, dishName: '番茄炒蛋', rating: 4.5, note: '加了一点点番茄酱更浓郁'),
+        ],
+        participants: const [
+          MemoryParticipant(id: 1021, memoryId: 1001, userId: _meId, displayName: '我', role: 'host'),
+          MemoryParticipant(id: 1022, memoryId: 1001, userId: _friendMingId, displayName: '阿明', role: 'diner'),
+        ],
+        notes: [
+          MemoryNote(
+            id: 1031,
+            memoryId: 1001,
+            authorId: _friendMingId,
+            authorName: '阿明',
+            content: '今天这锅排骨封神了！连汤汁都拌了两碗饭～',
+            createdAt: now.subtract(const Duration(days: 2)),
+          ),
+        ],
+        createdAt: now.subtract(const Duration(days: 2)),
+      ),
+      MealMemory(
+        id: 1002,
+        authorId: _meId,
+        authorName: '我',
+        kitchenId: 1,
+        kitchenName: '我的私房小厨',
+        title: '一个人的周日早午餐',
+        story: '慢慢试了新买的手冲豆，配一盘热腾腾的番茄炒蛋，安静又治愈。',
+        mood: '家常',
+        memoryDate: memDate2,
+        visibility: 'private',
+        isAuthor: true,
+        canContribute: true,
+        dishes: const [
+          MemoryDishItem(id: 1013, memoryId: 1002, dishId: 102, dishName: '番茄炒蛋', rating: 5),
+        ],
+        participants: const [
+          MemoryParticipant(id: 1023, memoryId: 1002, userId: _meId, displayName: '我', role: 'host'),
+        ],
+        createdAt: now.subtract(const Duration(days: 6)),
+      ),
+    ]);
+
+    // Seed chef story on signature dish 101
+    final d101Idx = _dishes.indexWhere((d) => d.id == 101);
+    if (d101Idx >= 0) {
+      _dishes[d101Idx] = _dishes[d101Idx].copyWith(
+        story: '家里最受欢迎的一道硬菜：小火把冰糖炒出琥珀色糖色，再加半罐啤酒慢炖，汤汁拌米饭最绝。',
+      );
+    }
 
     _notifications.add(
       AppNotification(
@@ -3837,5 +3906,527 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   Future<void> deleteMealTask(int eventId, int taskId) async {
     _mealTasks[eventId]?.removeWhere((t) => t.id == taskId);
     _notify();
+  }
+
+  // ---------- Phase 7: Food Memoir & Dining Life Log ----------
+
+  @override
+  Future<String> uploadMemoryImage(Uint8List bytes, String filename) async {
+    return _storeLocalImage(bytes, filename, 'demo-memory');
+  }
+
+  @override
+  Future<List<MealMemory>> fetchMemories({
+    int? kitchenId,
+    int? dishId,
+    String? participantId,
+    String? month,
+    String? year,
+    String scope = 'all',
+  }) async {
+    final list = _memories.where((m) {
+      if (scope == 'mine' && m.authorId != _user.id) return false;
+      if (scope == 'shared' && m.authorId == _user.id) return false;
+      if (kitchenId != null && m.kitchenId != kitchenId) return false;
+      if (dishId != null && !m.dishes.any((d) => d.dishId == dishId)) return false;
+      if (participantId != null &&
+          participantId.isNotEmpty &&
+          !m.participants.any((p) => p.userId == participantId)) {
+        return false;
+      }
+      if (month != null && month.isNotEmpty && !m.memoryDate.startsWith(month)) return false;
+      if (year != null && year.isNotEmpty && !m.memoryDate.startsWith(year)) return false;
+      return true;
+    }).toList();
+    list.sort((a, b) => b.memoryDate.compareTo(a.memoryDate));
+    return list;
+  }
+
+  @override
+  Future<MealMemory> fetchMemoryDetail(int memoryId) async {
+    final m = _memories.where((e) => e.id == memoryId).firstOrNull;
+    if (m == null) throw Exception('memory_not_found');
+    return m;
+  }
+
+  @override
+  Future<MealMemory> createMemory({
+    required String title,
+    String story = '',
+    String mood = '',
+    required String memoryDate,
+    int? kitchenId,
+    String visibility = 'private',
+    List<MemoryDishItem> dishes = const [],
+    List<MemoryParticipant> participants = const [],
+    List<String> photoPaths = const [],
+  }) async {
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) throw Exception('memory_title_required');
+    final id = _nextId();
+    final kitchen = kitchenId != null ? _kitchens.where((k) => k.id == kitchenId).firstOrNull : null;
+    final now = DateTime.now();
+    final fullParts = <MemoryParticipant>[
+      MemoryParticipant(id: _nextId(), memoryId: id, userId: _user.id, displayName: _user.displayName, role: 'host'),
+      ...participants.where((p) => p.userId != _user.id).map(
+            (p) => MemoryParticipant(
+              id: _nextId(),
+              memoryId: id,
+              userId: p.userId,
+              displayName: p.displayName,
+              role: p.role,
+            ),
+          ),
+    ];
+    final mem = MealMemory(
+      id: id,
+      authorId: _user.id,
+      authorName: _user.displayName,
+      kitchenId: kitchenId,
+      kitchenName: kitchen?.name ?? '',
+      title: cleanTitle,
+      story: story.trim(),
+      mood: mood.trim(),
+      memoryDate: memoryDate,
+      visibility: visibility,
+      isAuthor: true,
+      canContribute: true,
+      dishes: dishes
+          .map(
+            (d) => MemoryDishItem(
+              id: _nextId(),
+              memoryId: id,
+              dishId: d.dishId,
+              dishName: d.dishName,
+              rating: d.rating,
+              note: d.note,
+            ),
+          )
+          .toList(),
+      participants: fullParts,
+      photos: photoPaths
+          .map(
+            (p) => MemoryPhoto(
+              id: _nextId(),
+              memoryId: id,
+              uploaderId: _user.id,
+              uploaderName: _user.displayName,
+              imagePath: p,
+              createdAt: now,
+            ),
+          )
+          .toList(),
+      createdAt: now,
+    );
+    _memories.insert(0, mem);
+    _notify();
+    return mem;
+  }
+
+  @override
+  Future<MemoryCaptureResult> captureMemoryFromOrder(
+    int orderId, {
+    String? title,
+    String story = '',
+    String mood = '',
+    String visibility = 'private',
+  }) async {
+    final existing = _memories.where((m) => m.orderId == orderId).firstOrNull;
+    if (existing != null) {
+      return MemoryCaptureResult(memory: existing, alreadyExists: true);
+    }
+    final ord = _orders.where((o) => o.id == orderId).firstOrNull;
+    if (ord == null) throw Exception('order_not_found');
+    final kitchen = _kitchens.where((k) => k.id == ord.kitchenId).firstOrNull;
+    final id = _nextId();
+    final now = DateTime.now();
+    final mem = MealMemory(
+      id: id,
+      authorId: _user.id,
+      authorName: _user.displayName,
+      kitchenId: ord.kitchenId,
+      kitchenName: kitchen?.name ?? ord.kitchenName,
+      orderId: orderId,
+      title: (title ?? '').trim().isNotEmpty ? title!.trim() : '${kitchen?.name ?? '私房小馆'}的一顿饭',
+      story: story.trim().isNotEmpty ? story.trim() : ord.note,
+      mood: mood.trim().isNotEmpty ? mood.trim() : '暖胃',
+      memoryDate: ord.orderDate.isNotEmpty ? ord.orderDate : todayDateString(),
+      visibility: visibility,
+      isAuthor: true,
+      canContribute: true,
+      dishes: ord.items
+          .map((it) => MemoryDishItem(id: _nextId(), memoryId: id, dishId: it.dishId, dishName: it.dishName))
+          .toList(),
+      participants: [
+        MemoryParticipant(id: _nextId(), memoryId: id, userId: _user.id, displayName: _user.displayName, role: 'host'),
+        if (ord.dinerId != _user.id)
+          MemoryParticipant(id: _nextId(), memoryId: id, userId: ord.dinerId, displayName: ord.dinerName, role: 'diner'),
+      ],
+      createdAt: now,
+    );
+    _memories.insert(0, mem);
+    _notify();
+    return MemoryCaptureResult(memory: mem, alreadyExists: false);
+  }
+
+  @override
+  Future<MemoryCaptureResult> captureMemoryFromMealEvent(
+    int eventId, {
+    String? title,
+    String story = '',
+    String mood = '',
+    String visibility = 'private',
+  }) async {
+    final existing = _memories.where((m) => m.mealEventId == eventId).firstOrNull;
+    if (existing != null) {
+      return MemoryCaptureResult(memory: existing, alreadyExists: true);
+    }
+    final detail = _buildDemoEventDetail(eventId);
+    final ev = detail.event;
+    final id = _nextId();
+    final now = DateTime.now();
+    final dishItems = detail.menuItems.isNotEmpty
+        ? detail.menuItems
+            .map((m) => MemoryDishItem(id: _nextId(), memoryId: id, dishId: m.dishId, dishName: m.dishName, note: m.note))
+            .toList()
+        : detail.candidates
+            .map((c) => MemoryDishItem(id: _nextId(), memoryId: id, dishId: c.dishId, dishName: c.dishName, note: c.note))
+            .toList();
+    final mem = MealMemory(
+      id: id,
+      authorId: _user.id,
+      authorName: _user.displayName,
+      kitchenId: ev.kitchenId,
+      kitchenName: ev.kitchenName,
+      mealEventId: eventId,
+      title: (title ?? '').trim().isNotEmpty ? title!.trim() : ev.title,
+      story: story.trim().isNotEmpty ? story.trim() : ev.description,
+      mood: mood.trim().isNotEmpty ? mood.trim() : '欢聚',
+      memoryDate: ev.eventDate,
+      visibility: visibility,
+      isAuthor: true,
+      canContribute: true,
+      dishes: dishItems,
+      participants: detail.participants
+          .where((p) => p.rsvpStatus != 'declined')
+          .map((p) => MemoryParticipant(
+                id: _nextId(),
+                memoryId: id,
+                userId: p.userId,
+                displayName: p.displayName,
+                role: p.role == 'host' ? 'host' : 'diner',
+              ))
+          .toList(),
+      createdAt: now,
+    );
+    _memories.insert(0, mem);
+    _notify();
+    return MemoryCaptureResult(memory: mem, alreadyExists: false);
+  }
+
+  @override
+  Future<MealMemory> updateMemory(
+    int memoryId, {
+    String? title,
+    String? story,
+    String? mood,
+    String? memoryDate,
+    String? visibility,
+  }) async {
+    final idx = _memories.indexWhere((m) => m.id == memoryId);
+    if (idx < 0) throw Exception('memory_not_found');
+    final old = _memories[idx];
+    final updated = MealMemory(
+      id: old.id,
+      authorId: old.authorId,
+      authorName: old.authorName,
+      kitchenId: old.kitchenId,
+      kitchenName: old.kitchenName,
+      orderId: old.orderId,
+      mealEventId: old.mealEventId,
+      title: title != null ? title.trim() : old.title,
+      story: story != null ? story.trim() : old.story,
+      mood: mood != null ? mood.trim() : old.mood,
+      memoryDate: memoryDate ?? old.memoryDate,
+      visibility: visibility ?? old.visibility,
+      isAuthor: old.isAuthor,
+      canContribute: old.canContribute,
+      dishes: old.dishes,
+      participants: old.participants,
+      photos: old.photos,
+      notes: old.notes,
+      createdAt: old.createdAt,
+    );
+    _memories[idx] = updated;
+    _notify();
+    return updated;
+  }
+
+  @override
+  Future<void> deleteMemory(int memoryId) async {
+    _memories.removeWhere((m) => m.id == memoryId);
+    _notify();
+  }
+
+  @override
+  Future<MemoryPhoto> addMemoryPhoto(
+    int memoryId, {
+    required String imagePath,
+    String caption = '',
+    int? dishId,
+  }) async {
+    final idx = _memories.indexWhere((m) => m.id == memoryId);
+    if (idx < 0) throw Exception('memory_not_found');
+    final old = _memories[idx];
+    final photo = MemoryPhoto(
+      id: _nextId(),
+      memoryId: memoryId,
+      uploaderId: _user.id,
+      uploaderName: _user.displayName,
+      imagePath: imagePath,
+      caption: caption.trim(),
+      dishId: dishId,
+      createdAt: DateTime.now(),
+    );
+    _memories[idx] = MealMemory(
+      id: old.id,
+      authorId: old.authorId,
+      authorName: old.authorName,
+      kitchenId: old.kitchenId,
+      kitchenName: old.kitchenName,
+      orderId: old.orderId,
+      mealEventId: old.mealEventId,
+      title: old.title,
+      story: old.story,
+      mood: old.mood,
+      memoryDate: old.memoryDate,
+      visibility: old.visibility,
+      isAuthor: old.isAuthor,
+      canContribute: old.canContribute,
+      dishes: old.dishes,
+      participants: old.participants,
+      photos: [...old.photos, photo],
+      notes: old.notes,
+      createdAt: old.createdAt,
+    );
+    _notify();
+    return photo;
+  }
+
+  @override
+  Future<void> deleteMemoryPhoto(int memoryId, int photoId) async {
+    final idx = _memories.indexWhere((m) => m.id == memoryId);
+    if (idx < 0) return;
+    final old = _memories[idx];
+    _memories[idx] = MealMemory(
+      id: old.id,
+      authorId: old.authorId,
+      authorName: old.authorName,
+      kitchenId: old.kitchenId,
+      kitchenName: old.kitchenName,
+      orderId: old.orderId,
+      mealEventId: old.mealEventId,
+      title: old.title,
+      story: old.story,
+      mood: old.mood,
+      memoryDate: old.memoryDate,
+      visibility: old.visibility,
+      isAuthor: old.isAuthor,
+      canContribute: old.canContribute,
+      dishes: old.dishes,
+      participants: old.participants,
+      photos: old.photos.where((p) => p.id != photoId).toList(),
+      notes: old.notes,
+      createdAt: old.createdAt,
+    );
+    _notify();
+  }
+
+  @override
+  Future<MemoryNote> addMemoryNote(int memoryId, String content) async {
+    final clean = content.trim();
+    if (clean.isEmpty) throw Exception('note_content_required');
+    final idx = _memories.indexWhere((m) => m.id == memoryId);
+    if (idx < 0) throw Exception('memory_not_found');
+    final old = _memories[idx];
+    final note = MemoryNote(
+      id: _nextId(),
+      memoryId: memoryId,
+      authorId: _user.id,
+      authorName: _user.displayName,
+      content: clean,
+      createdAt: DateTime.now(),
+    );
+    _memories[idx] = MealMemory(
+      id: old.id,
+      authorId: old.authorId,
+      authorName: old.authorName,
+      kitchenId: old.kitchenId,
+      kitchenName: old.kitchenName,
+      orderId: old.orderId,
+      mealEventId: old.mealEventId,
+      title: old.title,
+      story: old.story,
+      mood: old.mood,
+      memoryDate: old.memoryDate,
+      visibility: old.visibility,
+      isAuthor: old.isAuthor,
+      canContribute: old.canContribute,
+      dishes: old.dishes,
+      participants: old.participants,
+      photos: old.photos,
+      notes: [...old.notes, note],
+      createdAt: old.createdAt,
+    );
+    _notify();
+    return note;
+  }
+
+  @override
+  Future<void> deleteMemoryNote(int memoryId, int noteId) async {
+    final idx = _memories.indexWhere((m) => m.id == memoryId);
+    if (idx < 0) return;
+    final old = _memories[idx];
+    _memories[idx] = MealMemory(
+      id: old.id,
+      authorId: old.authorId,
+      authorName: old.authorName,
+      kitchenId: old.kitchenId,
+      kitchenName: old.kitchenName,
+      orderId: old.orderId,
+      mealEventId: old.mealEventId,
+      title: old.title,
+      story: old.story,
+      mood: old.mood,
+      memoryDate: old.memoryDate,
+      visibility: old.visibility,
+      isAuthor: old.isAuthor,
+      canContribute: old.canContribute,
+      dishes: old.dishes,
+      participants: old.participants,
+      photos: old.photos,
+      notes: old.notes.where((n) => n.id != noteId).toList(),
+      createdAt: old.createdAt,
+    );
+    _notify();
+  }
+
+  @override
+  Future<MemorySummary> fetchMemorySummary({required String year, String? month}) async {
+    final prefix = (month != null && month.isNotEmpty) ? '$year-$month' : year;
+    final matched = _memories.where((m) => m.memoryDate.startsWith(prefix)).toList();
+    final dishMap = <String, MemoryCountRank>{};
+    final compMap = <String, MemoryCountRank>{};
+    final moodMap = <String, int>{};
+    final kitchenMap = <int, MemoryCountRank>{};
+    final days = <String>{};
+    int photos = 0;
+    int notes = 0;
+
+    for (final m in matched) {
+      days.add(m.memoryDate);
+      photos += m.photos.length;
+      notes += m.notes.length;
+      if (m.mood.isNotEmpty) moodMap[m.mood] = (moodMap[m.mood] ?? 0) + 1;
+      if (m.kitchenId != null && m.kitchenName.isNotEmpty) {
+        final prev = kitchenMap[m.kitchenId!];
+        kitchenMap[m.kitchenId!] = MemoryCountRank(
+          id: m.kitchenId,
+          name: m.kitchenName,
+          count: (prev?.count ?? 0) + 1,
+        );
+      }
+      for (final d in m.dishes) {
+        final key = d.dishId != null ? 'id:${d.dishId}' : 'n:${d.dishName}';
+        final prev = dishMap[key];
+        dishMap[key] = MemoryCountRank(id: d.dishId, name: d.dishName, count: (prev?.count ?? 0) + 1);
+      }
+      for (final p in m.participants) {
+        if (p.userId == _user.id) continue;
+        final key = p.userId ?? p.displayName;
+        final prev = compMap[key];
+        compMap[key] = MemoryCountRank(userId: p.userId, name: p.displayName, count: (prev?.count ?? 0) + 1);
+      }
+    }
+
+    final topDishes = dishMap.values.toList()..sort((a, b) => b.count.compareTo(a.count));
+    final topCompanions = compMap.values.toList()..sort((a, b) => b.count.compareTo(a.count));
+    final topMoods = moodMap.entries.map((e) => MemoryCountRank(name: e.key, count: e.value)).toList()
+      ..sort((a, b) => b.count.compareTo(a.count));
+    final kitchens = kitchenMap.values.toList()..sort((a, b) => b.count.compareTo(a.count));
+    final sortedDays = days.toList()..sort();
+
+    return MemorySummary(
+      year: year,
+      month: month,
+      periodLabel: (month != null && month.isNotEmpty) ? '$year年${int.tryParse(month) ?? month}月' : '$year年度',
+      totalMeals: matched.length,
+      totalPhotos: photos,
+      totalNotes: notes,
+      uniqueDishesCount: dishMap.length,
+      topDishes: topDishes.take(6).toList(),
+      topCompanions: topCompanions.take(6).toList(),
+      topMoods: topMoods.take(5).toList(),
+      kitchenBreakdown: kitchens,
+      activeDays: sortedDays,
+    );
+  }
+
+  @override
+  Future<DishStoryBundle> fetchDishStory(int dishId) async {
+    final dish = _dishes.where((d) => d.id == dishId).firstOrNull;
+    if (dish == null) return DishStoryBundle(dishId: dishId, dishName: '');
+    final cookedOrders = _orders
+        .where((o) => o.status == 'done' && o.items.any((it) => it.dishId == dishId))
+        .toList();
+    final ratings = _ratings.where((r) => r.dishId == dishId).toList();
+    final avgRating = ratings.isEmpty
+        ? 0.0
+        : double.parse((ratings.fold<int>(0, (s, r) => s + r.score) / ratings.length).toStringAsFixed(1));
+    final mems = _memories.where((m) => m.dishes.any((d) => d.dishId == dishId)).toList()
+      ..sort((a, b) => b.memoryDate.compareTo(a.memoryDate));
+    final photos = <String>[];
+    final history = mems.map((m) {
+      final md = m.dishes.where((d) => d.dishId == dishId).firstOrNull;
+      final ps = m.photos.where((p) => p.dishId == null || p.dishId == dishId).map((p) => p.imagePath).toList();
+      for (final p in ps) {
+        if (!photos.contains(p)) photos.add(p);
+      }
+      return DishHistoryEntry(
+        memoryId: m.id,
+        title: m.title,
+        memoryDate: m.memoryDate,
+        mood: m.mood,
+        story: m.story,
+        dishNote: md?.note ?? '',
+        dishRating: md?.rating,
+        participantNames: m.participants.map((p) => p.displayName).toList(),
+        photoPaths: ps,
+        visibility: m.visibility,
+      );
+    }).toList();
+
+    return DishStoryBundle(
+      dishId: dish.id,
+      dishName: dish.name,
+      story: dish.story,
+      cookedOrderCount: cookedOrders.length,
+      memoryCount: mems.length,
+      avgRating: avgRating,
+      ratingCount: ratings.length,
+      lastCookedDate: mems.isNotEmpty ? mems.first.memoryDate : null,
+      photoPaths: photos,
+      history: history,
+    );
+  }
+
+  @override
+  Future<String> updateDishStory(int dishId, String story) async {
+    final idx = _dishes.indexWhere((d) => d.id == dishId);
+    if (idx < 0) throw Exception('not_found');
+    final clean = story.trim();
+    _dishes[idx] = _dishes[idx].copyWith(story: clean);
+    _notify();
+    return clean;
   }
 }

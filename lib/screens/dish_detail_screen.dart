@@ -7,6 +7,7 @@ import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
 import 'dish_form_screen.dart';
+import 'food_memories_screen.dart';
 import 'menu_screen.dart';
 
 class DishDetailScreen extends StatefulWidget {
@@ -27,6 +28,7 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
   Dish? _dish;
   List<DishRating> _ratings = [];
   DishReactionSummary? _reactions;
+  DishStoryBundle? _storyBundle;
   Map<String, String> _signedUrls = {};
   bool _loading = true;
   bool _togglingReaction = false;
@@ -51,15 +53,24 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
       try {
         reactions = await backend.fetchDishReactions(widget.dishId);
       } catch (_) {}
+      DishStoryBundle? storyBundle;
+      try {
+        storyBundle = await backend.fetchDishStory(widget.dishId);
+      } catch (_) {}
+      final allPaths = <String>[
+        if (dish != null) ...dish.allImages,
+        if (storyBundle != null) ...storyBundle.photoPaths,
+      ];
       Map<String, String> urls = {};
-      if (dish != null && dish.allImages.isNotEmpty) {
-        urls = await backend.signImageUrls(dish.allImages);
+      if (allPaths.isNotEmpty) {
+        urls = await backend.signImageUrls(allPaths);
       }
       if (!mounted) return;
       setState(() {
         _dish = dish;
         _ratings = ratings;
         _reactions = reactions;
+        _storyBundle = storyBundle;
         _signedUrls = urls;
       });
     } catch (e) {
@@ -93,6 +104,42 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
       if (mounted) showAppToast(context, friendlyError(e), isError: true);
     } finally {
       if (mounted) setState(() => _togglingReaction = false);
+    }
+  }
+
+  Future<void> _editDishStory() async {
+    final ctrl = TextEditingController(text: _storyBundle?.story ?? _dish?.story ?? '');
+    final updatedText = await showCupertinoDialog<String>(
+      context: context,
+      builder: (ctx) => CupertinoAlertDialog(
+        title: const Text('写下这道菜的故事与心得'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: CupertinoTextField(
+            controller: ctrl,
+            maxLines: 4,
+            placeholder: '比如：火候小窍门、这道菜背后的记忆...',
+          ),
+        ),
+        actions: [
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          CupertinoDialogAction(
+            isDefaultAction: true,
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (updatedText == null || !mounted) return;
+    try {
+      await AppStateScope.read(context).backend.updateDishStory(widget.dishId, updatedText);
+      if (mounted) {
+        showAppToast(context, '菜品故事已保存');
+        _load();
+      }
+    } catch (e) {
+      if (mounted) showAppToast(context, friendlyError(e), isError: true);
     }
   }
 
@@ -261,6 +308,125 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                                   dish.recipe.isNotEmpty ? '这道菜的菜谱暂未公开' : '还没有写菜谱步骤',
                                   style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
                                 ),
+                        ),
+                        // Phase 7: Dish Story, Real Cooking Stats & Memory History
+                        SectionHeader(
+                          title: '菜品故事与制作记录',
+                          trailing: widget.canEdit
+                              ? GestureDetector(
+                                  onTap: _editDishStory,
+                                  child: Text(
+                                    (_storyBundle?.story.isNotEmpty == true) ? '编辑心得' : '写故事',
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.accent,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                        ),
+                        AppCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  SmallTag(
+                                    label: '已完成制作 ${_storyBundle?.cookedOrderCount ?? 0} 次',
+                                    bg: AppColors.amberSoft,
+                                    fg: AppColors.amber,
+                                  ),
+                                  SmallTag(
+                                    label: '美食回忆 ${_storyBundle?.memoryCount ?? 0} 篇',
+                                    bg: AppColors.oliveSoft,
+                                    fg: AppColors.olive,
+                                  ),
+                                  if (_storyBundle?.lastCookedDate != null)
+                                    SmallTag(
+                                      label: '最近 ${_storyBundle!.lastCookedDate}',
+                                      bg: AppColors.surfaceSoft,
+                                      fg: AppColors.textSecondary,
+                                    ),
+                                ],
+                              ),
+                              if ((_storyBundle?.story ?? dish.story).isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                Text(
+                                  _storyBundle?.story.isNotEmpty == true ? _storyBundle!.story : dish.story,
+                                  style: const TextStyle(fontSize: 14, height: 1.6, color: AppColors.textPrimary),
+                                ),
+                              ] else ...[
+                                const SizedBox(height: 8),
+                                Text(
+                                  widget.canEdit
+                                      ? '记录一下这道菜的来历、调味心得或难忘瞬间吧。'
+                                      : '主厨还没有写下这道菜背后的故事。',
+                                  style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                                ),
+                              ],
+                              if (_storyBundle != null && _storyBundle!.photoPaths.isNotEmpty) ...[
+                                const SizedBox(height: 10),
+                                SizedBox(
+                                  height: 64,
+                                  child: ListView.separated(
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: _storyBundle!.photoPaths.length,
+                                    separatorBuilder: (_, _) => const SizedBox(width: 8),
+                                    itemBuilder: (_, idx) => ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: AppImage(
+                                        source: _signedUrls[_storyBundle!.photoPaths[idx]],
+                                        width: 64,
+                                        height: 64,
+                                        fit: BoxFit.cover,
+                                        fallback: Container(
+                                          width: 64,
+                                          height: 64,
+                                          color: AppColors.surfaceSoft,
+                                          alignment: Alignment.center,
+                                          child: const Icon(CupertinoIcons.photo, size: 18, color: AppColors.textMuted),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              if (_storyBundle != null && _storyBundle!.history.isNotEmpty) ...[
+                                const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider()),
+                                for (var i = 0; i < _storyBundle!.history.take(5).length; i++) ...[
+                                  if (i > 0) const SizedBox(height: 8),
+                                  GestureDetector(
+                                    onTap: () => pushCupertino(
+                                      context,
+                                      FoodMemoryDetailScreen(memoryId: _storyBundle!.history[i].memoryId),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        SmallTag(
+                                          label: _storyBundle!.history[i].memoryDate,
+                                          bg: AppColors.surfaceSoft,
+                                          fg: AppColors.textSecondary,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            _storyBundle!.history[i].title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                                          ),
+                                        ),
+                                        const Icon(CupertinoIcons.chevron_right, size: 13, color: AppColors.textMuted),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ],
+                          ),
                         ),
                         SectionHeader(
                           title: _ratings.isNotEmpty ? '评分与评价 · ${_ratings.length}' : '评分与评价',

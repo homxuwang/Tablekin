@@ -1632,6 +1632,184 @@ class CloudflareKitchenBackend implements KitchenBackend {
     await _request('DELETE', '/api/meal-events/$eventId/tasks/$taskId');
   }
 
+  // ---------- Phase 7: Food Memoir & Dining Life Log ----------
+
+  @override
+  Future<String> uploadMemoryImage(Uint8List bytes, String filename) =>
+      _uploadBinary(bytes, filename, 'memory');
+
+  @override
+  Future<List<MealMemory>> fetchMemories({
+    int? kitchenId,
+    int? dishId,
+    String? participantId,
+    String? month,
+    String? year,
+    String scope = 'all',
+  }) async {
+    final query = <String, String>{};
+    if (kitchenId != null) query['kitchenId'] = '$kitchenId';
+    if (dishId != null) query['dishId'] = '$dishId';
+    if (participantId != null && participantId.isNotEmpty) query['participantId'] = participantId;
+    if (month != null && month.isNotEmpty) query['month'] = month;
+    if (year != null && year.isNotEmpty) query['year'] = year;
+    if (scope.isNotEmpty && scope != 'all') query['scope'] = scope;
+    final data = await _request('GET', '/api/memories', query: query.isEmpty ? null : query);
+    return ((data['memories'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((e) => MealMemory.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  @override
+  Future<MealMemory> fetchMemoryDetail(int memoryId) async {
+    final data = await _request('GET', '/api/memories/$memoryId');
+    return MealMemory.fromJson(Map<String, dynamic>.from(data['memory'] as Map));
+  }
+
+  @override
+  Future<MealMemory> createMemory({
+    required String title,
+    String story = '',
+    String mood = '',
+    required String memoryDate,
+    int? kitchenId,
+    String visibility = 'private',
+    List<MemoryDishItem> dishes = const [],
+    List<MemoryParticipant> participants = const [],
+    List<String> photoPaths = const [],
+  }) async {
+    final data = await _request('POST', '/api/memories', body: {
+      'title': title.trim(),
+      'story': story.trim(),
+      'mood': mood.trim(),
+      'memoryDate': memoryDate,
+      if (kitchenId != null) 'kitchenId': kitchenId,
+      'visibility': visibility,
+      'dishes': dishes.map((d) => d.toCreateJson()).toList(),
+      'participants': participants.map((p) => p.toCreateJson()).toList(),
+      'photoPaths': photoPaths,
+    });
+    return MealMemory.fromJson(Map<String, dynamic>.from(data['memory'] as Map));
+  }
+
+  @override
+  Future<MemoryCaptureResult> captureMemoryFromOrder(
+    int orderId, {
+    String? title,
+    String story = '',
+    String mood = '',
+    String visibility = 'private',
+  }) async {
+    final data = await _request('POST', '/api/memories/from-order/$orderId', body: {
+      if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+      if (story.trim().isNotEmpty) 'story': story.trim(),
+      if (mood.trim().isNotEmpty) 'mood': mood.trim(),
+      'visibility': visibility,
+    });
+    return MemoryCaptureResult(
+      memory: MealMemory.fromJson(Map<String, dynamic>.from(data['memory'] as Map)),
+      alreadyExists: data['already_exists'] == true,
+    );
+  }
+
+  @override
+  Future<MemoryCaptureResult> captureMemoryFromMealEvent(
+    int eventId, {
+    String? title,
+    String story = '',
+    String mood = '',
+    String visibility = 'private',
+  }) async {
+    final data = await _request('POST', '/api/memories/from-meal-event/$eventId', body: {
+      if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+      if (story.trim().isNotEmpty) 'story': story.trim(),
+      if (mood.trim().isNotEmpty) 'mood': mood.trim(),
+      'visibility': visibility,
+    });
+    return MemoryCaptureResult(
+      memory: MealMemory.fromJson(Map<String, dynamic>.from(data['memory'] as Map)),
+      alreadyExists: data['already_exists'] == true,
+    );
+  }
+
+  @override
+  Future<MealMemory> updateMemory(
+    int memoryId, {
+    String? title,
+    String? story,
+    String? mood,
+    String? memoryDate,
+    String? visibility,
+  }) async {
+    final data = await _request('PATCH', '/api/memories/$memoryId', body: {
+      if (title != null) 'title': title.trim(),
+      if (story != null) 'story': story.trim(),
+      if (mood != null) 'mood': mood.trim(),
+      if (memoryDate != null) 'memoryDate': memoryDate,
+      if (visibility != null) 'visibility': visibility,
+    });
+    return MealMemory.fromJson(Map<String, dynamic>.from(data['memory'] as Map));
+  }
+
+  @override
+  Future<void> deleteMemory(int memoryId) async {
+    await _request('DELETE', '/api/memories/$memoryId');
+  }
+
+  @override
+  Future<MemoryPhoto> addMemoryPhoto(
+    int memoryId, {
+    required String imagePath,
+    String caption = '',
+    int? dishId,
+  }) async {
+    final data = await _request('POST', '/api/memories/$memoryId/photos', body: {
+      'imagePath': imagePath,
+      'caption': caption.trim(),
+      if (dishId != null) 'dishId': dishId,
+    });
+    return MemoryPhoto.fromJson(Map<String, dynamic>.from(data['photo'] as Map));
+  }
+
+  @override
+  Future<void> deleteMemoryPhoto(int memoryId, int photoId) async {
+    await _request('DELETE', '/api/memories/$memoryId/photos/$photoId');
+  }
+
+  @override
+  Future<MemoryNote> addMemoryNote(int memoryId, String content) async {
+    final data = await _request('POST', '/api/memories/$memoryId/notes', body: {
+      'content': content.trim(),
+    });
+    return MemoryNote.fromJson(Map<String, dynamic>.from(data['note'] as Map));
+  }
+
+  @override
+  Future<void> deleteMemoryNote(int memoryId, int noteId) async {
+    await _request('DELETE', '/api/memories/$memoryId/notes/$noteId');
+  }
+
+  @override
+  Future<MemorySummary> fetchMemorySummary({required String year, String? month}) async {
+    final query = <String, String>{'year': year};
+    if (month != null && month.isNotEmpty) query['month'] = month;
+    final data = await _request('GET', '/api/memories/summary', query: query);
+    return MemorySummary.fromJson(Map<String, dynamic>.from(data['summary'] as Map));
+  }
+
+  @override
+  Future<DishStoryBundle> fetchDishStory(int dishId) async {
+    final data = await _request('GET', '/api/dishes/$dishId/story');
+    return DishStoryBundle.fromJson(Map<String, dynamic>.from(data['dish_story'] as Map));
+  }
+
+  @override
+  Future<String> updateDishStory(int dishId, String story) async {
+    final data = await _request('PATCH', '/api/dishes/$dishId/story', body: {'story': story.trim()});
+    return (data['story'] ?? story.trim()).toString();
+  }
+
   @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

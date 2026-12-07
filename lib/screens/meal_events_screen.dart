@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
+import 'food_memories_screen.dart';
 import 'prep_shopping_screen.dart';
 
 class MealEventsScreen extends StatefulWidget {
@@ -1043,6 +1044,20 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                           label: '取消饭局并释放预留',
                           danger: true,
                           onPressed: _busy ? null : _cancelEvent,
+                        ),
+                      ],
+                      if (detail.event.isConfirmed || detail.event.isCompleted) ...[
+                        const SizedBox(height: 10),
+                        GhostPillButton(
+                          label: '沉淀为美食回忆（支持同桌传图留言）',
+                          icon: CupertinoIcons.book_fill,
+                          onPressed: () => showCaptureMemorySheet(
+                            context,
+                            mealEventId: detail.event.id,
+                            defaultTitle: detail.event.title,
+                            defaultMood: '欢聚',
+                            defaultStory: detail.event.description,
+                          ),
                         ),
                       ],
                     ],
