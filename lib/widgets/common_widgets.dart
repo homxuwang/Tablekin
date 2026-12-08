@@ -160,6 +160,71 @@ class AppImage extends StatelessWidget {
   }
 }
 
+/// Zero-jitter tactile press feedback wrapper (80-120ms opacity transition, no layout shift,
+/// respects reduced-motion accessibility setting).
+class TactilePress extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final String? semanticLabel;
+  final bool haptic;
+
+  const TactilePress({
+    super.key,
+    required this.child,
+    required this.onTap,
+    this.semanticLabel,
+    this.haptic = true,
+  });
+
+  @override
+  State<TactilePress> createState() => _TactilePressState();
+}
+
+class _TactilePressState extends State<TactilePress> {
+  bool _pressed = false;
+
+  void _setPressed(bool v) {
+    if (_pressed == v || !mounted) return;
+    setState(() => _pressed = v);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    final disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    Widget content = AnimatedOpacity(
+      duration: disableAnimations ? Duration.zero : const Duration(milliseconds: 100),
+      curve: Curves.easeOut,
+      opacity: (_pressed && enabled) ? 0.72 : 1.0,
+      child: widget.child,
+    );
+
+    if (enabled) {
+      content = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _setPressed(true),
+        onTapUp: (_) => _setPressed(false),
+        onTapCancel: () => _setPressed(false),
+        onTap: () {
+          if (widget.haptic) HapticFeedback.selectionClick();
+          widget.onTap!();
+        },
+        child: content,
+      );
+    }
+
+    if (widget.semanticLabel != null) {
+      return Semantics(
+        button: true,
+        enabled: enabled,
+        label: widget.semanticLabel,
+        child: content,
+      );
+    }
+    return content;
+  }
+}
+
 class AppCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -206,12 +271,8 @@ class AppCard extends StatelessWidget {
     );
 
     if (onTap == null) return card;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap!();
-      },
+    return TactilePress(
+      onTap: onTap,
       child: card,
     );
   }
@@ -341,16 +402,17 @@ class KitchenCoverBanner extends StatelessWidget {
     final initial = name.trim().isEmpty ? '厨' : name.trim().substring(0, 1);
     final gradStart = skin.isSticker
         ? (isDark ? const Color(0xFF2E2A24) : const Color(0xFFF6EFE1))
-        : (isDark ? const Color(0xFF232730) : const Color(0xFFF4F5F8));
+        : (isDark ? const Color(0xFF23211E) : const Color(0xFFF5F2EB));
     final gradEnd = skin.isSticker
         ? (isDark ? const Color(0xFF24201C) : const Color(0xFFEDE2CE))
-        : (isDark ? const Color(0xFF1C2028) : const Color(0xFFEBEEF3));
+        : (isDark ? const Color(0xFF1A1917) : const Color(0xFFEBE6DC));
     const stickerPool = [
       StickerGlyph.steamingPot,
       StickerGlyph.riceBowl,
       StickerGlyph.chefHat,
     ];
     final glyph = stickerPool[name.hashCode.abs() % stickerPool.length];
+    final hasImage = imageUrl != null && imageUrl!.isNotEmpty;
     final content = SizedBox(
       width: double.infinity,
       height: height,
@@ -394,20 +456,22 @@ class KitchenCoverBanner extends StatelessWidget {
                               angle: (name.hashCode.isEven ? -0.05 : 0.05),
                             )
                           : Container(
-                              width: 44,
-                              height: 44,
+                              width: 48,
+                              height: 48,
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
-                                color: skin.surfaceColor.withValues(alpha: 0.9),
-                                borderRadius: BorderRadius.circular(13),
-                                border: Border.all(color: skin.cardBorderColor, width: 0.7),
+                                color: skin.surfaceColor.withValues(alpha: 0.94),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: skin.cardBorderColor, width: 0.8),
+                                boxShadow: skin.pillShadows,
                               ),
                               child: Text(
                                 initial,
                                 style: TextStyle(
-                                  fontSize: 19,
+                                  fontSize: 20,
                                   fontWeight: FontWeight.w700,
                                   color: skin.inkColor,
+                                  letterSpacing: -0.4,
                                 ),
                               ),
                             ),
@@ -417,6 +481,25 @@ class KitchenCoverBanner extends StatelessWidget {
               ),
             ),
           ),
+          if (hasImage && !skin.isSticker)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 54,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.22),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
           if (skin.isSticker)
             Positioned(
               top: 6,
@@ -464,27 +547,29 @@ class KitchenAvatar extends StatelessWidget {
           width: size,
           height: size,
           fit: BoxFit.cover,
-          fallback: _fallback(radius),
+          fallback: _fallback(context, radius),
         ),
       );
     }
-    return _fallback(radius);
+    return _fallback(context, radius);
   }
 
-  Widget _fallback(BorderRadius radius) {
+  Widget _fallback(BuildContext context, BorderRadius radius) {
+    final skin = context.skin;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
-        color: warm ? AppColors.primary : AppColors.surfaceSoft,
+        color: warm ? (isDark ? skin.accentColor : skin.inkColor) : skin.surfaceSoftColor,
         borderRadius: radius,
-        border: warm ? null : Border.all(color: AppColors.border, width: 0.7),
+        border: warm ? null : Border.all(color: skin.cardBorderColor, width: 0.8),
       ),
       child: Text(
         initial,
         style: TextStyle(
-          color: warm ? Colors.white : AppColors.textPrimary,
+          color: warm ? Colors.white : skin.inkColor,
           fontSize: size * 0.4,
           fontWeight: FontWeight.w600,
         ),
@@ -509,6 +594,7 @@ class DishCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: AppImage(
@@ -521,13 +607,13 @@ class DishCover extends StatelessWidget {
           height: size,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: AppColors.surfaceSoft,
+            color: skin.surfaceSoftColor,
             borderRadius: BorderRadius.circular(radius),
           ),
           child: Text(
             initial,
             style: TextStyle(
-              color: AppColors.textSecondary,
+              color: skin.secondaryInkColor,
               fontSize: size * 0.34,
               fontWeight: FontWeight.w600,
             ),
@@ -560,21 +646,26 @@ class InlineCartStepper extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final addBg = isDark ? skin.accentColor : skin.inkColor;
+
     if (soldOut) {
-      return GestureDetector(
+      return TactilePress(
         onTap: onSoldOutTap,
+        semanticLabel: soldOutLabel,
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: soldOutDanger ? AppColors.dangerBg : AppColors.surfaceSoft,
+            color: soldOutDanger ? AppColors.dangerBg : skin.surfaceSoftColor,
             borderRadius: BorderRadius.circular(999),
           ),
           child: Text(
             soldOutLabel,
             style: TextStyle(
               fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: soldOutDanger ? AppColors.danger : AppColors.textMuted,
+              fontWeight: FontWeight.w600,
+              color: soldOutDanger ? AppColors.danger : skin.mutedInkColor,
             ),
           ),
         ),
@@ -582,19 +673,27 @@ class InlineCartStepper extends StatelessWidget {
     }
 
     if (count <= 0) {
-      return GestureDetector(
+      return TactilePress(
         onTap: () {
           HapticFeedback.lightImpact();
           onAdd();
         },
-        child: Container(
-          width: 28,
-          height: 28,
-          decoration: const BoxDecoration(
-            color: AppColors.primary,
-            shape: BoxShape.circle,
+        haptic: false,
+        semanticLabel: '加入点单',
+        child: SizedBox(
+          width: 40,
+          height: 40,
+          child: Center(
+            child: Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                color: addBg,
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(CupertinoIcons.plus, color: Colors.white, size: 15),
+            ),
           ),
-          child: const Icon(CupertinoIcons.plus, color: Colors.white, size: 15),
         ),
       );
     }
@@ -602,46 +701,62 @@ class InlineCartStepper extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        GestureDetector(
+        TactilePress(
           onTap: () {
             HapticFeedback.lightImpact();
             onRemove();
           },
-          child: Container(
-            width: 27,
-            height: 27,
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.border, width: 1),
+          haptic: false,
+          semanticLabel: '减少一份',
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Center(
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: skin.surfaceColor,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: skin.cardBorderColor, width: 1),
+                ),
+                child: Icon(CupertinoIcons.minus, color: skin.inkColor, size: 13),
+              ),
             ),
-            child: const Icon(CupertinoIcons.minus, color: AppColors.textPrimary, size: 13),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           child: Text(
             '$count',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
+              fontWeight: FontWeight.w700,
+              color: skin.inkColor,
             ),
           ),
         ),
-        GestureDetector(
+        TactilePress(
           onTap: () {
             HapticFeedback.lightImpact();
             onAdd();
           },
-          child: Container(
-            width: 27,
-            height: 27,
-            decoration: const BoxDecoration(
-              color: AppColors.primary,
-              shape: BoxShape.circle,
+          haptic: false,
+          semanticLabel: '增加一份',
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Center(
+              child: Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: addBg,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(CupertinoIcons.plus, color: Colors.white, size: 13),
+              ),
             ),
-            child: const Icon(CupertinoIcons.plus, color: Colors.white, size: 13),
           ),
         ),
       ],
@@ -668,44 +783,54 @@ class PrimaryPillButton extends StatelessWidget {
     final disabled = onPressed == null || loading;
     final skin = context.skin;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = skin.isSticker
-        ? (isDark ? skin.accentColor : skin.inkColor)
-        : AppColors.primary;
-    return GestureDetector(
+    final Color bg;
+    final Color fg;
+    if (skin.isSticker) {
+      bg = isDark ? skin.accentColor : skin.inkColor;
+      fg = Colors.white;
+    } else {
+      // Swiss minimalist high-contrast button: obsidian ink in light mode, warm alabaster in dark mode
+      bg = isDark ? skin.inkColor : skin.inkColor;
+      fg = isDark ? const Color(0xFF141413) : Colors.white;
+    }
+    return TactilePress(
       onTap: disabled
           ? null
           : () {
               HapticFeedback.mediumImpact();
               onPressed!();
             },
+      haptic: false,
+      semanticLabel: label,
       child: AnimatedOpacity(
         duration: const Duration(milliseconds: 150),
         opacity: disabled ? 0.45 : 1,
         child: Container(
           width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(16),
             border: skin.isSticker
                 ? Border.all(color: skin.cardBorderColor, width: 1.6)
                 : null,
-            boxShadow: skin.isSticker ? skin.buttonShadows : const <BoxShadow>[],
+            boxShadow: skin.buttonShadows,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               if (loading) ...[
-                const CupertinoActivityIndicator(color: Colors.white, radius: 8.5),
+                CupertinoActivityIndicator(color: fg, radius: 8.5),
                 const SizedBox(width: 8),
               ] else if (icon != null) ...[
-                Icon(icon, color: Colors.white, size: 17),
+                Icon(icon, color: fg, size: 17),
                 const SizedBox(width: 6),
               ],
               Text(
                 label,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: fg,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
                   letterSpacing: -0.1,
@@ -738,41 +863,42 @@ class GhostPillButton extends StatelessWidget {
     final skin = context.skin;
     final color = danger ? AppColors.danger : skin.inkColor;
     final border = danger ? AppColors.dangerBorder : skin.cardBorderColor;
-    return GestureDetector(
-      onTap: onPressed == null
-          ? null
-          : () {
-              HapticFeedback.selectionClick();
-              onPressed!();
-            },
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 13.5, horizontal: 20),
-        decoration: BoxDecoration(
-          color: skin.surfaceColor,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: danger && skin.isSticker ? AppColors.danger : border,
-            width: skin.isSticker ? 1.6 : 0.9,
-          ),
-          boxShadow: skin.isSticker ? skin.pillShadows : const <BoxShadow>[],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (icon != null) ...[
-              Icon(icon, color: color, size: 16),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                color: color,
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-              ),
+    return TactilePress(
+      onTap: onPressed,
+      semanticLabel: label,
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 150),
+        opacity: onPressed == null ? 0.45 : 1.0,
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(vertical: 13.5, horizontal: 20),
+          decoration: BoxDecoration(
+            color: skin.surfaceColor,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: danger && skin.isSticker ? AppColors.danger : border,
+              width: skin.isSticker ? 1.6 : 0.9,
             ),
-          ],
+            boxShadow: skin.isSticker ? skin.pillShadows : const <BoxShadow>[],
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, color: color, size: 16),
+                const SizedBox(width: 6),
+              ],
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -785,6 +911,7 @@ class CircleIconButton extends StatelessWidget {
   final bool active;
   final Color? bg;
   final Color? iconColor;
+  final String? semanticLabel;
 
   const CircleIconButton({
     super.key,
@@ -793,32 +920,38 @@ class CircleIconButton extends StatelessWidget {
     this.active = false,
     this.bg,
     this.iconColor,
+    this.semanticLabel,
   });
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: Container(
-        width: 36,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: bg ?? (active ? skin.inkColor : skin.surfaceColor),
-          shape: BoxShape.circle,
-          border: active || bg != null
-              ? (skin.isSticker ? Border.all(color: skin.pillBorderColor, width: 1.4) : null)
-              : Border.all(color: skin.pillBorderColor, width: skin.isSticker ? 1.5 : 0.8),
-          boxShadow: skin.isSticker ? skin.pillShadows : const <BoxShadow>[],
-        ),
-        child: Icon(
-          icon,
-          size: 17,
-          color: iconColor ?? (active ? Colors.white : skin.inkColor),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return TactilePress(
+      onTap: onTap,
+      semanticLabel: semanticLabel,
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Center(
+          child: Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: bg ?? (active ? skin.inkColor : skin.surfaceColor),
+              shape: BoxShape.circle,
+              border: active || bg != null
+                  ? (skin.isSticker ? Border.all(color: skin.pillBorderColor, width: 1.4) : null)
+                  : Border.all(color: skin.pillBorderColor, width: skin.isSticker ? 1.5 : 0.8),
+              boxShadow: skin.pillShadows,
+            ),
+            child: Icon(
+              icon,
+              size: 17,
+              color: iconColor ?? (active ? (isDark ? const Color(0xFF141413) : Colors.white) : skin.inkColor),
+            ),
+          ),
         ),
       ),
     );
@@ -841,28 +974,31 @@ class EmptyStateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 52, horizontal: 28),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-            width: 52,
-            height: 52,
+            width: 56,
+            height: 56,
             decoration: BoxDecoration(
-              color: AppColors.surfaceSoft,
-              borderRadius: BorderRadius.circular(16),
+              color: skin.surfaceSoftColor,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: skin.cardBorderColor, width: 0.8),
             ),
-            child: Icon(icon, color: AppColors.textSecondary, size: 24),
+            child: Icon(icon, color: skin.secondaryInkColor, size: 24),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 16),
           Text(
             title,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              fontSize: 15.5,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.2,
+              color: skin.inkColor,
             ),
           ),
           if (subtitle != null && subtitle!.isNotEmpty) ...[
@@ -870,9 +1006,9 @@ class EmptyStateView extends StatelessWidget {
             Text(
               subtitle!,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13.5,
-                color: AppColors.textSecondary,
+                color: skin.secondaryInkColor,
                 height: 1.5,
               ),
             ),
@@ -901,6 +1037,11 @@ class InfoBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final errorBg = isDark ? const Color(0xFF2D1B1C) : AppColors.dangerBg;
+    final errorBorder = isDark ? const Color(0xFF5C2B2E) : AppColors.dangerBorder;
+    final errorFg = isDark ? const Color(0xFFF68B8F) : AppColors.danger;
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -908,10 +1049,10 @@ class InfoBanner extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 12),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
         decoration: BoxDecoration(
-          color: isError ? AppColors.dangerBg : AppColors.surfaceSoft,
-          borderRadius: BorderRadius.circular(12),
+          color: isError ? errorBg : skin.surfaceSoftColor,
+          borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: isError ? AppColors.dangerBorder : AppColors.border,
+            color: isError ? errorBorder : skin.cardBorderColor,
           ),
         ),
         child: Row(
@@ -919,7 +1060,7 @@ class InfoBanner extends StatelessWidget {
             Icon(
               isError ? CupertinoIcons.exclamationmark_circle : CupertinoIcons.info,
               size: 16,
-              color: isError ? AppColors.danger : AppColors.textSecondary,
+              color: isError ? errorFg : skin.secondaryInkColor,
             ),
             const SizedBox(width: 8),
             Expanded(
@@ -927,8 +1068,8 @@ class InfoBanner extends StatelessWidget {
                 message,
                 style: TextStyle(
                   fontSize: 13,
-                  color: isError ? AppColors.danger : AppColors.textPrimary,
-                  height: 1.4,
+                  color: isError ? errorFg : skin.inkColor,
+                  height: 1.45,
                 ),
               ),
             ),
@@ -1183,7 +1324,7 @@ class OpenStatusBadge extends StatelessWidget {
       case 'closed':
         label = '暂时打烊';
         dotColor = skin.mutedInkColor;
-        bg = onDark ? skin.surfaceColor.withValues(alpha: 0.94) : AppColors.mutedBg;
+        bg = onDark ? skin.surfaceColor.withValues(alpha: 0.94) : skin.surfaceSoftColor;
         fg = skin.secondaryInkColor;
       default:
         label = '今日营业';
@@ -1193,13 +1334,13 @@ class OpenStatusBadge extends StatelessWidget {
     }
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
         border: Border.all(
-          color: skin.isSticker ? skin.pillBorderColor : AppColors.border,
-          width: skin.isSticker ? 1.4 : 0.6,
+          color: skin.isSticker ? skin.pillBorderColor : skin.cardBorderColor,
+          width: skin.isSticker ? 1.4 : 0.7,
         ),
         boxShadow: skin.isSticker
             ? [
@@ -1209,7 +1350,7 @@ class OpenStatusBadge extends StatelessWidget {
                   blurRadius: 0,
                 ),
               ]
-            : const <BoxShadow>[],
+            : skin.pillShadows,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -1217,7 +1358,7 @@ class OpenStatusBadge extends StatelessWidget {
           Container(
             width: 6,
             height: 6,
-            decoration: BoxDecoration(color: onDark ? fg : dotColor, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
           ),
           const SizedBox(width: 5),
           Text(
@@ -1238,24 +1379,28 @@ class SignatureBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
       decoration: BoxDecoration(
-        color: AppColors.accentSoft,
+        color: skin.accentSoftColor,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppColors.accentBorder, width: 0.7),
+        border: Border.all(
+          color: skin.accentColor.withValues(alpha: 0.28),
+          width: 0.7,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(CupertinoIcons.star_fill, size: 10.5, color: AppColors.accent),
-          const SizedBox(width: 3),
+          Icon(CupertinoIcons.star_fill, size: 10.5, color: skin.accentColor),
+          const SizedBox(width: 3.5),
           Text(
             label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppColors.accent,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: skin.accentColor,
             ),
           ),
         ],

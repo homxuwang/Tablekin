@@ -172,46 +172,63 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
           ),
       ],
     );
+    final disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          AppStateScope.read(context).setTab(index);
-        },
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (skin.isSticker && active)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
-                decoration: BoxDecoration(
-                  color: skin.accentSoftColor,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: skin.pillBorderColor, width: 1.4),
-                  boxShadow: [
-                    BoxShadow(
-                      color: skin.pillShadows.first.color,
-                      offset: const Offset(1.5, 1.5),
-                      blurRadius: 0,
-                    ),
-                  ],
+      child: Semantics(
+        button: true,
+        selected: active,
+        label: badge > 0 ? '$label，$badge 条待处理' : label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            AppStateScope.read(context).setTab(index);
+          },
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (skin.isSticker && active)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: skin.accentSoftColor,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: skin.pillBorderColor, width: 1.4),
+                    boxShadow: [
+                      BoxShadow(
+                        color: skin.pillShadows.first.color,
+                        offset: const Offset(1.5, 1.5),
+                        blurRadius: 0,
+                      ),
+                    ],
+                  ),
+                  child: iconWidget,
+                )
+              else if (!skin.isSticker)
+                AnimatedContainer(
+                  duration: disableAnimations ? Duration.zero : const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3.5),
+                  decoration: BoxDecoration(
+                    color: active ? skin.surfaceSoftColor : Colors.transparent,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: iconWidget,
+                )
+              else
+                iconWidget,
+              const SizedBox(height: 2.5),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: color,
+                  letterSpacing: 0.1,
                 ),
-                child: iconWidget,
-              )
-            else
-              iconWidget,
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                color: color,
-                letterSpacing: 0.1,
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

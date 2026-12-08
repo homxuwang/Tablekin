@@ -169,112 +169,130 @@ class _HomeScreenState extends State<HomeScreen> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 112),
               children: [
-                // 1. Clean, airy iOS header (2 actions max so title breathes)
+                // 1. Clean, airy iOS editorial header (2 actions max so title breathes)
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Flexible(
-                            child: Text(
-                              '今天想吃点什么',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                          if (!skin.isSticker) ...[
+                            Text(
+                              'TABLEKIN · 私人餐桌',
                               style: TextStyle(
-                                fontSize: 26.5,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.7,
-                                color: skin.inkColor,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 1.4,
+                                color: skin.mutedInkColor,
                               ),
                             ),
-                          ),
-                          if (skin.isSticker) ...[
-                            const SizedBox(width: 6),
-                            const HandDrawnSticker(
-                              glyph: StickerGlyph.riceBowl,
-                              size: 28,
-                              angle: 0.08,
-                              showDieCutBadge: false,
-                            ),
+                            const SizedBox(height: 3),
                           ],
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  '今天想吃点什么',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: skin.isSticker ? 26.5 : 27.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.8,
+                                    color: skin.inkColor,
+                                  ),
+                                ),
+                              ),
+                              if (skin.isSticker) ...[
+                                const SizedBox(width: 6),
+                                const HandDrawnSticker(
+                                  glyph: StickerGlyph.riceBowl,
+                                  size: 28,
+                                  angle: 0.08,
+                                  showDieCutBadge: false,
+                                ),
+                              ],
+                            ],
+                          ),
                         ],
                       ),
                     ),
-                  const SizedBox(width: 10),
-                  _headerActionButton(
-                    icon: CupertinoIcons.ticket,
-                    isDark: isDark,
-                    onTap: () async {
-                      await pushCupertino(context, const JoinKitchenScreen());
-                      _load();
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      _headerActionButton(
-                        icon: CupertinoIcons.person_2,
-                        isDark: isDark,
-                        onTap: () async {
-                          await pushCupertino(context, const FriendsSocialScreen());
-                          _load();
-                        },
-                      ),
-                      if (_pendingInvitations.isNotEmpty)
-                        Positioned(
-                          right: -1,
-                          top: -1,
-                          child: Container(
-                            width: 10,
-                            height: 10,
-                            decoration: BoxDecoration(
-                              color: AppColors.accent,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: isDark ? AppColors.darkBackground : AppColors.background,
-                                width: 1.8,
+                    const SizedBox(width: 8),
+                    _headerActionButton(
+                      icon: CupertinoIcons.ticket,
+                      semanticLabel: '输入邀请码加入厨房',
+                      isDark: isDark,
+                      onTap: () async {
+                        await pushCupertino(context, const JoinKitchenScreen());
+                        _load();
+                      },
+                    ),
+                    const SizedBox(width: 4),
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        _headerActionButton(
+                          icon: CupertinoIcons.person_2,
+                          semanticLabel: '好友与请客',
+                          isDark: isDark,
+                          onTap: () async {
+                            await pushCupertino(context, const FriendsSocialScreen());
+                            _load();
+                          },
+                        ),
+                        if (_pendingInvitations.isNotEmpty)
+                          Positioned(
+                            right: 2,
+                            top: 2,
+                            child: Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: skin.accentColor,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: skin.canvasColor,
+                                  width: 1.8,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-
-              const SizedBox(height: 16),
-
-              // 2. Luminous floating white search pill
-              GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  pushCupertino(context, const SearchScreen());
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12.5),
-                  decoration: BoxDecoration(
-                    color: skin.surfaceColor,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: skin.pillBorderColor,
-                      width: skin.pillBorderWidth,
+                      ],
                     ),
-                    boxShadow: skin.pillShadows,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(CupertinoIcons.search, size: 17, color: skin.mutedInkColor),
-                      const SizedBox(width: 9),
-                      Text(
-                        '搜索菜品、标签或厨房',
-                        style: TextStyle(fontSize: 14.5, color: skin.mutedInkColor),
+                  ],
+                ),
+
+                const SizedBox(height: 16),
+
+                // 2. Luminous floating search pill with tactile feedback
+                TactilePress(
+                  semanticLabel: '搜索菜品、标签或厨房',
+                  onTap: () => pushCupertino(context, const SearchScreen()),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 46),
+                    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: skin.surfaceColor,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: skin.pillBorderColor,
+                        width: skin.pillBorderWidth,
                       ),
-                    ],
+                      boxShadow: skin.pillShadows,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(CupertinoIcons.search, size: 17, color: skin.mutedInkColor),
+                        const SizedBox(width: 10),
+                        Text(
+                          '搜索菜品、标签或厨房',
+                          style: TextStyle(fontSize: 14.5, color: skin.mutedInkColor),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
 
               const SizedBox(height: 12),
 
@@ -586,29 +604,34 @@ class _HomeScreenState extends State<HomeScreen> {
     required IconData icon,
     required bool isDark,
     required VoidCallback onTap,
+    String? semanticLabel,
   }) {
     final skin = context.skin;
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          color: skin.surfaceColor,
-          shape: BoxShape.circle,
-          border: Border.all(
-            color: skin.pillBorderColor,
-            width: skin.pillBorderWidth,
+    return TactilePress(
+      onTap: onTap,
+      semanticLabel: semanticLabel,
+      child: SizedBox(
+        width: 44,
+        height: 44,
+        child: Center(
+          child: Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: skin.surfaceColor,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: skin.pillBorderColor,
+                width: skin.pillBorderWidth,
+              ),
+              boxShadow: skin.pillShadows,
+            ),
+            child: Icon(
+              icon,
+              size: 18,
+              color: skin.inkColor,
+            ),
           ),
-          boxShadow: skin.pillShadows,
-        ),
-        child: Icon(
-          icon,
-          size: 18,
-          color: skin.inkColor,
         ),
       ),
     );
@@ -626,19 +649,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final fg = skin.inkColor;
     final borderColor = skin.pillBorderColor;
 
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
+    return TactilePress(
+      onTap: onTap,
+      semanticLabel: label,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 13),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: bg,
           borderRadius: BorderRadius.circular(999),
           border: Border.all(color: borderColor, width: skin.pillBorderWidth),
-          boxShadow: skin.isSticker ? skin.pillShadows : const <BoxShadow>[],
+          boxShadow: skin.pillShadows,
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -671,8 +692,9 @@ class _HomeScreenState extends State<HomeScreen> {
     required String subtitle,
     required VoidCallback onTap,
   }) {
+    final skin = context.skin;
     return Container(
-      width: 244,
+      width: 248,
       margin: const EdgeInsets.only(right: 10),
       child: AppCard(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -687,10 +709,10 @@ class _HomeScreenState extends State<HomeScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
                   decoration: BoxDecoration(
-                    color: context.skin.surfaceSoftColor,
+                    color: skin.surfaceSoftColor,
                     borderRadius: BorderRadius.circular(999),
-                    border: context.skin.isSticker
-                        ? Border.all(color: context.skin.pillBorderColor, width: 1.1)
+                    border: skin.isSticker
+                        ? Border.all(color: skin.pillBorderColor, width: 1.1)
                         : null,
                   ),
                   child: Row(
@@ -700,7 +722,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         width: 5.5,
                         height: 5.5,
                         decoration: BoxDecoration(
-                          color: urgent ? context.skin.accentColor : context.skin.mutedInkColor,
+                          color: urgent ? skin.accentColor : skin.mutedInkColor,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -710,7 +732,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: context.skin.inkColor,
+                          color: skin.inkColor,
                         ),
                       ),
                     ],
@@ -722,10 +744,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: skin.inkColor,
+                    ),
                   ),
                 ),
-                const Icon(CupertinoIcons.chevron_right, size: 13, color: AppColors.textMuted),
+                Icon(CupertinoIcons.chevron_right, size: 13, color: skin.mutedInkColor),
               ],
             ),
             const SizedBox(height: 6),
@@ -733,7 +759,7 @@ class _HomeScreenState extends State<HomeScreen> {
               subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+              style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor),
             ),
           ],
         ),
@@ -742,6 +768,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildKitchenCard(BuildContext context, AppState state, Kitchen k, bool isDark) {
+    final skin = context.skin;
     final count = _dishCounts[k.id] ?? 0;
     final coverUrl = k.coverPath != null ? _coverUrls[k.coverPath!] : null;
     final unseen = _unseenCount(state, k);
@@ -761,7 +788,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 KitchenCoverBanner(
                   imageUrl: coverUrl,
                   name: k.name,
-                  height: 158,
+                  height: 160,
                   accentBg: KitchenThemePreset.byId(k.themeId).accent,
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(19.2)),
                 ),
@@ -775,23 +802,23 @@ class _HomeScreenState extends State<HomeScreen> {
                     right: 12,
                     top: 12,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
                       decoration: BoxDecoration(
-                        color: context.skin.surfaceColor.withValues(alpha: 0.96),
+                        color: skin.surfaceColor.withValues(alpha: 0.96),
                         borderRadius: BorderRadius.circular(999),
                         border: Border.all(
-                          color: context.skin.isSticker ? context.skin.pillBorderColor : AppColors.border,
-                          width: context.skin.isSticker ? 1.4 : 0.6,
+                          color: skin.isSticker ? skin.pillBorderColor : skin.cardBorderColor,
+                          width: skin.isSticker ? 1.4 : 0.7,
                         ),
-                        boxShadow: context.skin.isSticker
+                        boxShadow: skin.isSticker
                             ? [
                                 BoxShadow(
-                                  color: context.skin.pillShadows.first.color,
+                                  color: skin.pillShadows.first.color,
                                   offset: const Offset(1.5, 1.5),
                                   blurRadius: 0,
                                 ),
                               ]
-                            : const <BoxShadow>[],
+                            : skin.pillShadows,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -800,7 +827,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             width: 6,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: context.skin.accentColor,
+                              color: skin.accentColor,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -809,8 +836,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             '上新 $unseen',
                             style: TextStyle(
                               fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: context.skin.inkColor,
+                              fontWeight: FontWeight.w700,
+                              color: skin.inkColor,
                             ),
                           ),
                         ],
@@ -820,7 +847,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -832,21 +859,22 @@ class _HomeScreenState extends State<HomeScreen> {
                           k.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 18,
+                          style: TextStyle(
+                            fontSize: 18.5,
                             fontWeight: FontWeight.w700,
-                            letterSpacing: -0.35,
+                            letterSpacing: -0.4,
+                            color: skin.inkColor,
                           ),
                         ),
                       ),
                       const SizedBox(width: 8),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
                         decoration: BoxDecoration(
-                          color: context.skin.surfaceSoftColor,
+                          color: skin.surfaceSoftColor,
                           borderRadius: BorderRadius.circular(999),
-                          border: context.skin.isSticker
-                              ? Border.all(color: context.skin.pillBorderColor, width: 1.1)
+                          border: skin.isSticker
+                              ? Border.all(color: skin.pillBorderColor, width: 1.1)
                               : null,
                         ),
                         child: Row(
@@ -856,9 +884,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               count > 0 ? '$count 道菜' : '逛菜单',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: context.skin.isSticker
-                                    ? context.skin.inkColor
-                                    : context.skin.secondaryInkColor,
+                                color: skin.isSticker
+                                    ? skin.inkColor
+                                    : skin.secondaryInkColor,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -866,7 +894,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             Icon(
                               CupertinoIcons.chevron_right,
                               size: 12,
-                              color: context.skin.mutedInkColor,
+                              color: skin.mutedInkColor,
                             ),
                           ],
                         ),
@@ -874,33 +902,38 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   if (k.chefBio.isNotEmpty) ...[
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 6),
                     Text(
                       '主厨 · ${k.chefBio}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
+                        color: skin.inkColor,
                       ),
                     ),
                   ],
                   if (k.story.isNotEmpty || k.description.isNotEmpty) ...[
-                    const SizedBox(height: 5),
+                    const SizedBox(height: 4),
                     Text(
                       k.story.isNotEmpty ? k.story : k.description,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13.5,
-                        color: AppColors.textSecondary,
-                        height: 1.45,
+                        color: skin.secondaryInkColor,
+                        height: 1.5,
                       ),
                     ),
                   ],
                   if (sigDishes.isNotEmpty) ...[
-                    const SizedBox(height: 11),
+                    if (!skin.isSticker) ...[
+                      const SizedBox(height: 12),
+                      Divider(height: 1, color: skin.cardBorderColor),
+                      const SizedBox(height: 10),
+                    ] else
+                      const SizedBox(height: 11),
                     Wrap(
                       spacing: 6,
                       runSpacing: 6,
