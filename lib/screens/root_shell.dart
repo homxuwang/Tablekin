@@ -56,9 +56,9 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     }
 
     final badge = state.totalOrdersBadge;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final barBg = (isDark ? AppColors.darkSurface : AppColors.surface).withValues(alpha: 0.92);
-    final barBorder = isDark ? AppColors.darkBorder : AppColors.border;
+    final skin = context.skin;
+    final barBg = skin.navBarColor;
+    final barBorder = skin.navBarBorderColor;
 
     return Scaffold(
       extendBody: true,
@@ -77,7 +77,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
           child: Container(
             decoration: BoxDecoration(
               color: barBg,
-              border: Border(top: BorderSide(color: barBorder, width: 0.7)),
+              border: Border(top: BorderSide(color: barBorder, width: skin.navBarBorderWidth)),
             ),
             child: SafeArea(
               top: false,
@@ -138,8 +138,40 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     int badge = 0,
   }) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeColor = isDark ? const Color(0xFFD68255) : AppColors.primary;
-    final color = active ? activeColor : AppColors.textMuted;
+    final skin = context.skin;
+    final activeColor = isDark ? skin.accentColor : skin.inkColor;
+    final color = active ? activeColor : skin.mutedInkColor;
+    final iconWidget = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(active ? activeIcon : icon, color: color, size: skin.isSticker ? 20 : 22),
+        if (badge > 0)
+          Positioned(
+            right: -11,
+            top: -4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              constraints: const BoxConstraints(minWidth: 16),
+              decoration: BoxDecoration(
+                color: skin.accentColor,
+                borderRadius: BorderRadius.circular(999),
+                border: skin.isSticker
+                    ? Border.all(color: skin.cardBorderColor, width: 1.2)
+                    : null,
+              ),
+              child: Text(
+                badge > 99 ? '99+' : '$badge',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -150,34 +182,25 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Icon(active ? activeIcon : icon, color: color, size: 22),
-                if (badge > 0)
-                  Positioned(
-                    right: -11,
-                    top: -4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                      constraints: const BoxConstraints(minWidth: 16),
-                      decoration: BoxDecoration(
-                        color: AppColors.accent,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        badge > 99 ? '99+' : '$badge',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+            if (skin.isSticker && active)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 3),
+                decoration: BoxDecoration(
+                  color: skin.accentSoftColor,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: skin.pillBorderColor, width: 1.4),
+                  boxShadow: [
+                    BoxShadow(
+                      color: skin.pillShadows.first.color,
+                      offset: const Offset(1.5, 1.5),
+                      blurRadius: 0,
                     ),
-                  ),
-              ],
-            ),
+                  ],
+                ),
+                child: iconWidget,
+              )
+            else
+              iconWidget,
             const SizedBox(height: 3),
             Text(
               label,

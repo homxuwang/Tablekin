@@ -46,8 +46,8 @@ class _TablekinAppState extends State<TablekinApp> {
         builder: (context, _) => MaterialApp(
           title: '一桌人',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.light,
-          darkTheme: AppTheme.dark,
+          theme: AppTheme.build(skin: _state.skinId, brightness: Brightness.light),
+          darkTheme: AppTheme.build(skin: _state.skinId, brightness: Brightness.dark),
           themeMode: _state.themeMode,
           home: const RootShell(),
         ),

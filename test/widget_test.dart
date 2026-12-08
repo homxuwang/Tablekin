@@ -1088,4 +1088,42 @@ void main() {
     expect(find.text('法式烘焙沙龙'), findsOneWidget);
     expect(find.text('🔒 Plus'), findsNWidgets(3));
   });
+
+  testWidgets('Global Skin System switches to Hand-Drawn Sticker skin, persists, and renders stickers cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+    expect(state.skinId, AppSkinId.brightMinimal);
+
+    await tester.pumpWidget(TablekinApp(initialState: state));
+    await tester.pumpAndSettle();
+
+    // Switch to Settings tab and tap Hand-Drawn Sticker skin card
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('手绘贴纸'));
+    await tester.pumpAndSettle();
+    expect(find.text('界面皮肤'), findsOneWidget);
+    expect(find.text('极简明朗'), findsOneWidget);
+    expect(find.text('手绘贴纸'), findsOneWidget);
+
+    await tester.tap(find.text('手绘贴纸'));
+    await tester.pumpAndSettle();
+    expect(state.skinId, AppSkinId.handDrawnSticker);
+
+    // Switch back to Home tab and verify sticker UI renders cleanly
+    await tester.tap(find.text('点菜'));
+    await tester.pumpAndSettle();
+    expect(find.text('今天想吃点什么'), findsOneWidget);
+
+    // Also test dark mode with sticker skin
+    await state.setThemeMode(ThemeMode.dark);
+    await tester.pumpAndSettle();
+    expect(state.themeMode, ThemeMode.dark);
+
+    // Verify persistence on fresh AppState init
+    final restored = AppState();
+    await restored.init();
+    expect(restored.skinId, AppSkinId.handDrawnSticker);
+  });
 }

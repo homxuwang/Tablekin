@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/share_card_sheet.dart';
+import '../widgets/sticker_art.dart';
 import 'join_kitchen_screen.dart';
 import 'kitchen_form_screen.dart';
 import 'manage_screen.dart';
@@ -211,30 +212,44 @@ class _ChefScreenState extends State<ChefScreen> {
     }).toList();
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: RefreshIndicator(
-          color: AppColors.primary,
-          onRefresh: () async {
-            await _load();
-            await state.refreshBadges();
-          },
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const Expanded(
-                    child: Text(
-                      '下厨',
-                      style: TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.6,
+      body: SkinPaperBackground(
+        child: SafeArea(
+          bottom: false,
+          child: RefreshIndicator(
+            color: context.skin.inkColor,
+            onRefresh: () async {
+              await _load();
+              await state.refreshBadges();
+            },
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: Row(
+                        children: [
+                          const Text(
+                            '下厨',
+                            style: TextStyle(
+                              fontSize: 26,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.6,
+                            ),
+                          ),
+                          if (context.skin.isSticker) ...[
+                            const SizedBox(width: 7),
+                            const HandDrawnSticker(
+                              glyph: StickerGlyph.chefHat,
+                              size: 26,
+                              angle: -0.07,
+                              showDieCutBadge: false,
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  ),
                   CircleIconButton(
                     icon: CupertinoIcons.ticket,
                     onTap: () async {
@@ -459,6 +474,7 @@ class _ChefScreenState extends State<ChefScreen> {
                 }),
             ],
           ),
+        ),
         ),
       ),
     );

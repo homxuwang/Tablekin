@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../services/cloudflare_backend.dart';
 import '../services/kitchen_backend.dart';
 import '../services/local_demo_backend.dart';
+import '../theme/app_theme.dart';
 
 class AppState extends ChangeNotifier {
   static const _kApiBaseUrl = 'tablekin_cf_api_base_url';
@@ -15,6 +16,7 @@ class AppState extends ChangeNotifier {
   static const _kShowUpdateBadges = 'tablekin_show_update_badges';
   static const _kSeenDishIds = 'tablekin_seen_dish_ids';
   static const _kThemeMode = 'tablekin_theme_mode';
+  static const _kAppSkin = 'tablekin_app_skin';
   static const _kOnboardingDismissed = 'tablekin_onboarding_dismissed';
   static const _kAnalyticsOptIn = 'tablekin_analytics_opt_in';
 
@@ -34,6 +36,7 @@ class AppState extends ChangeNotifier {
   int? lastKitchenId;
   bool showMenuUpdateBadges = true;
   ThemeMode themeMode = ThemeMode.light;
+  AppSkinId skinId = AppSkinId.brightMinimal;
   bool onboardingDismissed = false;
   bool analyticsOptIn = true;
   final Set<int> _seenDishIds = {};
@@ -68,6 +71,7 @@ class AppState extends ChangeNotifier {
         : rawTheme == 'system'
             ? ThemeMode.system
             : ThemeMode.light;
+    skinId = AppSkinId.fromStorageKey(prefs.getString(_kAppSkin) ?? AppConfig.defaultSkin);
     final seenRaw = prefs.getStringList(_kSeenDishIds) ?? const <String>[];
     _seenDishIds
       ..clear()
@@ -298,6 +302,14 @@ class AppState extends ChangeNotifier {
             ? 'system'
             : 'light';
     await prefs.setString(_kThemeMode, raw);
+  }
+
+  Future<void> setAppSkin(AppSkinId skin) async {
+    if (skinId == skin) return;
+    skinId = skin;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kAppSkin, skin.storageKey);
   }
 
   Future<void> setOnboardingDismissed(bool dismissed) async {

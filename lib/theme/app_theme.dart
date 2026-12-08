@@ -64,27 +64,151 @@ class AppColors {
   static const Color mutedBg = Color(0xFFEDF0F4);
 }
 
-/// Pluggable UI skin tokens (ThemeExtension) enabling future skins like
-/// "Hand-Drawn Sticker" without duplicating business screens.
+/// Available global UI skins for Tablekin.
+enum AppSkinId {
+  brightMinimal('bright_minimal'),
+  handDrawnSticker('hand_drawn_sticker');
+
+  final String storageKey;
+  const AppSkinId(this.storageKey);
+
+  static AppSkinId fromStorageKey(String? raw) {
+    for (final id in AppSkinId.values) {
+      if (id.storageKey == raw) return id;
+    }
+    return AppSkinId.brightMinimal;
+  }
+}
+
+/// Display metadata & preview palette for each global UI skin.
+class AppSkinPreset {
+  final AppSkinId id;
+  final String name;
+  final String subtitle;
+  final String badge;
+  final Color previewCanvas;
+  final Color previewCard;
+  final Color previewInk;
+  final Color previewAccent;
+  final Color previewTape;
+  final String? previewStickerAsset;
+
+  const AppSkinPreset({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+    required this.badge,
+    required this.previewCanvas,
+    required this.previewCard,
+    required this.previewInk,
+    required this.previewAccent,
+    required this.previewTape,
+    this.previewStickerAsset,
+  });
+
+  static const AppSkinPreset brightMinimal = AppSkinPreset(
+    id: AppSkinId.brightMinimal,
+    name: '极简明朗',
+    subtitle: '纯白留白 · 细腻微影 · 轻盈呼吸感',
+    badge: '默认',
+    previewCanvas: Color(0xFFF8F9FA),
+    previewCard: Color(0xFFFFFFFF),
+    previewInk: Color(0xFF181A1F),
+    previewAccent: Color(0xFFE56B44),
+    previewTape: Color(0xFFECEEF2),
+  );
+
+  static const AppSkinPreset handDrawnSticker = AppSkinPreset(
+    id: AppSkinId.handDrawnSticker,
+    name: '手绘贴纸',
+    subtitle: '奶油点阵纸 · 墨线描边 · 胶带与贴纸',
+    badge: '手绘',
+    previewCanvas: Color(0xFFFAF6ED),
+    previewCard: Color(0xFFFFFDF8),
+    previewInk: Color(0xFF26211D),
+    previewAccent: Color(0xFFE56B44),
+    previewTape: Color(0xFFEFE0C6),
+    previewStickerAsset: 'assets/stickers/sticker_pot.png',
+  );
+
+  static const List<AppSkinPreset> all = [
+    brightMinimal,
+    handDrawnSticker,
+  ];
+
+  static AppSkinPreset byId(AppSkinId id) {
+    for (final p in all) {
+      if (p.id == id) return p;
+    }
+    return brightMinimal;
+  }
+}
+
+/// Pluggable UI skin tokens (ThemeExtension) enabling instant switching between
+/// skins like "Bright Minimal" and "Hand-Drawn Sticker" without duplicating screens.
 class AppSkinData extends ThemeExtension<AppSkinData> {
-  final String skinId;
+  final AppSkinId skinId;
+  final Color canvasColor;
+  final Color dotGridColor;
+  final Color surfaceColor;
+  final Color surfaceSoftColor;
+  final Color inkColor;
+  final Color secondaryInkColor;
+  final Color mutedInkColor;
+  final Color accentColor;
+  final Color accentSoftColor;
+  final Color tapeColor;
   final double cardRadius;
   final double cardBorderWidth;
   final Color cardBorderColor;
   final List<BoxShadow> cardShadows;
-  final bool useStickerStyle;
+  final double pillBorderWidth;
+  final Color pillBorderColor;
+  final List<BoxShadow> pillShadows;
+  final List<BoxShadow> buttonShadows;
+  final Color navBarColor;
+  final Color navBarBorderColor;
+  final double navBarBorderWidth;
 
   const AppSkinData({
     required this.skinId,
+    required this.canvasColor,
+    required this.dotGridColor,
+    required this.surfaceColor,
+    required this.surfaceSoftColor,
+    required this.inkColor,
+    required this.secondaryInkColor,
+    required this.mutedInkColor,
+    required this.accentColor,
+    required this.accentSoftColor,
+    required this.tapeColor,
     required this.cardRadius,
     required this.cardBorderWidth,
     required this.cardBorderColor,
     required this.cardShadows,
-    this.useStickerStyle = false,
+    required this.pillBorderWidth,
+    required this.pillBorderColor,
+    required this.pillShadows,
+    required this.buttonShadows,
+    required this.navBarColor,
+    required this.navBarBorderColor,
+    required this.navBarBorderWidth,
   });
 
+  bool get isSticker => skinId == AppSkinId.handDrawnSticker;
+
   static const AppSkinData brightMinimalLight = AppSkinData(
-    skinId: 'bright_minimal',
+    skinId: AppSkinId.brightMinimal,
+    canvasColor: AppColors.background,
+    dotGridColor: Colors.transparent,
+    surfaceColor: AppColors.surface,
+    surfaceSoftColor: AppColors.surfaceSoft,
+    inkColor: AppColors.textPrimary,
+    secondaryInkColor: AppColors.textSecondary,
+    mutedInkColor: AppColors.textMuted,
+    accentColor: AppColors.accent,
+    accentSoftColor: AppColors.accentSoft,
+    tapeColor: Colors.transparent,
     cardRadius: 20,
     cardBorderWidth: 0.75,
     cardBorderColor: AppColors.border,
@@ -95,32 +219,188 @@ class AppSkinData extends ThemeExtension<AppSkinData> {
         offset: Offset(0, 4),
       ),
     ],
+    pillBorderWidth: 0.75,
+    pillBorderColor: AppColors.border,
+    pillShadows: [
+      BoxShadow(
+        color: Color(0x07101828),
+        blurRadius: 10,
+        offset: Offset(0, 2),
+      ),
+    ],
+    buttonShadows: [],
+    navBarColor: Color(0xEBFFFFFF),
+    navBarBorderColor: AppColors.border,
+    navBarBorderWidth: 0.7,
   );
 
   static const AppSkinData brightMinimalDark = AppSkinData(
-    skinId: 'bright_minimal_dark',
+    skinId: AppSkinId.brightMinimal,
+    canvasColor: AppColors.darkBackground,
+    dotGridColor: Colors.transparent,
+    surfaceColor: AppColors.darkSurface,
+    surfaceSoftColor: AppColors.darkSurfaceSoft,
+    inkColor: Color(0xFFF4F6F9),
+    secondaryInkColor: Color(0xFFA8B0BC),
+    mutedInkColor: Color(0xFF7B8390),
+    accentColor: Color(0xFFE57853),
+    accentSoftColor: Color(0xFF33231D),
+    tapeColor: Colors.transparent,
     cardRadius: 20,
     cardBorderWidth: 0.75,
     cardBorderColor: AppColors.darkBorder,
     cardShadows: [],
+    pillBorderWidth: 0.75,
+    pillBorderColor: AppColors.darkBorder,
+    pillShadows: [],
+    buttonShadows: [],
+    navBarColor: Color(0xEB1B1F27),
+    navBarBorderColor: AppColors.darkBorder,
+    navBarBorderWidth: 0.7,
   );
+
+  static const AppSkinData handDrawnStickerLight = AppSkinData(
+    skinId: AppSkinId.handDrawnSticker,
+    canvasColor: Color(0xFFFAF6ED),
+    dotGridColor: Color(0xFFDAD0BE),
+    surfaceColor: Color(0xFFFFFDF8),
+    surfaceSoftColor: Color(0xFFF3ECE0),
+    inkColor: Color(0xFF26211D),
+    secondaryInkColor: Color(0xFF6B6258),
+    mutedInkColor: Color(0xFF9A9083),
+    accentColor: Color(0xFFE56B44),
+    accentSoftColor: Color(0xFFFDECE4),
+    tapeColor: Color(0xDDEFE0C4),
+    cardRadius: 18,
+    cardBorderWidth: 1.8,
+    cardBorderColor: Color(0xFF26211D),
+    cardShadows: [
+      BoxShadow(
+        color: Color(0xFF26211D),
+        blurRadius: 0,
+        offset: Offset(3, 3),
+      ),
+    ],
+    pillBorderWidth: 1.5,
+    pillBorderColor: Color(0xFF26211D),
+    pillShadows: [
+      BoxShadow(
+        color: Color(0xFF26211D),
+        blurRadius: 0,
+        offset: Offset(2, 2),
+      ),
+    ],
+    buttonShadows: [
+      BoxShadow(
+        color: Color(0xFF26211D),
+        blurRadius: 0,
+        offset: Offset(2.5, 2.5),
+      ),
+    ],
+    navBarColor: Color(0xFFFFFDF8),
+    navBarBorderColor: Color(0xFF26211D),
+    navBarBorderWidth: 1.8,
+  );
+
+  static const AppSkinData handDrawnStickerDark = AppSkinData(
+    skinId: AppSkinId.handDrawnSticker,
+    canvasColor: Color(0xFF1C1A17),
+    dotGridColor: Color(0xFF342F29),
+    surfaceColor: Color(0xFF26231F),
+    surfaceSoftColor: Color(0xFF322D27),
+    inkColor: Color(0xFFF5EFE6),
+    secondaryInkColor: Color(0xFFB5AA9C),
+    mutedInkColor: Color(0xFF847A6E),
+    accentColor: Color(0xFFE87B56),
+    accentSoftColor: Color(0xFF3A2922),
+    tapeColor: Color(0xCC4B4135),
+    cardRadius: 18,
+    cardBorderWidth: 1.7,
+    cardBorderColor: Color(0xFF696054),
+    cardShadows: [
+      BoxShadow(
+        color: Color(0xFF0D0B0A),
+        blurRadius: 0,
+        offset: Offset(3, 3),
+      ),
+    ],
+    pillBorderWidth: 1.4,
+    pillBorderColor: Color(0xFF696054),
+    pillShadows: [
+      BoxShadow(
+        color: Color(0xFF0D0B0A),
+        blurRadius: 0,
+        offset: Offset(2, 2),
+      ),
+    ],
+    buttonShadows: [
+      BoxShadow(
+        color: Color(0xFF0D0B0A),
+        blurRadius: 0,
+        offset: Offset(2.5, 2.5),
+      ),
+    ],
+    navBarColor: Color(0xFF26231F),
+    navBarBorderColor: Color(0xFF696054),
+    navBarBorderWidth: 1.7,
+  );
+
+  static AppSkinData resolve(AppSkinId skin, Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    return switch (skin) {
+      AppSkinId.brightMinimal => dark ? brightMinimalDark : brightMinimalLight,
+      AppSkinId.handDrawnSticker => dark ? handDrawnStickerDark : handDrawnStickerLight,
+    };
+  }
 
   @override
   AppSkinData copyWith({
-    String? skinId,
+    AppSkinId? skinId,
+    Color? canvasColor,
+    Color? dotGridColor,
+    Color? surfaceColor,
+    Color? surfaceSoftColor,
+    Color? inkColor,
+    Color? secondaryInkColor,
+    Color? mutedInkColor,
+    Color? accentColor,
+    Color? accentSoftColor,
+    Color? tapeColor,
     double? cardRadius,
     double? cardBorderWidth,
     Color? cardBorderColor,
     List<BoxShadow>? cardShadows,
-    bool? useStickerStyle,
+    double? pillBorderWidth,
+    Color? pillBorderColor,
+    List<BoxShadow>? pillShadows,
+    List<BoxShadow>? buttonShadows,
+    Color? navBarColor,
+    Color? navBarBorderColor,
+    double? navBarBorderWidth,
   }) {
     return AppSkinData(
       skinId: skinId ?? this.skinId,
+      canvasColor: canvasColor ?? this.canvasColor,
+      dotGridColor: dotGridColor ?? this.dotGridColor,
+      surfaceColor: surfaceColor ?? this.surfaceColor,
+      surfaceSoftColor: surfaceSoftColor ?? this.surfaceSoftColor,
+      inkColor: inkColor ?? this.inkColor,
+      secondaryInkColor: secondaryInkColor ?? this.secondaryInkColor,
+      mutedInkColor: mutedInkColor ?? this.mutedInkColor,
+      accentColor: accentColor ?? this.accentColor,
+      accentSoftColor: accentSoftColor ?? this.accentSoftColor,
+      tapeColor: tapeColor ?? this.tapeColor,
       cardRadius: cardRadius ?? this.cardRadius,
       cardBorderWidth: cardBorderWidth ?? this.cardBorderWidth,
       cardBorderColor: cardBorderColor ?? this.cardBorderColor,
       cardShadows: cardShadows ?? this.cardShadows,
-      useStickerStyle: useStickerStyle ?? this.useStickerStyle,
+      pillBorderWidth: pillBorderWidth ?? this.pillBorderWidth,
+      pillBorderColor: pillBorderColor ?? this.pillBorderColor,
+      pillShadows: pillShadows ?? this.pillShadows,
+      buttonShadows: buttonShadows ?? this.buttonShadows,
+      navBarColor: navBarColor ?? this.navBarColor,
+      navBarBorderColor: navBarBorderColor ?? this.navBarBorderColor,
+      navBarBorderWidth: navBarBorderWidth ?? this.navBarBorderWidth,
     );
   }
 
@@ -129,15 +409,41 @@ class AppSkinData extends ThemeExtension<AppSkinData> {
     if (other is! AppSkinData) return this;
     return AppSkinData(
       skinId: t < 0.5 ? skinId : other.skinId,
-      cardRadius: lerpDouble(cardRadius, other.cardRadius, t) ?? cardRadius,
-      cardBorderWidth: lerpDouble(cardBorderWidth, other.cardBorderWidth, t) ?? cardBorderWidth,
+      canvasColor: Color.lerp(canvasColor, other.canvasColor, t) ?? canvasColor,
+      dotGridColor: Color.lerp(dotGridColor, other.dotGridColor, t) ?? dotGridColor,
+      surfaceColor: Color.lerp(surfaceColor, other.surfaceColor, t) ?? surfaceColor,
+      surfaceSoftColor: Color.lerp(surfaceSoftColor, other.surfaceSoftColor, t) ?? surfaceSoftColor,
+      inkColor: Color.lerp(inkColor, other.inkColor, t) ?? inkColor,
+      secondaryInkColor: Color.lerp(secondaryInkColor, other.secondaryInkColor, t) ?? secondaryInkColor,
+      mutedInkColor: Color.lerp(mutedInkColor, other.mutedInkColor, t) ?? mutedInkColor,
+      accentColor: Color.lerp(accentColor, other.accentColor, t) ?? accentColor,
+      accentSoftColor: Color.lerp(accentSoftColor, other.accentSoftColor, t) ?? accentSoftColor,
+      tapeColor: Color.lerp(tapeColor, other.tapeColor, t) ?? tapeColor,
+      cardRadius: _lerpDouble(cardRadius, other.cardRadius, t),
+      cardBorderWidth: _lerpDouble(cardBorderWidth, other.cardBorderWidth, t),
       cardBorderColor: Color.lerp(cardBorderColor, other.cardBorderColor, t) ?? cardBorderColor,
       cardShadows: t < 0.5 ? cardShadows : other.cardShadows,
-      useStickerStyle: t < 0.5 ? useStickerStyle : other.useStickerStyle,
+      pillBorderWidth: _lerpDouble(pillBorderWidth, other.pillBorderWidth, t),
+      pillBorderColor: Color.lerp(pillBorderColor, other.pillBorderColor, t) ?? pillBorderColor,
+      pillShadows: t < 0.5 ? pillShadows : other.pillShadows,
+      buttonShadows: t < 0.5 ? buttonShadows : other.buttonShadows,
+      navBarColor: Color.lerp(navBarColor, other.navBarColor, t) ?? navBarColor,
+      navBarBorderColor: Color.lerp(navBarBorderColor, other.navBarBorderColor, t) ?? navBarBorderColor,
+      navBarBorderWidth: _lerpDouble(navBarBorderWidth, other.navBarBorderWidth, t),
     );
   }
 
-  static double? lerpDouble(double a, double b, double t) => a + (b - a) * t;
+  static double _lerpDouble(double a, double b, double t) => a + (b - a) * t;
+}
+
+extension AppSkinContext on BuildContext {
+  AppSkinData get skin {
+    final ext = Theme.of(this).extension<AppSkinData>();
+    if (ext != null) return ext;
+    return Theme.of(this).brightness == Brightness.dark
+        ? AppSkinData.brightMinimalDark
+        : AppSkinData.brightMinimalLight;
+  }
 }
 
 class AppSpacing {
@@ -277,170 +583,122 @@ class KitchenThemePreset {
 }
 
 class AppTheme {
-  static ThemeData get light {
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.light,
-      scaffoldBackgroundColor: AppColors.background,
-      primaryColor: AppColors.primary,
-      colorScheme: const ColorScheme.light(
-        primary: AppColors.primary,
-        onPrimary: Color(0xFFFFFDF8),
-        secondary: AppColors.olive,
-        onSecondary: Color(0xFFFFFDF8),
-        tertiary: AppColors.accent,
-        surface: AppColors.surface,
-        onSurface: AppColors.textPrimary,
-        error: AppColors.danger,
-      ),
-      fontFamily: '.SF Pro Text',
-      cupertinoOverrideTheme: const CupertinoThemeData(
-        primaryColor: AppColors.primary,
-        scaffoldBackgroundColor: AppColors.background,
-        barBackgroundColor: Color(0xECF7F8FA),
-      ),
-      extensions: const [AppSkinData.brightMinimalLight],
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.background,
-        foregroundColor: AppColors.textPrimary,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        centerTitle: true,
-        titleTextStyle: TextStyle(
-          color: AppColors.textPrimary,
-          fontSize: 16.5,
-          fontWeight: FontWeight.w600,
-          letterSpacing: -0.2,
-        ),
-      ),
-      cardTheme: CardThemeData(
-        color: AppColors.surface,
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          side: const BorderSide(color: AppColors.border, width: 0.8),
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: AppColors.surfaceSoft,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.border, width: 0.6),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.primary, width: 1.2),
-        ),
-        labelStyle: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
-        hintStyle: const TextStyle(color: AppColors.textMuted, fontSize: 14),
-      ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.border,
-        thickness: 0.7,
-        space: 0.7,
-      ),
-      snackBarTheme: SnackBarThemeData(
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.primary,
-        contentTextStyle: const TextStyle(
-          color: Color(0xFFFFFDF8),
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
-        ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    );
-  }
+  static ThemeData get light =>
+      build(skin: AppSkinId.brightMinimal, brightness: Brightness.light);
 
-  static ThemeData get dark {
-    const onDark = Color(0xFFF4EDE2);
-    const onDarkMuted = Color(0xFFA8998B);
+  static ThemeData get dark =>
+      build(skin: AppSkinId.brightMinimal, brightness: Brightness.dark);
+
+  static ThemeData build({
+    required AppSkinId skin,
+    required Brightness brightness,
+  }) {
+    final s = AppSkinData.resolve(skin, brightness);
+    final isDark = brightness == Brightness.dark;
+    final primaryColor = isDark ? s.accentColor : s.inkColor;
+    final onPrimaryColor = isDark ? const Color(0xFF1A1410) : const Color(0xFFFFFDF8);
+
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
-      scaffoldBackgroundColor: AppColors.darkBackground,
-      primaryColor: AppColors.accent,
-      extensions: const [AppSkinData.brightMinimalDark],
-      colorScheme: const ColorScheme.dark(
-        primary: Color(0xFFD68255),
-        onPrimary: Color(0xFF1A1410),
-        secondary: Color(0xFF88A47B),
-        onSecondary: Color(0xFF181411),
-        surface: AppColors.darkSurface,
-        onSurface: onDark,
-        error: Color(0xFFE2665A),
-      ),
+      brightness: brightness,
+      scaffoldBackgroundColor: s.canvasColor,
+      primaryColor: primaryColor,
+      colorScheme: isDark
+          ? ColorScheme.dark(
+              primary: primaryColor,
+              onPrimary: onPrimaryColor,
+              secondary: const Color(0xFF88A47B),
+              onSecondary: const Color(0xFF181411),
+              tertiary: s.accentColor,
+              surface: s.surfaceColor,
+              onSurface: s.inkColor,
+              error: const Color(0xFFE2665A),
+            )
+          : ColorScheme.light(
+              primary: primaryColor,
+              onPrimary: onPrimaryColor,
+              secondary: AppColors.olive,
+              onSecondary: const Color(0xFFFFFDF8),
+              tertiary: s.accentColor,
+              surface: s.surfaceColor,
+              onSurface: s.inkColor,
+              error: AppColors.danger,
+            ),
       fontFamily: '.SF Pro Text',
-      cupertinoOverrideTheme: const CupertinoThemeData(
-        brightness: Brightness.dark,
-        primaryColor: Color(0xFFD68255),
-        scaffoldBackgroundColor: AppColors.darkBackground,
-        barBackgroundColor: Color(0xEC181411),
+      cupertinoOverrideTheme: CupertinoThemeData(
+        brightness: brightness,
+        primaryColor: primaryColor,
+        scaffoldBackgroundColor: s.canvasColor,
+        barBackgroundColor: s.navBarColor,
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.darkBackground,
-        foregroundColor: onDark,
+      extensions: [s],
+      appBarTheme: AppBarTheme(
+        backgroundColor: s.canvasColor,
+        foregroundColor: s.inkColor,
         elevation: 0,
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         centerTitle: true,
         titleTextStyle: TextStyle(
-          color: onDark,
+          color: s.inkColor,
           fontSize: 16.5,
-          fontWeight: FontWeight.w600,
+          fontWeight: s.isSticker ? FontWeight.w700 : FontWeight.w600,
           letterSpacing: -0.2,
         ),
       ),
       cardTheme: CardThemeData(
-        color: AppColors.darkSurface,
+        color: s.surfaceColor,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          side: const BorderSide(color: AppColors.darkBorder, width: 0.8),
+          borderRadius: BorderRadius.circular(s.cardRadius),
+          side: BorderSide(color: s.cardBorderColor, width: s.cardBorderWidth),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.darkSurfaceSoft,
+        fillColor: s.isSticker ? s.surfaceColor : s.surfaceSoftColor,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+          borderRadius: BorderRadius.circular(s.isSticker ? 14 : 12),
+          borderSide: BorderSide(
+            color: s.pillBorderColor,
+            width: s.isSticker ? 1.5 : 0,
+          ),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AppColors.darkBorder, width: 0.6),
+          borderRadius: BorderRadius.circular(s.isSticker ? 14 : 12),
+          borderSide: BorderSide(
+            color: s.pillBorderColor,
+            width: s.isSticker ? 1.5 : 0.6,
+          ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: Color(0xFFD68255), width: 1.2),
+          borderRadius: BorderRadius.circular(s.isSticker ? 14 : 12),
+          borderSide: BorderSide(color: primaryColor, width: s.isSticker ? 2.0 : 1.2),
         ),
-        labelStyle: const TextStyle(color: onDarkMuted, fontSize: 14),
-        hintStyle: const TextStyle(color: onDarkMuted, fontSize: 14),
+        labelStyle: TextStyle(color: s.secondaryInkColor, fontSize: 14),
+        hintStyle: TextStyle(color: s.mutedInkColor, fontSize: 14),
       ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.darkBorder,
-        thickness: 0.7,
+      dividerTheme: DividerThemeData(
+        color: s.isSticker ? s.cardBorderColor.withValues(alpha: 0.16) : s.cardBorderColor,
+        thickness: s.isSticker ? 1.0 : 0.7,
         space: 0.7,
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: AppColors.darkSurfaceSoft,
-        contentTextStyle: const TextStyle(
-          color: onDark,
+        backgroundColor: isDark ? s.surfaceSoftColor : s.inkColor,
+        contentTextStyle: TextStyle(
+          color: isDark ? s.inkColor : const Color(0xFFFFFDF8),
           fontSize: 14,
           fontWeight: FontWeight.w500,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: s.isSticker
+              ? BorderSide(color: s.cardBorderColor, width: 1.4)
+              : BorderSide.none,
+        ),
       ),
     );
   }

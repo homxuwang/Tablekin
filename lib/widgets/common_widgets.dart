@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
+import 'sticker_art.dart';
 
 void showAppToast(BuildContext context, String message, {bool isError = false}) {
   if (!context.mounted) return;
@@ -179,18 +180,17 @@ class AppCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final skin = Theme.of(context).extension<AppSkinData>();
+    final skin = context.skin;
     final BorderSide side = border != null
         ? border!.top
         : BorderSide(
-            color: skin?.cardBorderColor ?? (isDark ? AppColors.darkBorder : AppColors.border),
-            width: skin?.cardBorderWidth ?? 0.75,
+            color: skin.cardBorderColor,
+            width: skin.cardBorderWidth,
           );
-    final shadows = isDark ? const <BoxShadow>[] : (skin?.cardShadows ?? const <BoxShadow>[]);
+    final shadows = skin.cardShadows;
     final card = Container(
       decoration: BoxDecoration(
-        color: color ?? (isDark ? AppColors.darkSurface : AppColors.surface),
+        color: color ?? skin.surfaceColor,
         borderRadius: BorderRadius.circular(radius),
         border: Border.fromBorderSide(side),
         boxShadow: shadows,
@@ -231,17 +231,30 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
     return Padding(
       padding: padding,
       child: Row(
         children: [
+          if (skin.isSticker) ...[
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(
+                color: skin.accentColor,
+                shape: BoxShape.circle,
+                border: Border.all(color: skin.cardBorderColor, width: 1.2),
+              ),
+            ),
+            const SizedBox(width: 7),
+          ],
           Expanded(
             child: Text(
               title,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary,
+                fontWeight: skin.isSticker ? FontWeight.w700 : FontWeight.w600,
+                color: skin.isSticker ? skin.inkColor : skin.secondaryInkColor,
                 letterSpacing: 0.2,
               ),
             ),
@@ -260,19 +273,23 @@ class StatusPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
     final bool highlight = status.tone == OrderTone.wait || status.tone == OrderTone.doing;
     final Color dotColor = switch (status.tone) {
-      OrderTone.wait || OrderTone.doing => AppColors.accent,
+      OrderTone.wait || OrderTone.doing => skin.accentColor,
       OrderTone.done => AppColors.olive,
-      OrderTone.ack => AppColors.textPrimary,
-      OrderTone.off => AppColors.textMuted,
+      OrderTone.ack => skin.inkColor,
+      OrderTone.off => skin.mutedInkColor,
     };
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.surfaceSoft,
+        color: skin.surfaceSoftColor,
         borderRadius: BorderRadius.circular(999),
+        border: skin.isSticker
+            ? Border.all(color: skin.pillBorderColor, width: 1.2)
+            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -291,7 +308,7 @@ class StatusPill extends StatelessWidget {
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: highlight ? AppColors.textPrimary : AppColors.textSecondary,
+              color: highlight ? skin.inkColor : skin.secondaryInkColor,
             ),
           ),
         ],
@@ -320,68 +337,100 @@ class KitchenCoverBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final skin = context.skin;
     final initial = name.trim().isEmpty ? '厨' : name.trim().substring(0, 1);
-    final gradStart = isDark ? const Color(0xFF232730) : const Color(0xFFF4F5F8);
-    final gradEnd = isDark ? const Color(0xFF1C2028) : const Color(0xFFEBEEF3);
+    final gradStart = skin.isSticker
+        ? (isDark ? const Color(0xFF2E2A24) : const Color(0xFFF6EFE1))
+        : (isDark ? const Color(0xFF232730) : const Color(0xFFF4F5F8));
+    final gradEnd = skin.isSticker
+        ? (isDark ? const Color(0xFF24201C) : const Color(0xFFEDE2CE))
+        : (isDark ? const Color(0xFF1C2028) : const Color(0xFFEBEEF3));
+    const stickerPool = [
+      StickerGlyph.steamingPot,
+      StickerGlyph.riceBowl,
+      StickerGlyph.chefHat,
+    ];
+    final glyph = stickerPool[name.hashCode.abs() % stickerPool.length];
     final content = SizedBox(
       width: double.infinity,
       height: height,
-      child: AppImage(
-        source: imageUrl,
-        width: double.infinity,
-        height: height,
-        fit: BoxFit.cover,
-        fallback: Container(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [gradStart, gradEnd],
-            ),
-          ),
-          child: Stack(
-            children: [
-              Positioned(
-                right: -12,
-                bottom: -22,
-                child: Text(
-                  initial,
-                  style: TextStyle(
-                    fontSize: height * 0.85,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary.withValues(alpha: 0.045),
-                    height: 1,
-                  ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AppImage(
+            source: imageUrl,
+            width: double.infinity,
+            height: height,
+            fit: BoxFit.cover,
+            fallback: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [gradStart, gradEnd],
                 ),
               ),
-              Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+              child: SkinPaperBackground(
+                child: Stack(
                   children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppColors.surface.withValues(alpha: 0.9),
-                        borderRadius: BorderRadius.circular(13),
-                        border: Border.all(color: AppColors.border, width: 0.7),
-                      ),
+                    Positioned(
+                      right: -12,
+                      bottom: -22,
                       child: Text(
                         initial,
-                        style: const TextStyle(
-                          fontSize: 19,
+                        style: TextStyle(
+                          fontSize: height * 0.85,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+                          color: skin.inkColor.withValues(alpha: 0.045),
+                          height: 1,
                         ),
                       ),
+                    ),
+                    Center(
+                      child: skin.isSticker
+                          ? HandDrawnSticker(
+                              glyph: glyph,
+                              size: 56,
+                              angle: (name.hashCode.isEven ? -0.05 : 0.05),
+                            )
+                          : Container(
+                              width: 44,
+                              height: 44,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: skin.surfaceColor.withValues(alpha: 0.9),
+                                borderRadius: BorderRadius.circular(13),
+                                border: Border.all(color: skin.cardBorderColor, width: 0.7),
+                              ),
+                              child: Text(
+                                initial,
+                                style: TextStyle(
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w700,
+                                  color: skin.inkColor,
+                                ),
+                              ),
+                            ),
                     ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+          if (skin.isSticker)
+            Positioned(
+              top: 6,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: WashiTapeStrip(
+                  width: 58,
+                  height: 14,
+                  angle: name.hashCode.isEven ? -0.035 : 0.035,
+                ),
+              ),
+            ),
+        ],
       ),
     );
 
@@ -617,6 +666,11 @@ class PrimaryPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final disabled = onPressed == null || loading;
+    final skin = context.skin;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = skin.isSticker
+        ? (isDark ? skin.accentColor : skin.inkColor)
+        : AppColors.primary;
     return GestureDetector(
       onTap: disabled
           ? null
@@ -631,8 +685,12 @@ class PrimaryPillButton extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 20),
           decoration: BoxDecoration(
-            color: AppColors.primary,
+            color: bg,
             borderRadius: BorderRadius.circular(14),
+            border: skin.isSticker
+                ? Border.all(color: skin.cardBorderColor, width: 1.6)
+                : null,
+            boxShadow: skin.isSticker ? skin.buttonShadows : const <BoxShadow>[],
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -677,8 +735,9 @@ class GhostPillButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = danger ? AppColors.danger : AppColors.textPrimary;
-    final border = danger ? AppColors.dangerBorder : AppColors.border;
+    final skin = context.skin;
+    final color = danger ? AppColors.danger : skin.inkColor;
+    final border = danger ? AppColors.dangerBorder : skin.cardBorderColor;
     return GestureDetector(
       onTap: onPressed == null
           ? null
@@ -690,9 +749,13 @@ class GhostPillButton extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 13.5, horizontal: 20),
         decoration: BoxDecoration(
-          color: AppColors.surface,
+          color: skin.surfaceColor,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: border, width: 0.9),
+          border: Border.all(
+            color: danger && skin.isSticker ? AppColors.danger : border,
+            width: skin.isSticker ? 1.6 : 0.9,
+          ),
+          boxShadow: skin.isSticker ? skin.pillShadows : const <BoxShadow>[],
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -734,6 +797,7 @@ class CircleIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
     return GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
@@ -744,14 +808,17 @@ class CircleIconButton extends StatelessWidget {
         height: 36,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: bg ?? (active ? AppColors.primary : AppColors.surface),
+          color: bg ?? (active ? skin.inkColor : skin.surfaceColor),
           shape: BoxShape.circle,
-          border: active || bg != null ? null : Border.all(color: AppColors.border, width: 0.8),
+          border: active || bg != null
+              ? (skin.isSticker ? Border.all(color: skin.pillBorderColor, width: 1.4) : null)
+              : Border.all(color: skin.pillBorderColor, width: skin.isSticker ? 1.5 : 0.8),
+          boxShadow: skin.isSticker ? skin.pillShadows : const <BoxShadow>[],
         ),
         child: Icon(
           icon,
           size: 17,
-          color: iconColor ?? (active ? Colors.white : AppColors.textPrimary),
+          color: iconColor ?? (active ? Colors.white : skin.inkColor),
         ),
       ),
     );
@@ -881,18 +948,22 @@ class SmallTag extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: bg ?? AppColors.surfaceSoft,
-        borderRadius: BorderRadius.circular(6),
+        color: bg ?? skin.surfaceSoftColor,
+        borderRadius: BorderRadius.circular(skin.isSticker ? 8 : 6),
+        border: skin.isSticker
+            ? Border.all(color: skin.pillBorderColor.withValues(alpha: 0.45), width: 1.0)
+            : null,
       ),
       child: Text(
         label,
         style: TextStyle(
           fontSize: 11.5,
-          fontWeight: FontWeight.w500,
-          color: fg ?? AppColors.textSecondary,
+          fontWeight: skin.isSticker ? FontWeight.w600 : FontWeight.w500,
+          color: fg ?? skin.secondaryInkColor,
         ),
       ),
     );
@@ -1097,6 +1168,7 @@ class OpenStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
     final String label;
     final Color dotColor;
     final Color bg;
@@ -1105,19 +1177,19 @@ class OpenStatusBadge extends StatelessWidget {
     switch (status) {
       case 'reservation':
         label = '接受预约';
-        dotColor = AppColors.accent;
-        bg = onDark ? Colors.white.withValues(alpha: 0.94) : AppColors.surfaceSoft;
-        fg = AppColors.textPrimary;
+        dotColor = skin.accentColor;
+        bg = onDark ? skin.surfaceColor.withValues(alpha: 0.96) : skin.surfaceSoftColor;
+        fg = skin.inkColor;
       case 'closed':
         label = '暂时打烊';
-        dotColor = AppColors.textMuted;
-        bg = onDark ? Colors.white.withValues(alpha: 0.92) : AppColors.mutedBg;
-        fg = AppColors.textSecondary;
+        dotColor = skin.mutedInkColor;
+        bg = onDark ? skin.surfaceColor.withValues(alpha: 0.94) : AppColors.mutedBg;
+        fg = skin.secondaryInkColor;
       default:
         label = '今日营业';
         dotColor = AppColors.olive;
-        bg = onDark ? Colors.white.withValues(alpha: 0.94) : AppColors.surfaceSoft;
-        fg = AppColors.textPrimary;
+        bg = onDark ? skin.surfaceColor.withValues(alpha: 0.96) : skin.surfaceSoftColor;
+        fg = skin.inkColor;
     }
 
     return Container(
@@ -1125,7 +1197,19 @@ class OpenStatusBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: AppColors.border, width: 0.6),
+        border: Border.all(
+          color: skin.isSticker ? skin.pillBorderColor : AppColors.border,
+          width: skin.isSticker ? 1.4 : 0.6,
+        ),
+        boxShadow: skin.isSticker
+            ? [
+                BoxShadow(
+                  color: skin.pillShadows.first.color,
+                  offset: const Offset(1.5, 1.5),
+                  blurRadius: 0,
+                ),
+              ]
+            : const <BoxShadow>[],
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,

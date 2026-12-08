@@ -37,4 +37,10 @@ class AppConfig {
     'SUPPORT_URL',
     defaultValue: 'https://tablekin.app/support',
   );
+
+  /// Default UI skin when no user preference has been saved yet (`bright_minimal` | `hand_drawn_sticker`).
+  static const String defaultSkin = String.fromEnvironment(
+    'DEFAULT_SKIN',
+    defaultValue: 'bright_minimal',
+  );
 }

@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/sticker_art.dart';
 import 'meal_events_screen.dart';
 import 'order_detail_screen.dart';
 
@@ -167,51 +168,70 @@ class _OrdersScreenState extends State<OrdersScreen> {
             .where((o) => _filterKitchenId == 0 || o.kitchenId == _filterKitchenId)
             .toList();
 
+    final skin = context.skin;
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          '点单',
-                          style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () async {
-                          await pushCupertino(context, const MealEventsScreen());
-                          _load();
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: AppColors.border, width: 0.75),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
+      body: SkinPaperBackground(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Row(
                             children: [
-                              Icon(CupertinoIcons.person_3_fill, size: 14, color: AppColors.textSecondary),
-                              SizedBox(width: 5),
-                              Text(
-                                '多人饭局',
-                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                              const Text(
+                                '点单',
+                                style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
                               ),
+                              if (skin.isSticker) ...[
+                                const SizedBox(width: 7),
+                                const HandDrawnSticker(
+                                  glyph: StickerGlyph.menuNote,
+                                  size: 25,
+                                  angle: 0.06,
+                                  showDieCutBadge: false,
+                                ),
+                              ],
                             ],
                           ),
                         ),
-                      ),
-                    ],
-                  ),
+                        GestureDetector(
+                          onTap: () async {
+                            await pushCupertino(context, const MealEventsScreen());
+                            _load();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: skin.surfaceColor,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: skin.pillBorderColor,
+                                width: skin.pillBorderWidth,
+                              ),
+                              boxShadow: skin.isSticker ? skin.pillShadows : const <BoxShadow>[],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(CupertinoIcons.person_3_fill, size: 14, color: skin.secondaryInkColor),
+                                const SizedBox(width: 5),
+                                Text(
+                                  '多人饭局',
+                                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: skin.inkColor),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
@@ -385,6 +405,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

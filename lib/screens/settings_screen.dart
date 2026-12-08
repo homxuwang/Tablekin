@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/sticker_art.dart';
 import 'auth_screen.dart';
 import 'food_memories_screen.dart';
 import 'friends_social_screen.dart';
@@ -161,21 +162,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appBar: widget.embeddedInTab
           ? null
           : AppBar(title: const Text('账号与设置')),
-      body: SafeArea(
-        top: widget.embeddedInTab,
-        bottom: false,
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(16, widget.embeddedInTab ? 14 : 8, 16, widget.embeddedInTab ? 110 : 40),
-          children: [
-            if (widget.embeddedInTab) ...[
-              const Padding(
-                padding: EdgeInsets.only(left: 4, bottom: 14),
-                child: Text(
-                  '我的',
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
+      body: SkinPaperBackground(
+        child: SafeArea(
+          top: widget.embeddedInTab,
+          bottom: false,
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(16, widget.embeddedInTab ? 14 : 8, 16, widget.embeddedInTab ? 110 : 40),
+            children: [
+              if (widget.embeddedInTab) ...[
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 14),
+                  child: Row(
+                    children: [
+                      const Text(
+                        '我的',
+                        style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
+                      ),
+                      if (context.skin.isSticker) ...[
+                        const SizedBox(width: 7),
+                        const HandDrawnSticker(
+                          glyph: StickerGlyph.steamingPot,
+                          size: 26,
+                          angle: -0.06,
+                          showDieCutBadge: false,
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
             if (_error != null) InfoBanner(message: _error!),
           AppCard(
             child: Row(
@@ -267,6 +282,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const Text('界面皮肤', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (var i = 0; i < AppSkinPreset.all.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 10),
+                      Expanded(
+                        child: SkinPreviewCard(
+                          preset: AppSkinPreset.all[i],
+                          selected: state.skinId == AppSkinPreset.all[i].id,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            state.setAppSkin(AppSkinPreset.all[i].id);
+                          },
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider()),
                 const Text('主题模式', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 10),
                 SizedBox(
@@ -499,6 +534,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
       ),
+      ),
     );
   }
 
@@ -507,24 +543,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
     required String title,
     required VoidCallback onTap,
   }) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final skin = context.skin;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
       leading: Container(
         width: 32,
         height: 32,
         decoration: BoxDecoration(
-          color: isDark ? AppColors.darkSurfaceSoft : AppColors.surfaceSoft,
+          color: skin.surfaceSoftColor,
           borderRadius: BorderRadius.circular(10),
+          border: skin.isSticker
+              ? Border.all(color: skin.pillBorderColor, width: 1.2)
+              : null,
         ),
         child: Icon(
           icon,
           size: 16.5,
-          color: isDark ? const Color(0xFFE4E7EC) : AppColors.textPrimary,
+          color: skin.inkColor,
         ),
       ),
       title: Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-      trailing: const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
+      trailing: Icon(CupertinoIcons.chevron_right, size: 15, color: skin.mutedInkColor),
       onTap: onTap,
     );
   }
