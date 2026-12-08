@@ -733,6 +733,7 @@ class InlineCartStepper extends StatelessWidget {
               fontSize: 14.5,
               fontWeight: FontWeight.w700,
               color: skin.inkColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ),
@@ -1084,12 +1085,14 @@ class SmallTag extends StatelessWidget {
   final String label;
   final Color? bg;
   final Color? fg;
+  final IconData? icon;
 
-  const SmallTag({super.key, required this.label, this.bg, this.fg});
+  const SmallTag({super.key, required this.label, this.bg, this.fg, this.icon});
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    final resolvedFg = fg ?? skin.secondaryInkColor;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
@@ -1099,14 +1102,142 @@ class SmallTag extends StatelessWidget {
             ? Border.all(color: skin.pillBorderColor.withValues(alpha: 0.45), width: 1.0)
             : null,
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11.5,
-          fontWeight: skin.isSticker ? FontWeight.w600 : FontWeight.w500,
-          color: fg ?? skin.secondaryInkColor,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 11, color: resolvedFg),
+            const SizedBox(width: 3.5),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: skin.isSticker ? FontWeight.w600 : FontWeight.w500,
+              color: resolvedFg,
+            ),
+          ),
+        ],
       ),
+    );
+  }
+}
+
+/// Reduced-motion aware skeleton block for loading states (avoids centered spinner slop).
+class SkeletonBox extends StatelessWidget {
+  final double? width;
+  final double height;
+  final double radius;
+
+  const SkeletonBox({
+    super.key,
+    this.width,
+    required this.height,
+    this.radius = 8,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: skin.surfaceSoftColor,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+    );
+  }
+}
+
+/// Skeleton placeholder matching KitchenCard proportions so loading has zero layout shift.
+class KitchenCardSkeleton extends StatelessWidget {
+  final int count;
+
+  const KitchenCardSkeleton({super.key, this.count = 2});
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = context.skin;
+    return Column(
+      children: List.generate(count, (i) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: AppCard(
+            padding: EdgeInsets.zero,
+            radius: skin.cardRadius,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SkeletonBox(width: double.infinity, height: 156, radius: 0),
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: const [
+                          SkeletonBox(width: 148, height: 18, radius: 6),
+                          Spacer(),
+                          SkeletonBox(width: 62, height: 22, radius: 999),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      const SkeletonBox(width: 220, height: 13, radius: 5),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: const [
+                          SkeletonBox(width: 72, height: 22, radius: 999),
+                          SizedBox(width: 6),
+                          SkeletonBox(width: 84, height: 22, radius: 999),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+/// Skeleton placeholder matching OrderCard proportions for OrdersScreen.
+class OrderCardSkeleton extends StatelessWidget {
+  final int count;
+
+  const OrderCardSkeleton({super.key, this.count = 3});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: List.generate(count, (i) {
+        return const Padding(
+          padding: EdgeInsets.only(bottom: 12),
+          child: AppCard(
+            padding: EdgeInsets.all(16),
+            radius: 16,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    SkeletonBox(width: 124, height: 16, radius: 6),
+                    Spacer(),
+                    SkeletonBox(width: 64, height: 22, radius: 999),
+                  ],
+                ),
+                SizedBox(height: 10),
+                SkeletonBox(width: double.infinity, height: 13, radius: 5),
+                SizedBox(height: 8),
+                SkeletonBox(width: 160, height: 12, radius: 5),
+              ],
+            ),
+          ),
+        );
+      }),
     );
   }
 }

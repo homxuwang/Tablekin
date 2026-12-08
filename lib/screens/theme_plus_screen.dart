@@ -355,7 +355,12 @@ class _ThemePlusScreenState extends State<ThemePlusScreen> {
                                 if (isCurrent)
                                   SmallTag(label: '使用中', bg: t.badgeBg, fg: t.accent)
                                 else if (t.isPlus && !isUnlocked)
-                                  const SmallTag(label: '🔒 Plus', bg: AppColors.amberSoft, fg: AppColors.amber)
+                                  const SmallTag(
+                                    label: 'Plus',
+                                    icon: CupertinoIcons.lock_fill,
+                                    bg: AppColors.amberSoft,
+                                    fg: AppColors.amber,
+                                  )
                                 else
                                   SmallTag(
                                     label: t.isPlus ? 'Plus 已解锁' : '免费',
@@ -394,7 +399,7 @@ class _ThemePlusScreenState extends State<ThemePlusScreen> {
                 // Entitlement / Tablekin Plus Center
                 const SectionHeader(title: 'Tablekin Plus 权益说明'),
                 AppCard(
-                  color: AppColors.surfaceSoft,
+                  color: context.skin.surfaceColor,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -402,22 +407,30 @@ class _ThemePlusScreenState extends State<ThemePlusScreen> {
                         children: [
                           Icon(
                             ent.isPlus ? CupertinoIcons.checkmark_seal_fill : CupertinoIcons.sparkles,
-                            color: ent.isPlus ? AppColors.olive : AppColors.accent,
+                            color: ent.isPlus ? AppColors.olive : context.skin.accentColor,
                             size: 20,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               ent.isPlus ? '当前身份：Tablekin Plus 会员' : '当前身份：免费版（核心功能永久免费）',
-                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: context.skin.inkColor,
+                              ),
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 8),
-                      const Text(
+                      Text(
                         '我们承诺：私人厨房点菜、好友串门与许愿池、多人饭局投票协作与美食回忆录永久免费，不设付费墙。',
-                        style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.45),
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: context.skin.secondaryInkColor,
+                          height: 1.5,
+                        ),
                       ),
                       const SizedBox(height: 10),
                       Wrap(
@@ -437,57 +450,72 @@ class _ThemePlusScreenState extends State<ThemePlusScreen> {
                         ],
                       ),
                       if (!ent.isPlus && _bundle.products.isNotEmpty) ...[
-                        const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
-                        for (final prod in _bundle.products) ...[
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: AppCard(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                              onTap: _busy ? null : () => _subscribeProduct(prod),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Row(
+                        const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider()),
+                        for (var i = 0; i < _bundle.products.length; i++) ...[
+                          if (i > 0) const Divider(height: 16),
+                          Builder(
+                            builder: (context) {
+                              final prod = _bundle.products[i];
+                              final skin = context.skin;
+                              return TactilePress(
+                                semanticLabel: '${prod.name} ${prod.displayPriceCny}',
+                                onTap: _busy ? null : () => _subscribeProduct(prod),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 6),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
                                           children: [
-                                            Text(
-                                              prod.name,
-                                              style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+                                            Row(
+                                              children: [
+                                                Text(
+                                                  prod.name,
+                                                  style: TextStyle(
+                                                    fontSize: 14.5,
+                                                    fontWeight: FontWeight.w700,
+                                                    color: skin.inkColor,
+                                                  ),
+                                                ),
+                                                if (prod.badge.isNotEmpty) ...[
+                                                  const SizedBox(width: 6),
+                                                  SmallTag(
+                                                    label: prod.badge,
+                                                    bg: skin.accentSoftColor,
+                                                    fg: skin.accentColor,
+                                                  ),
+                                                ],
+                                              ],
                                             ),
-                                            if (prod.badge.isNotEmpty) ...[
-                                              const SizedBox(width: 6),
-                                              SmallTag(
-                                                label: prod.badge,
-                                                bg: AppColors.accentSoft,
-                                                fg: AppColors.accent,
+                                            const SizedBox(height: 3),
+                                            Text(
+                                              _bundle.billingSandboxEnabled
+                                                  ? '解锁全部 6 套主题 + AI 每日 200 次配额（沙盒体验不扣费）'
+                                                  : '解锁全部 6 套主题 + AI 每日 200 次配额',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: skin.secondaryInkColor,
                                               ),
-                                            ],
+                                            ),
                                           ],
                                         ),
-                                        const SizedBox(height: 3),
-                                        Text(
-                                          _bundle.billingSandboxEnabled
-                                              ? '解锁全部 6 套主题 + AI 每日 200 次配额（沙盒体验不扣费）'
-                                              : '解锁全部 6 套主题 + AI 每日 200 次配额',
-                                          style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Text(
+                                        prod.displayPriceCny,
+                                        style: TextStyle(
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w800,
+                                          color: skin.accentColor,
+                                          fontFeatures: const [FontFeature.tabularFigures()],
                                         ),
-                                      ],
-                                    ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 10),
-                                  Text(
-                                    prod.displayPriceCny,
-                                    style: const TextStyle(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.accent,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ],

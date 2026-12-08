@@ -166,6 +166,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
                   color: Colors.white,
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -221,7 +222,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
               Text(
                 label,
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 11,
                   fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                   color: color,
                   letterSpacing: 0.1,

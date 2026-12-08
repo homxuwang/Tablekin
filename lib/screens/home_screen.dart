@@ -174,47 +174,30 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Row(
                         children: [
-                          if (!skin.isSticker) ...[
-                            Text(
-                              'TABLEKIN · 私人餐桌',
+                          Flexible(
+                            child: Text(
+                              '今天想吃点什么',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 1.4,
-                                color: skin.mutedInkColor,
+                                fontSize: skin.isSticker ? 26.5 : 27.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.8,
+                                color: skin.inkColor,
                               ),
                             ),
-                            const SizedBox(height: 3),
-                          ],
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  '今天想吃点什么',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: skin.isSticker ? 26.5 : 27.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.8,
-                                    color: skin.inkColor,
-                                  ),
-                                ),
-                              ),
-                              if (skin.isSticker) ...[
-                                const SizedBox(width: 6),
-                                const HandDrawnSticker(
-                                  glyph: StickerGlyph.riceBowl,
-                                  size: 28,
-                                  angle: 0.08,
-                                  showDieCutBadge: false,
-                                ),
-                              ],
-                            ],
                           ),
+                          if (skin.isSticker) ...[
+                            const SizedBox(width: 6),
+                            const HandDrawnSticker(
+                              glyph: StickerGlyph.riceBowl,
+                              size: 28,
+                              angle: 0.08,
+                              showDieCutBadge: false,
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -410,17 +393,18 @@ class _HomeScreenState extends State<HomeScreen> {
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.3,
-                          color: isDark ? const Color(0xFFF4F6F9) : AppColors.textPrimary,
+                          color: skin.inkColor,
                         ),
                       ),
                     ),
                     if (_visibleKitchens.isNotEmpty)
                       Text(
                         '${_visibleKitchens.length} 家',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.textMuted,
+                          color: skin.mutedInkColor,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                   ],
@@ -428,10 +412,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
 
               if (_loading)
-                const Padding(
-                  padding: EdgeInsets.all(44),
-                  child: Center(child: CupertinoActivityIndicator()),
-                )
+                const KitchenCardSkeleton(count: 2)
               else if (_visibleKitchens.isEmpty)
                 EmptyStateView(
                   icon: CupertinoIcons.flame,
@@ -511,18 +492,19 @@ class _HomeScreenState extends State<HomeScreen> {
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                             letterSpacing: -0.2,
-                            color: isDark ? const Color(0xFFF4F6F9) : AppColors.textPrimary,
+                            color: skin.inkColor,
                           ),
                         ),
                       ),
-                      GestureDetector(
+                      TactilePress(
+                        semanticLabel: '好友与请客',
                         onTap: () => pushCupertino(context, const FriendsSocialScreen()),
-                        child: const Text(
+                        child: Text(
                           '好友与请客 ›',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.accent,
+                            color: skin.accentColor,
                           ),
                         ),
                       ),

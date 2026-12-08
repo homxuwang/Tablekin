@@ -696,6 +696,16 @@ class AppTheme {
         thickness: s.isSticker ? 1.0 : 0.7,
         space: 0.7,
       ),
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: s.accentColor,
+        selectionColor: s.accentColor.withValues(alpha: 0.22),
+        selectionHandleColor: s.accentColor,
+      ),
+      scrollbarTheme: ScrollbarThemeData(
+        radius: const Radius.circular(999),
+        thickness: WidgetStateProperty.all(3.5),
+        thumbColor: WidgetStateProperty.all(s.mutedInkColor.withValues(alpha: 0.35)),
+      ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: isDark ? s.surfaceSoftColor : s.inkColor,

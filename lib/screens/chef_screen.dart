@@ -252,15 +252,17 @@ class _ChefScreenState extends State<ChefScreen> {
                     ),
                   CircleIconButton(
                     icon: CupertinoIcons.ticket,
+                    semanticLabel: '输入邀请码加入厨房',
                     onTap: () async {
                       await pushCupertino(context, const JoinKitchenScreen());
                       _load();
                     },
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 4),
                   CircleIconButton(
                     icon: CupertinoIcons.plus,
                     active: true,
+                    semanticLabel: '新建厨房',
                     onTap: () async {
                       final created = await pushCupertino(context, const KitchenFormScreen());
                       if (created != null) _load();
@@ -278,6 +280,7 @@ class _ChefScreenState extends State<ChefScreen> {
                 const SizedBox(height: 14),
                 Builder(
                   builder: (_) {
+                    final skin = context.skin;
                     final totalPending = todoKitchens.fold<int>(0, (s, k) => s + (_badges[k.id]?.pending ?? 0));
                     final totalAlerts = todoKitchens.fold<int>(0, (s, k) => s + (_badges[k.id]?.alerts ?? 0));
                     final parts = <String>[
@@ -293,7 +296,7 @@ class _ChefScreenState extends State<ChefScreen> {
                           Container(
                             width: 7,
                             height: 7,
-                            decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                            decoration: BoxDecoration(color: skin.accentColor, shape: BoxShape.circle),
                           ),
                           const SizedBox(width: 9),
                           Expanded(
@@ -301,12 +304,16 @@ class _ChefScreenState extends State<ChefScreen> {
                               '待处理 · ${parts.join(' · ')}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: skin.inkColor,
+                              ),
                             ),
                           ),
-                          const Text('去查看', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                          Text('去查看', style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor)),
                           const SizedBox(width: 2),
-                          const Icon(CupertinoIcons.chevron_right, size: 14, color: AppColors.textMuted),
+                          Icon(CupertinoIcons.chevron_right, size: 14, color: skin.mutedInkColor),
                         ],
                       ),
                     );
@@ -316,10 +323,7 @@ class _ChefScreenState extends State<ChefScreen> {
 
               const SectionHeader(title: '我的厨房'),
               if (_loading)
-                const Padding(
-                  padding: EdgeInsets.all(40),
-                  child: Center(child: CupertinoActivityIndicator()),
-                )
+                const KitchenCardSkeleton(count: 2)
               else if (_kitchens.isEmpty)
                 EmptyStateView(
                   icon: CupertinoIcons.house,

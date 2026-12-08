@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1086,7 +1087,7 @@ void main() {
     expect(find.text('治愈手帐风'), findsOneWidget);
     expect(find.text('深夜酒馆'), findsOneWidget);
     expect(find.text('法式烘焙沙龙'), findsOneWidget);
-    expect(find.text('🔒 Plus'), findsNWidgets(3));
+    expect(find.byIcon(CupertinoIcons.lock_fill), findsNWidgets(3));
   });
 
   testWidgets('Global Skin System switches to Hand-Drawn Sticker skin, persists, and renders stickers cleanly', (tester) async {

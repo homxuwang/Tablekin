@@ -201,13 +201,15 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             ],
                           ),
                         ),
-                        GestureDetector(
+                        TactilePress(
+                          semanticLabel: '多人饭局',
                           onTap: () async {
                             await pushCupertino(context, const MealEventsScreen());
                             _load();
                           },
                           child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            constraints: const BoxConstraints(minHeight: 38),
+                            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
                             decoration: BoxDecoration(
                               color: skin.surfaceColor,
                               borderRadius: BorderRadius.circular(999),
@@ -215,7 +217,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                 color: skin.pillBorderColor,
                                 width: skin.pillBorderWidth,
                               ),
-                              boxShadow: skin.isSticker ? skin.pillShadows : const <BoxShadow>[],
+                              boxShadow: skin.pillShadows,
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
@@ -236,19 +238,22 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: CupertinoSlidingSegmentedControl<String>(
-                      backgroundColor: AppColors.surfaceSoft,
-                      thumbColor: AppColors.surface,
+                      backgroundColor: skin.surfaceSoftColor,
+                      thumbColor: skin.surfaceColor,
                       groupValue: _segment,
                       children: {
-                        'mine': const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 6),
-                          child: Text('我点的', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                        'mine': Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(
+                            '我点的',
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: skin.inkColor),
+                          ),
                         ),
                         'received': Padding(
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           child: Text(
                             pendingReceived > 0 ? '找我做的 · $pendingReceived' : '找我做的',
-                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                            style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: skin.inkColor),
                           ),
                         ),
                       },
@@ -276,7 +281,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
 
             Expanded(
               child: RefreshIndicator(
-                color: AppColors.primary,
+                color: skin.accentColor,
                 onRefresh: () async {
                   await _load();
                   await state.refreshBadges();
@@ -305,7 +310,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             Container(
                               width: 6,
                               height: 6,
-                              decoration: const BoxDecoration(color: AppColors.accent, shape: BoxShape.circle),
+                              decoration: BoxDecoration(color: skin.accentColor, shape: BoxShape.circle),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
@@ -315,19 +320,20 @@ class _OrdersScreenState extends State<OrdersScreen> {
                                     : _notices.first.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: skin.inkColor),
                               ),
                             ),
                             const SizedBox(width: 10),
-                            GestureDetector(
+                            TactilePress(
+                              semanticLabel: '全部已读',
                               onTap: () async {
                                 await state.backend.markNotificationsRead();
                                 await state.refreshBadges();
                                 await _load();
                               },
-                              child: const Text(
+                              child: Text(
                                 '全部已读',
-                                style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                                style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor),
                               ),
                             ),
                           ],
@@ -385,10 +391,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     ],
 
                     if (_loading)
-                      const Padding(
-                        padding: EdgeInsets.all(40),
-                        child: Center(child: CupertinoActivityIndicator()),
-                      )
+                      const OrderCardSkeleton(count: 3)
                     else if (shownOrders.isEmpty)
                       EmptyStateView(
                         icon: CupertinoIcons.tray,

@@ -503,7 +503,12 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                                 if (active)
                                   SmallTag(label: '已选', bg: preset.badgeBg, fg: preset.accent)
                                 else if (preset.isPlus && !unlocked)
-                                  const SmallTag(label: '🔒 Plus', bg: AppColors.amberSoft, fg: AppColors.amber)
+                                  const SmallTag(
+                                    label: 'Plus',
+                                    icon: CupertinoIcons.lock_fill,
+                                    bg: AppColors.amberSoft,
+                                    fg: AppColors.amber,
+                                  )
                                 else
                                   SmallTag(
                                     label: preset.isPlus ? 'Plus' : '免费',
