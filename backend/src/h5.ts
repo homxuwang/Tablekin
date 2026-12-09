@@ -2,6 +2,8 @@
 // Private kitchen menus are strictly gated by active invite codes; no raw inventory, member lists,
 // private recipes, or other diners' orders are ever exposed here.
 
+import { getThemeSpec } from './entitlements';
+
 export function escapeHtml(input: string): string {
   return input
     .replace(/&/g, '&amp;')
@@ -84,6 +86,7 @@ export function renderH5OrderPage(params: {
   chefBio?: string;
   openStatus?: string;
   bookingHours?: string;
+  themeId?: string;
   coverUrl: string | null;
 }): string {
   const safeCode = escapeHtml(params.inviteCode);
@@ -98,18 +101,19 @@ export function renderH5OrderPage(params: {
   const safeCover = params.coverUrl ? escapeHtml(params.coverUrl) : '';
   const jsCode = JSON.stringify(params.inviteCode);
   const jsClosed = openStatus === 'closed' ? 'true' : 'false';
+  const theme = getThemeSpec(params.themeId);
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="${escapeHtml(theme.id)}">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
   <title>${safeName} · 一桌人点菜</title>
   <style>
-    :root { --bg:#F7F4EF; --card:#FFFDF9; --soft:#F2ECE2; --border:#E6DED2; --ink:#1C1917; --muted:#78716C; --accent:#C85A17; --danger:#DC2626; }
+    :root { --bg:#F7F4EF; --card:${theme.paper}; --soft:${theme.badgeBg}; --border:#E6DED2; --ink:${theme.ink}; --muted:#78716C; --accent:${theme.accent}; --hero:${theme.headerBg}; --danger:#DC2626; }
     * { box-sizing:border-box; }
     body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif; background:var(--bg); color:var(--ink); padding-bottom:100px; }
-    .hero { position:relative; background:#2C241E; color:#FFFDF9; padding:26px 20px 22px; overflow:hidden; }
+    .hero { position:relative; background:var(--hero); color:#FFFDF9; padding:26px 20px 22px; overflow:hidden; }
     .hero-bg { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:.38; }
     .hero-inner { position:relative; max-width:640px; margin:0 auto; }
     .badge { display:inline-block; font-size:11px; letter-spacing:1px; background:rgba(255,253,249,.18); padding:4px 10px; border-radius:999px; margin-bottom:10px; }

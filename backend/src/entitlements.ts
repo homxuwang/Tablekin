@@ -90,6 +90,11 @@ export function normalizeThemeIdV2(raw: unknown): string {
   return THEME_BY_ID.has(s) ? s : 'retro_bistro';
 }
 
+export function getThemeSpec(raw: unknown): ThemeSpec {
+  const id = normalizeThemeIdV2(raw);
+  return THEME_BY_ID.get(id) ?? THEME_CATALOG[0];
+}
+
 export function isPlusTheme(themeId: string): boolean {
   return THEME_BY_ID.get(themeId)?.tier === 'plus';
 }

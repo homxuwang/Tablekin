@@ -753,7 +753,7 @@ async function handleInviteLanding(c: {
   }
 
   const kitchen = await c.env.DB.prepare(
-    'SELECT id, name, description, cover_path, story, chef_bio, open_status, booking_hours FROM kitchens WHERE id = ?',
+    'SELECT id, name, description, cover_path, story, chef_bio, open_status, booking_hours, theme_id FROM kitchens WHERE id = ?',
   )
     .bind(resolved.invite.kitchenId)
     .first<{
@@ -765,6 +765,7 @@ async function handleInviteLanding(c: {
       chef_bio: string;
       open_status: string;
       booking_hours: string;
+      theme_id: string;
     }>();
   if (!kitchen) {
     return c.html(renderH5ErrorPage('厨房不存在', '该厨房可能已被主人删除。'), 404);
@@ -796,6 +797,7 @@ async function handleInviteLanding(c: {
       chefBio: kitchen.chef_bio ?? '',
       openStatus: normalizeOpenStatus(kitchen.open_status),
       bookingHours: kitchen.booking_hours ?? '',
+      themeId: normalizeThemeId(kitchen.theme_id),
       coverUrl,
     }),
   );
@@ -7123,7 +7125,7 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
   if (!access.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
 
   const prevStatus = String(access.event.status);
-  if (prevStatus === 'confirmed' || prevStatus === 'completed') {
+  if (prevStatus === 'confirming' || prevStatus === 'confirmed' || prevStatus === 'completed') {
     return c.json({ error: 'meal_event_already_confirmed' }, 409);
   }
   if (prevStatus !== 'planning' && prevStatus !== 'voting') {

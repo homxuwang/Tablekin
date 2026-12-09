@@ -162,6 +162,19 @@ test('Phase 8 Theme Engine, server-side Entitlement gating, fail-closed billing,
   assert.equal(okPlusPatch.status, 200);
   assert.equal(okPlusPatch.json.kitchen.theme_id, 'healing_journal');
 
+  // Verify H5 guest invite page inherits the kitchen's active theme palette
+  const inviteRes = await api(`/api/kitchens/${kitchenId}/invites`, {
+    method: 'POST',
+    token: alice.token,
+    body: { role: 'guest', label: 'H5主题验证' },
+  });
+  assert.equal(inviteRes.status, 201);
+  const h5Page = await api(`/invite/${inviteRes.json.invite.code}`);
+  assert.equal(h5Page.status, 200);
+  assert.match(h5Page.text, /data-theme="healing_journal"/);
+  assert.match(h5Page.text, /--hero:#6B4944/);
+  assert.match(h5Page.text, /--accent:#C96F63/);
+
   // Restore entitlement works idempotently
   const restoreRes = await api('/api/entitlements/restore', { method: 'POST', token: alice.token });
   assert.equal(restoreRes.status, 200);
