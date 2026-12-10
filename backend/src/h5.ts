@@ -478,3 +478,183 @@ export function renderH5OrderPage(params: {
 </body>
 </html>`;
 }
+
+function renderLegalShell(params: {
+  title: string;
+  subtitle: string;
+  badge: string;
+  bodyHtml: string;
+  footerLinkHref: string;
+  footerLinkLabel: string;
+}): string {
+  const safeTitle = escapeHtml(params.title);
+  const safeSubtitle = escapeHtml(params.subtitle);
+  const safeBadge = escapeHtml(params.badge);
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>${safeTitle} · 一桌人 Tablekin</title>
+  <style>
+    :root { color-scheme: light dark; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      background: #F7F4EF;
+      color: #1C1917;
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+    .hero { margin-bottom: 22px; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.4px;
+      color: #C7542D;
+      background: #FBECE5;
+      padding: 4px 11px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.5px; line-height: 1.25; }
+    .sub { margin: 0; font-size: 14.5px; color: #57534E; }
+    .card {
+      background: #FFFDF9;
+      border: 1px solid #E7E0D5;
+      border-radius: 20px;
+      padding: 24px 22px;
+      margin-bottom: 16px;
+      box-shadow: 0 6px 24px rgba(45, 32, 20, 0.045);
+    }
+    h2 { margin: 0 0 10px; font-size: 17px; font-weight: 700; color: #1C1917; }
+    p { margin: 0 0 10px; font-size: 14.5px; color: #44403C; }
+    p:last-child { margin-bottom: 0; }
+    ul { margin: 6px 0 0; padding-left: 20px; color: #44403C; font-size: 14.5px; }
+    li { margin-bottom: 6px; }
+    a { color: #C7542D; text-decoration: none; font-weight: 600; }
+    a:hover { text-decoration: underline; }
+    .faq-q { font-weight: 700; color: #1C1917; margin-bottom: 4px; }
+    .faq-a { color: #57534E; margin-bottom: 14px; }
+    .faq-a:last-child { margin-bottom: 0; }
+    .footer {
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid #E7E0D5;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 13px;
+      color: #78716C;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: #141210; color: #F5EFE6; }
+      .sub, p, ul, .faq-a { color: #B8AEA0; }
+      .card { background: #1E1B18; border-color: #332E28; box-shadow: none; }
+      h2, .faq-q { color: #F5EFE6; }
+      .badge { background: #36221B; color: #F08A65; }
+      a { color: #F08A65; }
+      .footer { border-color: #332E28; color: #8C8275; }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <div class="badge">${safeBadge}</div>
+      <h1>${safeTitle}</h1>
+      <p class="sub">${safeSubtitle}</p>
+    </header>
+    ${params.bodyHtml}
+    <footer class="footer">
+      <span>一桌人 · Tablekin</span>
+      <a href="${escapeHtml(params.footerLinkHref)}">${escapeHtml(params.footerLinkLabel)}</a>
+    </footer>
+  </main>
+</body>
+</html>`;
+}
+
+export function renderPrivacyPolicyPage(): string {
+  return renderLegalShell({
+    badge: '一桌人 Tablekin · 隐私政策',
+    title: '隐私政策（Privacy Policy）',
+    subtitle: '生效与更新日期：2026 年 12 月 · 我们仅收集提供私人家庭厨房协作所必需的最少信息，绝不跨应用追踪或出售您的数据。',
+    footerLinkHref: '/support',
+    footerLinkLabel: '前往技术支持与常见问题 →',
+    bodyHtml: `
+    <section class="card">
+      <h2>1. 我们收集的信息</h2>
+      <ul>
+        <li><strong>账号信息</strong>：您注册或使用 Apple / Google 登录时提供的邮箱地址、登录标识符及昵称，仅用于账号认证与好友辨识。</li>
+        <li><strong>您主动创建的内容</strong>：您创建的厨房、菜单、菜谱、食材库存、点单记录、多人饭局投票、美食回忆录，以及您主动上传的菜品、厨房封面或餐桌照片。</li>
+        <li><strong>可选的匿名产品交互统计</strong>：用于改进功能体验的脱敏功能频次计数（不关联个人身份、绝不上传菜谱与照片），您可随时在 App「我的 → 匿名体验改进统计」中关闭。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>2. 权限使用说明</h2>
+      <ul>
+        <li><strong>相册读取权限</strong>：仅在您主动选择厨房封面、菜品照片或美食回忆录图片时使用。</li>
+        <li><strong>相机权限</strong>：仅在您主动拍摄菜品或餐桌照片时使用。</li>
+        <li><strong>相册写入权限</strong>：仅在您主动保存菜单分享卡或月度/年度回忆卡到系统相册时使用。</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>3. 数据存储、安全与不追踪承诺</h2>
+      <p>我们通过 HTTPS 加密传输您的数据，并使用 Cloudflare D1 与 R2 提供隔离存储；私密图片资源均采用鉴权访问，未经厨房邀请码或成员授权无法访问。</p>
+      <p><strong>零追踪承诺</strong>：Tablekin 不接入第三方广告 SDK，不进行跨应用或跨网站追踪（App Tracking Transparency 追踪为否），绝不向第三方出售您的个人信息。</p>
+    </section>
+
+    <section class="card">
+      <h2>4. 您的数据权利与永久注销</h2>
+      <p>您对自己的数据拥有完全控制权：可随时编辑或删除厨房、菜品与回忆录，也可随时在 App 内点击<strong>「我的 → 注销账号」</strong>，系统将立即且永久删除您的账号及全部关联数据（包括厨房、菜品、图片与点单记录）。</p>
+    </section>
+
+    <section class="card">
+      <h2>5. English Summary</h2>
+      <p>Tablekin collects only the minimum data needed to run your private family &amp; friends kitchen (account email/identifier, nickname, menus, orders, and photos you explicitly upload). We do not track you across apps or websites, do not sell your data, and provide instant permanent in-app account deletion under <strong>Settings → Delete Account</strong>. For questions, visit our <a href="/support">Support Page</a>.</p>
+    </section>`,
+  });
+}
+
+export function renderSupportPage(): string {
+  return renderLegalShell({
+    badge: '一桌人 Tablekin · 技术支持',
+    title: '技术支持与帮助（Support）',
+    subtitle: '为喜欢的人，留一双筷子 · 家人与亲友的私人厨房点菜、备菜与餐桌回忆工具。',
+    footerLinkHref: '/privacy',
+    footerLinkLabel: '查看隐私政策 →',
+    bodyHtml: `
+    <section class="card">
+      <h2>常见问题（FAQ）</h2>
+      <div class="faq-q">1. 如何邀请家人或朋友来我家厨房点菜？</div>
+      <p class="faq-a">在「下厨」页进入你的厨房，点击「分享邀请」即可生成专属邀请码或 H5 点餐链接。亲友可在 App 内输入邀请码加入，或直接在微信/浏览器打开 H5 链接免下载浏览菜单并点菜。</p>
+
+      <div class="faq-q">2. 如何切换「极简明朗」与「手绘贴纸」界面皮肤？</div>
+      <p class="faq-a">打开底部「我的」标签页，在「外观与偏好 → 界面皮肤」中点击任意皮肤预览卡即可即时切换，并支持浅色、深色与跟随系统模式。</p>
+
+      <div class="faq-q">3. 遇到不当内容如何屏蔽或举报？</div>
+      <p class="faq-a">在「好友与请客邀请函」页面中可随时移除或屏蔽对方，也可提交举报；屏蔽后双方互动、邀请与动态将立即拦截。</p>
+
+      <div class="faq-q">4. 如何永久注销账号并清除数据？</div>
+      <p class="faq-a">在 App 内进入「我的」，滚动到底部点击「注销账号」并二次确认，系统将永久删除您的账号及全部厨房、菜品、图片与点单数据。</p>
+    </section>
+
+    <section class="card">
+      <h2>联系我们（Contact）</h2>
+      <p>如果您在使用过程中遇到任何问题、需要恢复协助或有产品建议，欢迎通过以下方式联系开发者团队：</p>
+      <ul>
+        <li><strong>反馈邮箱</strong>：<a href="mailto:wanghongxu1994@qq.com">wanghongxu1994@qq.com</a></li>
+        <li><strong>开源/问题追踪</strong>：<a href="https://github.com/homxuwang/Tablekin/issues" target="_blank" rel="noopener">github.com/homxuwang/Tablekin/issues</a></li>
+      </ul>
+      <p>我们通常会在 1–2 个工作日内回复您的反馈。</p>
+    </section>`,
+  });
+}
+

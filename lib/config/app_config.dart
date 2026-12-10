@@ -54,12 +54,12 @@ class AppConfig {
 
   static const String privacyPolicyUrl = String.fromEnvironment(
     'PRIVACY_POLICY_URL',
-    defaultValue: 'https://tablekin.app/privacy',
+    defaultValue: '$productionApiBaseUrl/privacy',
   );
 
   static const String supportUrl = String.fromEnvironment(
     'SUPPORT_URL',
-    defaultValue: 'https://tablekin.app/support',
+    defaultValue: '$productionApiBaseUrl/support',
   );
 
   /// Default UI skin when no user preference has been saved yet (`bright_minimal` | `hand_drawn_sticker`).

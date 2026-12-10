@@ -9,7 +9,13 @@ import {
   verifyJwt,
   verifyPassword,
 } from './crypto';
-import { renderH5ChefInvitePage, renderH5ErrorPage, renderH5OrderPage } from './h5';
+import {
+  renderH5ChefInvitePage,
+  renderH5ErrorPage,
+  renderH5OrderPage,
+  renderPrivacyPolicyPage,
+  renderSupportPage,
+} from './h5';
 import {
   type AiImageInput,
   type AiMode,
@@ -677,6 +683,20 @@ async function computeDishAvailabilityMap(
 // ---------- Public Health & Config ----------
 
 app.get('/health', (c) => c.json({ ok: true, time: nowIso() }));
+
+app.get('/privacy', (c) =>
+  c.html(renderPrivacyPolicyPage(), 200, {
+    'cache-control': 'public, max-age=3600',
+    'x-content-type-options': 'nosniff',
+  }),
+);
+
+app.get('/support', (c) =>
+  c.html(renderSupportPage(), 200, {
+    'cache-control': 'public, max-age=3600',
+    'x-content-type-options': 'nosniff',
+  }),
+);
 
 app.get('/config', (c) =>
   c.json({

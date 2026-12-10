@@ -222,4 +222,15 @@ test('Phase 8 Theme Engine, server-side Entitlement gating, fail-closed billing,
   assert.equal(funnel.status, 200);
   assert.equal(funnel.json.events.theme_applied, 1);
   assert.equal(funnel.json.events.memory_captured, 1);
+
+  // 6) Public compliance pages (/privacy & /support) for App Store Review
+  const privacyRes = await api('/privacy');
+  assert.equal(privacyRes.status, 200);
+  assert.match(privacyRes.text, /隐私政策/);
+  assert.match(privacyRes.text, /注销账号/);
+
+  const supportRes = await api('/support');
+  assert.equal(supportRes.status, 200);
+  assert.match(supportRes.text, /技术支持/);
+  assert.match(supportRes.text, /wanghongxu1994@qq\.com/);
 });
