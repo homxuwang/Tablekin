@@ -1,22 +1,46 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
 /// Central compile-time feature flags & production backend config.
 ///
 /// Pass values via `--dart-define`:
 /// - `ENABLE_PUBLIC_KITCHENS=false` (v1 default: friends-only invite sharing)
-/// - `API_BASE_URL=https://tablekin-api.<your-subdomain>.workers.dev`
+/// - `ENABLE_AI_MENU=false` (v1 default: hidden until AI API key & quota are enabled)
+/// - `ENABLE_PLUS_SUBSCRIPTION=false` (v1 default: hidden until StoreKit 2 IAP is live)
+/// - `API_BASE_URL=https://tablekin-api.tablekin-backend.workers.dev`
 /// - `GOOGLE_IOS_CLIENT_ID=...`
 /// - `GOOGLE_SERVER_CLIENT_ID=...`
 class AppConfig {
+  /// 已部署的 Cloudflare Workers 生产后端地址（Release 包未显式传入 API_BASE_URL 时自动使用）。
+  static const String productionApiBaseUrl =
+      'https://tablekin-api.tablekin-backend.workers.dev';
+
   /// 初版关闭公开厨房广场，仅做朋友间凭邀请码共享；后期置为 true 即可无缝放开。
   static const bool enablePublicKitchens = bool.fromEnvironment(
     'ENABLE_PUBLIC_KITCHENS',
     defaultValue: false,
   );
 
-  /// Cloudflare Workers API 根地址（不带末尾斜杠）。留空时默认进入本地体验模式。
-  static const String apiBaseUrl = String.fromEnvironment(
+  /// 首版默认关闭 AI 建菜入口，待配置真实 AI_API_KEY 后再通过 `--dart-define=ENABLE_AI_MENU=true` 开启。
+  static const bool enableAiMenu = bool.fromEnvironment(
+    'ENABLE_AI_MENU',
+    defaultValue: false,
+  );
+
+  /// 首版默认隐藏 Plus 付费订阅入口（保留 3 套永久免费小馆主题），待接入 StoreKit 2 内购后再开启。
+  static const bool enablePlusSubscription = bool.fromEnvironment(
+    'ENABLE_PLUS_SUBSCRIPTION',
+    defaultValue: false,
+  );
+
+  static const String _envApiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: '',
   );
+
+  /// Cloudflare Workers API 根地址（不带末尾斜杠）。
+  /// Debug/Test 默认留空进入本地体验模式；Release 打包自动指向生产 Worker，防止误提交演示模式过审。
+  static String get apiBaseUrl =>
+      _envApiBaseUrl.isNotEmpty ? _envApiBaseUrl : (kReleaseMode ? productionApiBaseUrl : '');
 
   static const String googleIosClientId = String.fromEnvironment(
     'GOOGLE_IOS_CLIENT_ID',

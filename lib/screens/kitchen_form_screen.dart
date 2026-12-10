@@ -11,8 +11,9 @@ import 'theme_plus_screen.dart';
 
 class KitchenFormScreen extends StatefulWidget {
   final Kitchen? existing;
+  final bool? showPlusOverride;
 
-  const KitchenFormScreen({super.key, this.existing});
+  const KitchenFormScreen({super.key, this.existing, this.showPlusOverride});
 
   @override
   State<KitchenFormScreen> createState() => _KitchenFormScreenState();
@@ -423,10 +424,12 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                 const SizedBox(height: 14),
                 Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
-                        '小馆风格氛围（6 套主题）',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                        (widget.showPlusOverride ?? AppConfig.enablePlusSubscription)
+                            ? '小馆风格氛围（6 套主题）'
+                            : '小馆风格氛围（3 套主题）',
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                       ),
                     ),
                     CupertinoButton(
@@ -437,7 +440,9 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            _entitlement.isPlus ? '预览全部主题' : '预览 / Plus',
+                            (widget.showPlusOverride ?? AppConfig.enablePlusSubscription)
+                                ? (_entitlement.isPlus ? '预览全部主题' : '预览 / Plus')
+                                : '预览主题',
                             style: const TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
@@ -452,95 +457,101 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                    childAspectRatio: 1.72,
-                  ),
-                  itemCount: KitchenThemePreset.all.length,
-                  itemBuilder: (_, idx) {
-                    final preset = KitchenThemePreset.all[idx];
-                    final active = _themeId == preset.id;
-                    final unlocked = _entitlement.isThemeUnlocked(preset.id);
-                    return GestureDetector(
-                      onTap: () {
-                        if (unlocked) {
-                          setState(() => _themeId = preset.id);
-                        } else {
-                          showAppToast(context, '「${preset.name}」为 Tablekin Plus 主题，可前往预览或解锁');
-                          _openThemePlus();
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                        decoration: BoxDecoration(
-                          color: preset.paper,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: active ? preset.accent : AppColors.border,
-                            width: active ? 2.0 : 0.9,
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
+                Builder(
+                  builder: (_) {
+                    final showPlus = widget.showPlusOverride ?? AppConfig.enablePlusSubscription;
+                    final presets = showPlus ? KitchenThemePreset.all : KitchenThemePreset.freePresets;
+                    return GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 1.72,
+                      ),
+                      itemCount: presets.length,
+                      itemBuilder: (_, idx) {
+                        final preset = presets[idx];
+                        final active = _themeId == preset.id;
+                        final unlocked = _entitlement.isThemeUnlocked(preset.id);
+                        return GestureDetector(
+                          onTap: () {
+                            if (unlocked) {
+                              setState(() => _themeId = preset.id);
+                            } else {
+                              showAppToast(context, '「${preset.name}」为 Tablekin Plus 主题，可前往预览或解锁');
+                              _openThemePlus();
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                            decoration: BoxDecoration(
+                              color: preset.paper,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: active ? preset.accent : AppColors.border,
+                                width: active ? 2.0 : 0.9,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Container(
-                                  width: 15,
-                                  height: 15,
-                                  decoration: BoxDecoration(
-                                    color: preset.headerBg,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: preset.accent, width: 1.8),
-                                  ),
+                                Row(
+                                  children: [
+                                    Container(
+                                      width: 15,
+                                      height: 15,
+                                      decoration: BoxDecoration(
+                                        color: preset.headerBg,
+                                        shape: BoxShape.circle,
+                                        border: Border.all(color: preset.accent, width: 1.8),
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    if (active)
+                                      SmallTag(label: '已选', bg: preset.badgeBg, fg: preset.accent)
+                                    else if (preset.isPlus && !unlocked)
+                                      const SmallTag(
+                                        label: 'Plus',
+                                        icon: CupertinoIcons.lock_fill,
+                                        bg: AppColors.amberSoft,
+                                        fg: AppColors.amber,
+                                      )
+                                    else
+                                      SmallTag(
+                                        label: preset.isPlus ? 'Plus' : '免费',
+                                        bg: preset.badgeBg,
+                                        fg: preset.accent,
+                                      ),
+                                  ],
                                 ),
                                 const Spacer(),
-                                if (active)
-                                  SmallTag(label: '已选', bg: preset.badgeBg, fg: preset.accent)
-                                else if (preset.isPlus && !unlocked)
-                                  const SmallTag(
-                                    label: 'Plus',
-                                    icon: CupertinoIcons.lock_fill,
-                                    bg: AppColors.amberSoft,
-                                    fg: AppColors.amber,
-                                  )
-                                else
-                                  SmallTag(
-                                    label: preset.isPlus ? 'Plus' : '免费',
-                                    bg: preset.badgeBg,
-                                    fg: preset.accent,
+                                Text(
+                                  preset.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: active ? FontWeight.w700 : FontWeight.w600,
+                                    color: preset.ink,
                                   ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  preset.subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: preset.ink.withValues(alpha: 0.65),
+                                  ),
+                                ),
                               ],
                             ),
-                            const Spacer(),
-                            Text(
-                              preset.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: active ? FontWeight.w700 : FontWeight.w600,
-                                color: preset.ink,
-                              ),
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              preset.subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 10.5,
-                                color: preset.ink.withValues(alpha: 0.65),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                          ),
+                        );
+                      },
                     );
                   },
                 ),

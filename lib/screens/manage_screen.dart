@@ -315,23 +315,25 @@ class _ManageScreenState extends State<ManageScreen> {
                     padding: EdgeInsets.zero,
                     child: Column(
                       children: [
-                        _navRow(
-                          icon: CupertinoIcons.sparkles,
-                          title: 'AI 极速建菜',
-                          subtitle: '一句话批量建菜单 · 拍照/导图识菜 · 菜谱提取',
-                          highlight: true,
-                          onTap: () async {
-                            final changed = await pushCupertino(
-                              context,
-                              AiMenuWizardScreen(
-                                kitchenId: widget.kitchenId,
-                                kitchenName: kitchen?.name,
-                              ),
-                            );
-                            if (changed == true) _load();
-                          },
-                        ),
-                        const Divider(indent: 56),
+                        if (AppConfig.enableAiMenu) ...[
+                          _navRow(
+                            icon: CupertinoIcons.sparkles,
+                            title: 'AI 极速建菜',
+                            subtitle: '一句话批量建菜单 · 拍照/导图识菜 · 菜谱提取',
+                            highlight: true,
+                            onTap: () async {
+                              final changed = await pushCupertino(
+                                context,
+                                AiMenuWizardScreen(
+                                  kitchenId: widget.kitchenId,
+                                  kitchenName: kitchen?.name,
+                                ),
+                              );
+                              if (changed == true) _load();
+                            },
+                          ),
+                          const Divider(indent: 56),
+                        ],
                         _navRow(
                           icon: CupertinoIcons.book,
                           title: '菜品与分类',
@@ -435,7 +437,9 @@ class _ManageScreenState extends State<ManageScreen> {
                           _navRow(
                             icon: CupertinoIcons.paintbrush,
                             title: '小馆主题与氛围',
-                            subtitle: '当前：${KitchenThemePreset.byId(kitchen!.themeId).name} · 切换主题与 Plus 权益',
+                            subtitle: AppConfig.enablePlusSubscription
+                                ? '当前：${KitchenThemePreset.byId(kitchen!.themeId).name} · 切换主题与 Plus 权益'
+                                : '当前：${KitchenThemePreset.byId(kitchen!.themeId).name} · 预览并切换小馆菜单主题',
                             onTap: () async {
                               await pushCupertino(
                                 context,

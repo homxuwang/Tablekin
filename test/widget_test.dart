@@ -1035,7 +1035,7 @@ void main() {
         state: state,
         child: MaterialApp(
           theme: AppTheme.light,
-          home: const ThemePlusScreen(initialKitchenId: 1),
+          home: const ThemePlusScreen(initialKitchenId: 1, showPlusOverride: true),
         ),
       ),
     );
@@ -1068,7 +1068,7 @@ void main() {
         state: state,
         child: MaterialApp(
           theme: AppTheme.light,
-          home: const KitchenFormScreen(),
+          home: const KitchenFormScreen(showPlusOverride: true),
         ),
       ),
     );
@@ -1126,5 +1126,52 @@ void main() {
     final restored = AppState();
     await restored.init();
     expect(restored.skinId, AppSkinId.handDrawnSticker);
+  });
+
+  testWidgets('v1 App Store defaults hide AI menu and Plus paywall while keeping 3 free themes', (tester) async {
+    expect(AppConfig.enableAiMenu, false);
+    expect(AppConfig.enablePlusSubscription, false);
+    expect(AppConfig.productionApiBaseUrl, 'https://tablekin-api.tablekin-backend.workers.dev');
+
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+
+    // Default ThemePlusScreen hides Plus upsell & restore button
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const ThemePlusScreen(initialKitchenId: 1),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('小馆菜单主题'), findsOneWidget);
+    expect(find.text('复古小馆'), findsWidgets);
+    expect(find.text('恢复购买'), findsNothing);
+    expect(find.text('Tablekin Plus 权益说明'), findsNothing);
+    expect(find.text('治愈手帐风'), findsNothing);
+
+    // Default KitchenFormScreen shows only 3 free themes without Plus lock icon
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const KitchenFormScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('橄榄花园'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('小馆风格氛围（3 套主题）'), findsOneWidget);
+    expect(find.text('预览主题'), findsOneWidget);
+    expect(find.byIcon(CupertinoIcons.lock_fill), findsNothing);
   });
 }
