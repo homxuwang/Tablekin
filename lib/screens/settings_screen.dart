@@ -1,7 +1,6 @@
-import 'stats_screen.dart';
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../config/app_config.dart';
 import '../state/app_state.dart';
@@ -12,6 +11,7 @@ import '../widgets/sticker_art.dart';
 import 'auth_screen.dart';
 import 'food_memories_screen.dart';
 import 'friends_social_screen.dart';
+import 'stats_screen.dart';
 import 'theme_plus_screen.dart';
 
 class SettingsScreen extends StatefulWidget {

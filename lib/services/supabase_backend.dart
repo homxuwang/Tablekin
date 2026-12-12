@@ -698,8 +698,8 @@ class SupabaseKitchenBackend implements KitchenBackend {
     final unique = paths.where((p) => p.isNotEmpty).toSet().toList();
     if (unique.isEmpty) return {};
     try {
-      final signed = await client.storage.from('dish-images').createSignedUrls(unique, 3600);
-      return {for (final item in signed) item.path: item.signedUrl};
+      final signed = await client.storage.from('dish-images').createSignedUrlsResult(unique, 3600);
+      return {for (final item in signed.whereType<SignedUrlSuccess>()) item.path: item.signedUrl};
     } catch (_) {
       return {};
     }

@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Design tokens for Tablekin 2.0: Warm Swiss Editorial Minimalist iOS aesthetic.
 /// Sunlit warm alabaster canvas, pure white elevated cards, obsidian charcoal ink,

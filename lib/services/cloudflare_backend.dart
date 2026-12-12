@@ -338,7 +338,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'openStatus': openStatus,
       'bookingHours': bookingHours.trim(),
       'menuStyle': menuStyle,
-      if (inventoryMode != null) 'inventoryMode': inventoryMode,
+      'inventoryMode': ?inventoryMode,
       'isPublic': isPublic,
       'linkIngredients': linkIngredients,
       'nickname': nickname.trim(),
@@ -369,16 +369,16 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'name': name.trim(),
       'description': description.trim(),
       'isPublic': isPublic,
-      if (linkIngredients != null) 'linkIngredients': linkIngredients,
-      if (inventoryMode != null) 'inventoryMode': inventoryMode,
-      if (clearCover) 'clearCover': true else if (coverPath != null) 'coverPath': coverPath,
-      if (clearAvatar) 'clearAvatar': true else if (avatarPath != null) 'avatarPath': avatarPath,
-      if (themeId != null) 'themeId': themeId,
+      'linkIngredients': ?linkIngredients,
+      'inventoryMode': ?inventoryMode,
+      if (clearCover) 'clearCover': true else 'coverPath': ?coverPath,
+      if (clearAvatar) 'clearAvatar': true else 'avatarPath': ?avatarPath,
+      'themeId': ?themeId,
       if (story != null) 'story': story.trim(),
       if (chefBio != null) 'chefBio': chefBio.trim(),
-      if (openStatus != null) 'openStatus': openStatus,
+      'openStatus': ?openStatus,
       if (bookingHours != null) 'bookingHours': bookingHours.trim(),
-      if (menuStyle != null) 'menuStyle': menuStyle,
+      'menuStyle': ?menuStyle,
     });
     return _parseKitchen(Map<String, dynamic>.from(data['kitchen'] as Map));
   }
@@ -443,8 +443,8 @@ class CloudflareKitchenBackend implements KitchenBackend {
     final data = await _request('POST', '/api/kitchens/$kitchenId/invites', body: {
       'role': role,
       if (label.trim().isNotEmpty) 'label': label.trim(),
-      if (expiresInDays != null) 'expiresInDays': expiresInDays,
-      if (maxUses != null) 'maxUses': maxUses,
+      'expiresInDays': ?expiresInDays,
+      'maxUses': ?maxUses,
     });
     return KitchenInviteLink.fromJson(Map<String, dynamic>.from(data['invite'] as Map));
   }
@@ -536,7 +536,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
   Future<Category> updateCategory(int categoryId, {String? name, bool? isPublic}) async {
     final data = await _request('PATCH', '/api/categories/$categoryId', body: {
       if (name != null) 'name': name.trim(),
-      if (isPublic != null) 'isPublic': isPublic,
+      'isPublic': ?isPublic,
     });
     return Category.fromJson(Map<String, dynamic>.from(data['category'] as Map));
   }
@@ -655,16 +655,16 @@ class CloudflareKitchenBackend implements KitchenBackend {
     bool? isSignature,
   }) async {
     final data = await _request('PATCH', '/api/dishes/$dishId', body: {
-      if (clearCategory) 'clearCategory': true else if (categoryId != null) 'categoryId': categoryId,
+      if (clearCategory) 'clearCategory': true else 'categoryId': ?categoryId,
       if (name != null) 'name': name.trim(),
       if (description != null) 'description': description.trim(),
       if (recipe != null) 'recipe': recipe.trim(),
-      if (imagePaths != null) 'imagePaths': imagePaths,
-      if (tags != null) 'tags': tags,
-      if (isPublic != null) 'isPublic': isPublic,
-      if (isRecipePublic != null) 'isRecipePublic': isRecipePublic,
-      if (isAvailable != null) 'isAvailable': isAvailable,
-      if (isSignature != null) 'isSignature': isSignature,
+      'imagePaths': ?imagePaths,
+      'tags': ?tags,
+      'isPublic': ?isPublic,
+      'isRecipePublic': ?isRecipePublic,
+      'isAvailable': ?isAvailable,
+      'isSignature': ?isSignature,
     });
     return Dish.fromJson(Map<String, dynamic>.from(data['dish'] as Map));
   }
@@ -794,9 +794,9 @@ class CloudflareKitchenBackend implements KitchenBackend {
     final data = await _request('POST', '/api/ingredients/$ingredientId/stock', body: {
       'mode': mode,
       'value': value,
-      if (expectedStock != null) 'expectedStock': expectedStock,
+      'expectedStock': ?expectedStock,
       'reason': reason.trim(),
-      if (requestId != null) 'requestId': requestId,
+      'requestId': ?requestId,
     });
     return (data['balance'] as num?)?.toDouble() ?? 0;
   }
@@ -1027,7 +1027,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
   @override
   Future<void> markNotificationsRead({List<int>? ids}) async {
     await _request('POST', '/api/notifications/read', body: {
-      if (ids != null) 'ids': ids,
+      'ids': ?ids,
     });
   }
 
@@ -1266,7 +1266,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
     final data = await _request(
       'POST',
       '/api/kitchens/$kitchenId/shopping-list/generate',
-      body: {if (orderIds != null) 'orderIds': orderIds},
+      body: {'orderIds': ?orderIds},
     );
     return _parseShoppingBundle(data);
   }
@@ -1282,10 +1282,10 @@ class CloudflareKitchenBackend implements KitchenBackend {
   }) async {
     final data = await _request('POST', '/api/kitchens/$kitchenId/shopping-list/items', body: {
       'name': name.trim(),
-      if (amount != null) 'amount': amount,
+      'amount': ?amount,
       'unit': unit.trim(),
       'note': note.trim(),
-      if (ingredientId != null) 'ingredientId': ingredientId,
+      'ingredientId': ?ingredientId,
     });
     return ShoppingListItem.fromJson(Map<String, dynamic>.from(data['item'] as Map));
   }
@@ -1300,8 +1300,8 @@ class CloudflareKitchenBackend implements KitchenBackend {
     bool restock = false,
   }) async {
     final data = await _request('PATCH', '/api/shopping-list/items/$itemId', body: {
-      if (checked != null) 'checked': checked,
-      if (amount != null) 'amount': amount,
+      'checked': ?checked,
+      'amount': ?amount,
       if (unit != null) 'unit': unit.trim(),
       if (note != null) 'note': note.trim(),
       if (restock) 'restock': true,
@@ -1380,8 +1380,8 @@ class CloudflareKitchenBackend implements KitchenBackend {
     String detail = '',
   }) async {
     await _request('POST', '/api/users/report', body: {
-      if (targetUserId != null) 'targetUserId': targetUserId,
-      if (kitchenId != null) 'kitchenId': kitchenId,
+      'targetUserId': ?targetUserId,
+      'kitchenId': ?kitchenId,
       'reason': reason.trim(),
       'detail': detail.trim(),
     });
@@ -1426,10 +1426,10 @@ class CloudflareKitchenBackend implements KitchenBackend {
     String requesterName = '',
   }) async {
     final data = await _request('POST', '/api/kitchens/$kitchenId/wishes', body: {
-      if (dishId != null) 'dishId': dishId,
+      'dishId': ?dishId,
       'dishName': dishName.trim(),
       'note': note.trim(),
-      if (preferredDate != null) 'preferredDate': preferredDate,
+      'preferredDate': ?preferredDate,
       if (requesterName.trim().isNotEmpty) 'requesterName': requesterName.trim(),
     });
     return DishWish.fromJson(Map<String, dynamic>.from(data['wish'] as Map));
@@ -1450,8 +1450,8 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'reply': reply.trim(),
       'convertToDish': convertToDish,
       'convertToReservation': convertToReservation,
-      if (orderDate != null) 'orderDate': orderDate,
-      if (mealTimeStart != null) 'mealTimeStart': mealTimeStart,
+      'orderDate': ?orderDate,
+      'mealTimeStart': ?mealTimeStart,
     });
     return DishWish.fromJson(Map<String, dynamic>.from(data['wish'] as Map));
   }
@@ -1593,7 +1593,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
     String note = '',
   }) async {
     final data = await _request('POST', '/api/meal-events/$eventId/candidates', body: {
-      if (dishId != null) 'dishId': dishId,
+      'dishId': ?dishId,
       'dishName': dishName.trim(),
       'note': note.trim(),
     });
@@ -1712,7 +1712,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'story': story.trim(),
       'mood': mood.trim(),
       'memoryDate': memoryDate,
-      if (kitchenId != null) 'kitchenId': kitchenId,
+      'kitchenId': ?kitchenId,
       'visibility': visibility,
       'dishes': dishes.map((d) => d.toCreateJson()).toList(),
       'participants': participants.map((p) => p.toCreateJson()).toList(),
@@ -1774,8 +1774,8 @@ class CloudflareKitchenBackend implements KitchenBackend {
       if (title != null) 'title': title.trim(),
       if (story != null) 'story': story.trim(),
       if (mood != null) 'mood': mood.trim(),
-      if (memoryDate != null) 'memoryDate': memoryDate,
-      if (visibility != null) 'visibility': visibility,
+      'memoryDate': ?memoryDate,
+      'visibility': ?visibility,
     });
     return MealMemory.fromJson(Map<String, dynamic>.from(data['memory'] as Map));
   }
@@ -1795,7 +1795,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
     final data = await _request('POST', '/api/memories/$memoryId/photos', body: {
       'imagePath': imagePath,
       'caption': caption.trim(),
-      if (dishId != null) 'dishId': dishId,
+      'dishId': ?dishId,
     });
     return MemoryPhoto.fromJson(Map<String, dynamic>.from(data['photo'] as Map));
   }

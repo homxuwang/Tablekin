@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -105,6 +105,7 @@ class _PrepShoppingScreenState extends State<PrepShoppingScreen> {
     if (picked == null || picked == kitchen.inventoryMode || !mounted) return;
     try {
       await AppStateScope.read(context).backend.updateKitchenInventoryMode(widget.kitchenId, picked);
+      if (!mounted) return;
       AppStateScope.read(context).bumpDataVersion();
       await _load();
       if (mounted) showAppToast(context, '已切换库存模式');

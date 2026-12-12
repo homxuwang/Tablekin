@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../config/app_config.dart';
 import '../models/models.dart';
@@ -334,10 +334,9 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
                     shrinkWrap: true,
                     physics: const NeverScrollableScrollPhysics(),
                     itemCount: _dishes.length,
-                    onReorder: (oldIndex, newIndex) {
+                    onReorderItem: (oldIndex, newIndex) {
                       HapticFeedback.lightImpact();
                       setState(() {
-                        if (newIndex > oldIndex) newIndex -= 1;
                         final item = _dishes.removeAt(oldIndex);
                         _dishes.insert(newIndex, item);
                       });
@@ -437,10 +436,9 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: _categories.length,
-                  onReorder: (oldIndex, newIndex) {
+                  onReorderItem: (oldIndex, newIndex) {
                     HapticFeedback.lightImpact();
                     setState(() {
-                      if (newIndex > oldIndex) newIndex -= 1;
                       final item = _categories.removeAt(oldIndex);
                       _categories.insert(newIndex, item);
                     });

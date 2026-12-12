@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'screens/join_kitchen_screen.dart';
 import 'utils/invite_links.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'screens/root_shell.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';

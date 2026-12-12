@@ -1,5 +1,5 @@
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
@@ -95,6 +95,7 @@ class _FriendsSocialScreenState extends State<FriendsSocialScreen> {
   Future<void> _respondFriend(FriendRecord req, bool accept) async {
     try {
       await AppStateScope.read(context).backend.respondFriendRequest(req.id, accept: accept);
+      if (!mounted) return;
       AppStateScope.read(context).bumpDataVersion();
       await _load();
       if (mounted) showAppToast(context, accept ? '已通过 ${req.displayName} 的好友申请' : '已忽略申请');
@@ -353,6 +354,7 @@ class _FriendsSocialScreenState extends State<FriendsSocialScreen> {
             status: status,
             note: status == 'accepted' ? '太期待了，一定准时赴约！' : '这次刚好有事，改天再约～',
           );
+      if (!mounted) return;
       AppStateScope.read(context).bumpDataVersion();
       await _load();
       if (mounted) {
