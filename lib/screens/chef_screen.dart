@@ -205,7 +205,8 @@ class _ChefScreenState extends State<ChefScreen> {
   @override
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
-    final todoKitchens = _kitchens.where((k) {
+    final managed = _kitchens.where((k) => k.canManage).toList();
+    final todoKitchens = managed.where((k) {
       if (!k.canManage) return false;
       final b = _badges[k.id];
       return b != null && (b.pending > 0 || b.alerts > 0);
@@ -321,10 +322,13 @@ class _ChefScreenState extends State<ChefScreen> {
                 ),
               ],
 
-              const SectionHeader(title: '我的厨房'),
+              SectionHeader(
+                title: '我的厨房',
+                trailing: Text('${managed.length} 家', style: TextStyle(color: context.skin.mutedInkColor)),
+              ),
               if (_loading)
                 const KitchenCardSkeleton(count: 2)
-              else if (_kitchens.isEmpty)
+              else if (managed.isEmpty)
                 EmptyStateView(
                   icon: CupertinoIcons.house,
                   title: '还没有厨房',
@@ -338,7 +342,7 @@ class _ChefScreenState extends State<ChefScreen> {
                   ),
                 )
               else
-                ..._kitchens.map((k) {
+                ...[...todoKitchens, ...managed.where((k) => !todoKitchens.contains(k))].map((k) {
                   final count = _dishCounts[k.id] ?? 0;
                   final coverUrl = k.coverPath != null ? _coverUrls[k.coverPath!] : null;
                   final uploading = _uploadingKitchenId == k.id;

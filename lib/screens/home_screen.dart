@@ -81,7 +81,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ...visitBundle.friendKitchens,
           ...visitBundle.joinedKitchens,
         ];
-        displayList = socialFirst.isNotEmpty ? socialFirst : visitBundle.myKitchens;
+        displayList = socialFirst.isNotEmpty
+            ? {for (final kitchen in socialFirst) kitchen.id: kitchen}.values.toList()
+            : visitBundle.myKitchens;
       }
 
       List<SocialFeedEvent> feed = const [];
@@ -202,16 +204,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    _headerActionButton(
-                      icon: CupertinoIcons.ticket,
-                      semanticLabel: '输入邀请码加入厨房',
-                      isDark: isDark,
-                      onTap: () async {
-                        await pushCupertino(context, const JoinKitchenScreen());
-                        _load();
-                      },
-                    ),
-                    const SizedBox(width: 4),
                     Stack(
                       clipBehavior: Clip.none,
                       children: [
@@ -270,6 +262,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         const SizedBox(width: 10),
                         Text(
                           '搜索菜品、标签或厨房',
+                          key: const ValueKey('home.search'),
                           style: TextStyle(fontSize: 14.5, color: skin.mutedInkColor),
                         ),
                       ],
@@ -279,13 +272,22 @@ class _HomeScreenState extends State<HomeScreen> {
 
               const SizedBox(height: 12),
 
-              // 3. Single airy horizontal quick-pill row (unified neutral palette, subtle dot only)
+              // Keep repeat ordering ahead of discovery actions.
               SizedBox(
                 height: 36,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   clipBehavior: Clip.none,
                   children: [
+                    if (_lastKitchen != null) ...[
+                      _quickPill(
+                        icon: CupertinoIcons.clock,
+                        label: '再点 · ${_lastKitchen!.name}',
+                        isDark: isDark,
+                        onTap: () => pushCupertino(context, MenuScreen(kitchenId: _lastKitchen!.id)),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                     _quickPill(
                       icon: CupertinoIcons.person_3_fill,
                       label: '多人饭局',
@@ -298,6 +300,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(width: 8),
                     _quickPill(
+                      icon: CupertinoIcons.ticket,
+                      label: '加入厨房',
+                      isDark: isDark,
+                      onTap: () async {
+                        await pushCupertino(context, const JoinKitchenScreen());
+                        if (mounted) _load();
+                      },
+                    ),
+                    if (_pendingInvitations.isNotEmpty) const SizedBox(width: 8),
+                    if (_pendingInvitations.isNotEmpty) _quickPill(
                       icon: CupertinoIcons.envelope_open,
                       label: '请客函',
                       showDot: _pendingInvitations.isNotEmpty,
@@ -312,15 +324,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         _load();
                       },
                     ),
-                    if (_lastKitchen != null) ...[
-                      const SizedBox(width: 8),
-                      _quickPill(
-                        icon: CupertinoIcons.clock,
-                        label: '上次 · ${_lastKitchen!.name}',
-                        isDark: isDark,
-                        onTap: () => pushCupertino(context, MenuScreen(kitchenId: _lastKitchen!.id)),
-                      ),
-                    ],
+
                   ],
                 ),
               ),
@@ -332,13 +336,26 @@ class _HomeScreenState extends State<HomeScreen> {
 
               // 4. Compact horizontal live status strip (unified monochrome + single accent dot)
               if (hasLiveItems) ...[
-                const SizedBox(height: 14),
+                const SectionHeader(
+                  key: ValueKey('home.live'),
+                  title: '餐桌动态',
+                  padding: EdgeInsets.fromLTRB(2, 16, 2, 8),
+                ),
                 SizedBox(
                   height: 78,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
                     clipBehavior: Clip.none,
                     children: [
+                      for (final o in _ongoingOrders)
+                        _liveStripCard(
+                          isDark: isDark,
+                          urgent: true,
+                          badgeText: o.statusInfo.text,
+                          title: o.kitchenName.isEmpty ? '进行中的点单' : o.kitchenName,
+                          subtitle: '${o.dishesSummary} · ${o.totalPortions}份',
+                          onTap: () => pushCupertino(context, OrderDetailScreen(orderId: o.id)),
+                        ),
                       for (final inv in _pendingInvitations)
                         _liveStripCard(
                           isDark: isDark,
@@ -353,15 +370,6 @@ class _HomeScreenState extends State<HomeScreen> {
                             );
                             _load();
                           },
-                        ),
-                      for (final o in _ongoingOrders)
-                        _liveStripCard(
-                          isDark: isDark,
-                          urgent: true,
-                          badgeText: o.statusInfo.text,
-                          title: o.kitchenName.isEmpty ? '进行中的点单' : o.kitchenName,
-                          subtitle: '${o.dishesSummary} · ${o.totalPortions}份',
-                          onTap: () => pushCupertino(context, OrderDetailScreen(orderId: o.id)),
                         ),
                       for (final ev in _activeMealEvents)
                         _liveStripCard(
@@ -388,7 +396,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        AppConfig.enablePublicKitchens ? '今天开饭的厨房' : '亲友的厨房',
+                        AppConfig.enablePublicKitchens ? '今天开饭的厨房'
+                            : (_visibleKitchens.isNotEmpty && _visibleKitchens.every((k) => k.isOwner)
+                                ? '我的厨房' : '亲友的厨房'),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -431,7 +441,10 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(height: 10),
                       GhostPillButton(
                         label: '新建我的厨房',
-                        onPressed: () => state.setTab(1),
+                        onPressed: () async {
+                          await pushCupertino(context, const KitchenFormScreen());
+                          if (mounted) _load();
+                        },
                       ),
                     ],
                   ),
