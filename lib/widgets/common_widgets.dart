@@ -1431,7 +1431,7 @@ Future<DishRating?> showDishRatingSheet(
   );
 }
 
-/// Retro-bistro operating status pill: 今日营业 / 接受预约 / 暂时打烊.
+/// Retro-bistro operating status pill: 今日营业 / 仅接受预约 / 暂时打烊.
 class OpenStatusBadge extends StatelessWidget {
   final String status; // open | reservation | closed
   final bool onDark;
@@ -1448,7 +1448,7 @@ class OpenStatusBadge extends StatelessWidget {
 
     switch (status) {
       case 'reservation':
-        label = '接受预约';
+        label = '仅接受预约';
         dotColor = skin.accentColor;
         bg = onDark ? skin.surfaceColor.withValues(alpha: 0.96) : skin.surfaceSoftColor;
         fg = skin.inkColor;

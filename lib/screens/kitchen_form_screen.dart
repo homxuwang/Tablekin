@@ -378,7 +378,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                       ),
                       'reservation': Padding(
                         padding: EdgeInsets.symmetric(vertical: 6),
-                        child: Text('接受预约', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        child: Text('仅接受预约', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                       ),
                       'closed': Padding(
                         padding: EdgeInsets.symmetric(vertical: 6),

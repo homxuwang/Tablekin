@@ -3319,6 +3319,10 @@ async function createOrderInternal(
     return { ok: false, error: 'kitchen_closed', status: 400 };
   }
 
+  if (!params.isManager && kitchen.open_status === 'reservation' && params.mealTimeType === 'asap') {
+    return { ok: false, error: 'reservation_time_required', status: 400 };
+  }
+
   // Server-authoritative dish validation (belonging to kitchen, available, visible to diner)
   const dishIds = Array.from(new Set(cleanItems.map((i) => Number(i.dishId))));
   const dishRows = await env.DB.prepare(

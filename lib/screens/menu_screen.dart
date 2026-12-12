@@ -758,6 +758,7 @@ class _MenuScreenState extends State<MenuScreen> {
                             dishes: _dishes,
                             ingredients: _ingredients,
                             recipes: _recipes,
+                            reservationOnly: !canManage && _kitchen?.isReservationOnly == true,
                             linkIngredients: _kitchen?.isExactMode ?? true,
                           ),
                         );

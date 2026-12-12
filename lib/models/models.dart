@@ -80,7 +80,7 @@ class Kitchen {
   String get openStatusText {
     switch (openStatus) {
       case 'reservation':
-        return '接受预约';
+        return '仅接受预约';
       case 'closed':
         return '暂时打烊';
       default:

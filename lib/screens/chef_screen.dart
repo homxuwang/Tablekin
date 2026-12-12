@@ -144,7 +144,7 @@ class _ChefScreenState extends State<ChefScreen> {
           ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(ctx, 'reservation'),
-            child: const Text('接受预约（提前约好时间做）'),
+            child: const Text('仅接受预约（提前约好时间做）'),
           ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(ctx, 'closed'),
@@ -165,7 +165,7 @@ class _ChefScreenState extends State<ChefScreen> {
           );
       await _load();
       if (mounted) {
-        final label = picked == 'closed' ? '暂时打烊' : (picked == 'reservation' ? '接受预约' : '今日营业');
+        final label = picked == 'closed' ? '暂时打烊' : (picked == 'reservation' ? '仅接受预约' : '今日营业');
         showAppToast(context, '已切换为「$label」');
       }
     } catch (e) {

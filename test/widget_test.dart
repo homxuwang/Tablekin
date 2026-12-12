@@ -438,7 +438,7 @@ void main() {
       );
       expect(created.themeId, 'olive_garden');
       expect(created.openStatus, 'reservation');
-      expect(created.openStatusText, '接受预约');
+      expect(created.openStatusText, '仅接受预约');
       expect(created.menuStyle, 'card');
       expect(KitchenThemePreset.byId(created.themeId).name, '橄榄花园');
 

@@ -16,6 +16,7 @@ class CartScreen extends StatefulWidget {
   final List<Dish> dishes;
   final List<Ingredient> ingredients;
   final List<DishIngredient> recipes;
+  final bool reservationOnly;
   final bool linkIngredients;
 
   const CartScreen({
@@ -25,6 +26,7 @@ class CartScreen extends StatefulWidget {
     required this.dishes,
     required this.ingredients,
     required this.recipes,
+    this.reservationOnly = false,
     this.linkIngredients = true,
   });
 
@@ -46,6 +48,7 @@ class _CartScreenState extends State<CartScreen> {
   @override
   void initState() {
     super.initState();
+    if (widget.reservationOnly) _mealType = 'point';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final state = AppStateScope.read(context);
       _nameCtrl.text = state.dinerName.isNotEmpty
@@ -399,7 +402,7 @@ class _CartScreenState extends State<CartScreen> {
                             Wrap(
                               spacing: 8,
                               children: [
-                                if (_isToday) _modeChip('尽快', 'asap'),
+                                if (_isToday && !widget.reservationOnly) _modeChip('尽快', 'asap'),
                                 _modeChip('定个时间点', 'point'),
                                 _modeChip('定个时间段', 'range'),
                               ],

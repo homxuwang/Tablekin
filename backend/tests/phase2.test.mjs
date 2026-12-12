@@ -147,6 +147,15 @@ test('Phase 2 private bistro profile, operating status enforcement, signature di
   assert.equal(h5Menu.json.kitchen.open_status, 'reservation');
   assert.equal(h5Menu.json.dishes[0].is_signature, true);
 
+  assert.ok(!landing.text.includes('<option value="asap">'));
+  for (const [path, token] of [['/api/orders', guest.token], ['/h5/api/orders', h5Sess.token]]) {
+    const asap = await api(path, {
+      method: 'POST', token,
+      body: { kitchenId: kitchen.id, items: [{dishId: h5Menu.json.dishes[0].id, quantity: 1}], mealTimeType: 'asap' },
+    });
+    assert.equal(asap.json.error, 'reservation_time_required');
+  }
+
   // Guest cannot toggle kitchen operating status (403)
   const guestStatus = await api(`/api/kitchens/${kitchen.id}/status`, {
     method: 'PATCH',

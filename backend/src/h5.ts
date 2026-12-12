@@ -97,7 +97,7 @@ export function renderH5OrderPage(params: {
   const safeHours = escapeHtml(params.bookingHours ?? '');
   const openStatus = params.openStatus ?? 'open';
   const statusLabel =
-    openStatus === 'closed' ? '暂时打烊' : openStatus === 'reservation' ? '接受预约' : '今日营业';
+    openStatus === 'closed' ? '暂时打烊' : openStatus === 'reservation' ? '仅接受预约' : '今日营业';
   const safeCover = params.coverUrl ? escapeHtml(params.coverUrl) : '';
   const jsCode = JSON.stringify(params.inviteCode);
   const jsClosed = openStatus === 'closed' ? 'true' : 'false';
@@ -201,7 +201,7 @@ export function renderH5OrderPage(params: {
       <input id="orderDateInput" type="date" />
       <label>就餐时间</label>
       <select id="mealTypeInput" onchange="toggleTimeInput()">
-        <option value="asap">尽快开饭（仅今日）</option>
+        ${openStatus === 'reservation' ? '' : '<option value="asap">尽快开饭（仅今日）</option>'}
         <option value="point">指定时间</option>
       </select>
       <div id="timePointWrap" style="display:none;">
@@ -367,8 +367,17 @@ export function renderH5OrderPage(params: {
       });
       document.getElementById('dinerNameInput').value = localStorage.getItem(NAME_KEY) || '';
       const dateInput = document.getElementById('orderDateInput');
+      const syncTime = () => {
+        const select = document.getElementById('mealTypeInput');
+        const asap = select.querySelector('option[value="asap"]');
+        if (asap) asap.disabled = dateInput.value !== todayStr();
+        if (!asap || asap.disabled) select.value = 'point';
+        toggleTimeInput();
+      };
+      dateInput.onchange = syncTime;
       dateInput.min = todayStr();
       if (!dateInput.value) dateInput.value = todayStr();
+      syncTime();
       document.getElementById('checkoutModal').classList.add('open');
     }
 

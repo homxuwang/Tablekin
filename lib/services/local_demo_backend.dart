@@ -1804,6 +1804,10 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     if (items.isEmpty) throw Exception('order_items_required');
     final kitchen = _kitchens.where((k) => k.id == kitchenId).firstOrNull;
     if (kitchen == null) throw Exception('kitchen_not_found');
+    if (!kitchen.canManage && kitchen.isClosed) throw Exception('kitchen_closed');
+    if (!kitchen.canManage && kitchen.isReservationOnly && mealTimeType == 'asap') {
+      throw Exception('reservation_time_required');
+    }
     final err = validateMealSchedule(
       orderDate: orderDate,
       mealTimeType: mealTimeType,
