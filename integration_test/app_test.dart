@@ -30,16 +30,12 @@ Future<void> _pumpAndWait(WidgetTester tester, {int millis = 350}) async {
 }
 
 Future<void> _scrollUpAndTap(WidgetTester tester, Finder target, {Finder? scrollable}) async {
-  if (target.evaluate().isNotEmpty) {
-    final center = tester.getCenter(target.first);
-    if (center.dy > 700) {
-      await tester.drag(scrollable ?? find.byType(Scrollable).first, const Offset(0, -340));
-      await _pumpAndWait(tester, millis: 200);
-    }
-  } else {
-    await tester.drag(scrollable ?? find.byType(Scrollable).first, const Offset(0, -340));
-    await _pumpAndWait(tester, millis: 200);
+  for (var i = 0; i < 10 && target.evaluate().isEmpty; i++) {
+    await tester.drag(scrollable ?? find.byType(ListView).first, const Offset(0, -280));
+    await _pumpAndWait(tester, millis: 150);
   }
+  await tester.ensureVisible(target.first);
+  await _pumpAndWait(tester);
   await tester.tap(target.first);
   await _pumpAndWait(tester);
 }
@@ -70,13 +66,13 @@ void main() {
     // 1. HomeScreen verification (red-dot new dish badge + global stats) & SearchScreen flow
     // ------------------------------------------------------------------
     expect(find.text('今天想吃点什么'), findsOneWidget);
-    expect(find.text('进行中的点单'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home.live')), findsOneWidget);
     expect(find.text('阿明的小灶'), findsWidgets);
-    expect(find.text('上新 1'), findsWidgets);
+    expect(find.textContaining('上新'), findsWidgets);
 
-    // Open Global StatsScreen from Home header
-    await tester.tap(find.byIcon(CupertinoIcons.chart_bar).first);
+    await tester.tap(find.text('我的'));
     await _pumpAndWait(tester);
+    await _scrollUpAndTap(tester, find.text('厨房统计'));
     expect(find.byType(StatsScreen), findsOneWidget);
     expect(find.text('全厨房均分'), findsOneWidget);
     await tester.tap(find.text('全部菜品'));
@@ -84,8 +80,11 @@ void main() {
     expect(find.text('秘制红烧排骨'), findsWidgets);
     await _goBack(tester);
 
+    await tester.tap(find.text('点菜'));
+    await _pumpAndWait(tester);
+
     // Open SearchScreen via borderless search bar
-    await tester.tap(find.text('搜索菜品、标签或厨房'));
+    await tester.tap(find.byKey(const ValueKey('home.search')));
     await _pumpAndWait(tester);
     await tester.enterText(find.byType(CupertinoSearchTextField), '牛肉');
     await _pumpAndWait(tester, millis: 500);
@@ -134,7 +133,7 @@ void main() {
     // CartScreen: switch meal time to '定个时间点' and submit order
     expect(find.text('点菜清单'), findsOneWidget);
     await _scrollUpAndTap(tester, find.text('定个时间点'), scrollable: find.byType(ListView).last);
-    await tester.tap(find.text('发送点单'));
+    await _scrollUpAndTap(tester, find.text('发送点单'));
     await _pumpAndWait(tester, millis: 500);
 
     // Lands on OrderDetailScreen
@@ -178,32 +177,30 @@ void main() {
     expect(find.text('添加封面'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '周末炭火小馆');
     await _scrollUpAndTap(tester, find.text('创建厨房'), scrollable: find.byType(ListView).last);
-    expect(find.text('周末炭火小馆'), findsOneWidget);
+    expect(find.text('添加第一道菜'), findsOneWidget);
+    await tester.tap(find.text('稍后再说'));
+    await _pumpAndWait(tester);
+    expect((await state.backend.fetchMyKitchens()).any((k) => k.name == '周末炭火小馆'), isTrue);
 
     // ------------------------------------------------------------------
     // 4. Two-Level ManageScreen -> Dishes & Categories -> Ingredients -> Members -> Profile
     // ------------------------------------------------------------------
-    // '我的私房小厨' is the first member kitchen card
+    // The kitchen with a pending order is listed first.
     await tester.tap(find.text('管理').first);
     await _pumpAndWait(tester);
     expect(find.byType(ManageScreen), findsOneWidget);
     expect(find.text('更换封面'), findsOneWidget);
     expect(find.text('菜品与分类'), findsOneWidget);
     expect(find.text('家里食材'), findsOneWidget);
-    expect(find.text('菜单与食材关联'), findsOneWidget);
-    expect(find.text('成员与邀请'), findsOneWidget);
-    expect(find.text('资料与可见性'), findsOneWidget);
-
-    // Toggle '菜单与食材关联' off and back on
-    await tester.tap(find.byType(CupertinoSwitch).first);
-    await _pumpAndWait(tester, millis: 300);
-    expect((await state.backend.fetchKitchen(1))?.linkIngredients, false);
-    await tester.tap(find.byType(CupertinoSwitch).first);
-    await _pumpAndWait(tester, millis: 300);
-    expect((await state.backend.fetchKitchen(1))?.linkIngredients, true);
+    for (final mode in ['light', 'exact']) {
+      await _scrollUpAndTap(tester, find.text('库存管理模式'));
+      await tester.tap(find.textContaining(mode == 'light' ? '轻量模式 ·' : '精确模式 ·').last);
+      await _pumpAndWait(tester);
+      expect((await state.backend.fetchKitchen(1))?.inventoryMode, mode);
+    }
 
     // Level-2: Dishes & Categories screen (both segments + dish recipe authoring + add category)
-    await tester.tap(find.text('菜品与分类'));
+    await _scrollUpAndTap(tester, find.text('菜品与分类'));
     await _pumpAndWait(tester);
     expect(find.byType(DishesManageScreen), findsOneWidget);
     expect(find.text('秘制红烧排骨'), findsOneWidget);
@@ -215,7 +212,7 @@ void main() {
     expect(find.text('做法步骤'), findsOneWidget);
     expect(find.text('+ 添加一步'), findsOneWidget);
     expect(find.text('公开做法'), findsOneWidget);
-    await tester.tap(find.text('+ 添加一步'));
+    await _scrollUpAndTap(tester, find.text('+ 添加一步'));
     await _pumpAndWait(tester, millis: 200);
     await _goBack(tester);
 
@@ -236,21 +233,23 @@ void main() {
     // Level-2: Kitchen Profile & Visibility screen
     await _scrollUpAndTap(tester, find.text('资料与可见性'));
     expect(find.byType(KitchenFormScreen), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -2500));
+    await _pumpAndWait(tester);
     expect(find.text('共享范围'), findsOneWidget);
-    expect(find.text('菜单与食材关联'), findsOneWidget);
+    expect(find.text('库存与备菜模式'), findsOneWidget);
     await _goBack(tester);
 
     // Level-2: Kitchen Stats screen
     await tester.drag(find.byType(ListView).first, const Offset(0, 300));
     await _pumpAndWait(tester, millis: 200);
-    await tester.tap(find.text('菜品与评分统计'));
+    await _scrollUpAndTap(tester, find.text('菜品与评分统计'));
     await _pumpAndWait(tester);
     expect(find.byType(StatsScreen), findsOneWidget);
     expect(find.text('综合均分'), findsOneWidget);
     await _goBack(tester);
 
     // Level-2: Ingredients screen (verify expiry alert + restock)
-    await tester.tap(find.text('家里食材'));
+    await _scrollUpAndTap(tester, find.text('家里食材'));
     await _pumpAndWait(tester);
     expect(find.byType(IngredientsScreen), findsOneWidget);
     expect(find.text('食材已过期 · 1 种'), findsOneWidget);
@@ -277,12 +276,12 @@ void main() {
     expect(find.text('阿明 点的'), findsOneWidget);
 
     // Ack order
-    await tester.tap(find.text('已看'));
+    await _scrollUpAndTap(tester, find.text('已看'));
     await _pumpAndWait(tester, millis: 400);
     expect(find.text('已看'), findsOneWidget);
 
     // Accept order (deducts 350g 猪肋排 from 1000g -> 650g)
-    await tester.tap(find.text('开始做'));
+    await _scrollUpAndTap(tester, find.text('开始做'));
     await _pumpAndWait(tester, millis: 400);
     expect(find.text('正在做'), findsOneWidget);
     final ingsAfterAccept = await state.backend.fetchIngredients(1);
@@ -290,7 +289,7 @@ void main() {
     expect(ribsAfter.stock, 650);
 
     // Mark done
-    await tester.tap(find.text('已做好'));
+    await _scrollUpAndTap(tester, find.text('已做好'));
     await _pumpAndWait(tester, millis: 400);
     expect(find.text('已做好'), findsOneWidget);
 
@@ -303,7 +302,7 @@ void main() {
     expect(find.text('打分'), findsWidgets);
     await tester.tap(find.text('打分').first);
     await _pumpAndWait(tester);
-    await tester.tap(find.text('提交评分'));
+    await _scrollUpAndTap(tester, find.text('提交评分'));
     await _pumpAndWait(tester, millis: 400);
     await _goBack(tester);
 
@@ -314,11 +313,11 @@ void main() {
     await _pumpAndWait(tester);
 
     // Scroll back to top of HomeScreen so header buttons are cleanly reachable
-    await tester.drag(find.byType(ListView).first, const Offset(0, 400));
+    await tester.drag(find.byType(ListView).first, const Offset(0, 2000));
     await _pumpAndWait(tester, millis: 200);
 
     // Join kitchen by invite code
-    await tester.tap(find.byIcon(CupertinoIcons.ticket).first);
+    await _scrollUpAndTap(tester, find.text('加入厨房'));
     await _pumpAndWait(tester);
     expect(find.byType(JoinKitchenScreen), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'MING2026');
@@ -328,20 +327,27 @@ void main() {
     await _goBack(tester);
 
     // SettingsScreen: verify privacy/account-deletion compliance, red-dot switch & simulate friend order
-    await tester.tap(find.byIcon(CupertinoIcons.person).first);
+    await tester.tap(find.text('我的'));
     await _pumpAndWait(tester);
     expect(find.byType(SettingsScreen), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -800));
+    await _pumpAndWait(tester);
     expect(find.text('菜单上新红点提示'), findsOneWidget);
     expect(find.text('隐私政策'), findsOneWidget);
     expect(find.text('注销账号'), findsOneWidget);
-    await tester.tap(find.byType(CupertinoSwitch).first);
+    await _scrollUpAndTap(tester, find.byType(CupertinoSwitch).first);
     await _pumpAndWait(tester, millis: 200);
     expect(state.showMenuUpdateBadges, false);
-    await tester.tap(find.byType(CupertinoSwitch).first);
+    await _scrollUpAndTap(tester, find.byType(CupertinoSwitch).first);
     await _pumpAndWait(tester, millis: 200);
     expect(state.showMenuUpdateBadges, true);
+    await _scrollUpAndTap(tester, find.text('开发者与本地模拟工具'));
+    final previousPending = state.pendingOrdersCount;
     await _scrollUpAndTap(tester, find.text('生成测试点单'), scrollable: find.byType(ListView).last);
-    await _goBack(tester);
+    expect(state.pendingOrdersCount, previousPending + 1);
+    await tester.tap(find.text('点单'));
+    await _pumpAndWait(tester);
+    expect(find.textContaining('找我做的'), findsOneWidget);
 
     // Confirm zero unhandled Flutter exceptions occurred throughout entire walkthrough
     expect(tester.takeException(), isNull);

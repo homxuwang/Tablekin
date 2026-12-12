@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:tablekin/config/app_config.dart';
 import 'package:tablekin/main.dart';
 import 'package:tablekin/models/models.dart';
 import 'package:tablekin/screens/ai_menu_wizard_screen.dart';
@@ -155,7 +156,7 @@ void main() {
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
     expect(find.text('美食回忆录'), findsOneWidget);
-    expect(find.text('小馆主题与 Tablekin Plus'), findsOneWidget);
+    expect(find.text(AppConfig.enablePlusSubscription ? '小馆主题与 Tablekin Plus' : '小馆菜单主题'), findsOneWidget);
 
     // Verify key Tablekin 2.0 screens mount cleanly on real iOS 26.2 viewport
     for (final screen in <Widget>[

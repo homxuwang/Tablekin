@@ -2279,11 +2279,16 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   @override
   Future<KitchenOrder?> simulateFriendOrder() async {
     final myKitchens = await fetchMyKitchens();
-    if (myKitchens.isEmpty) return null;
-    final target = myKitchens.first;
-    final dishes = await fetchDishes(target.id);
-    final available = dishes.where((d) => d.isAvailable).toList();
-    if (available.isEmpty) return null;
+    Kitchen? target;
+    List<Dish> available = [];
+    for (final kitchen in myKitchens.where((k) => k.canManage && !k.isClosed)) {
+      available = (await fetchDishes(kitchen.id)).where((d) => d.isAvailable).toList();
+      if (available.isNotEmpty) {
+        target = kitchen;
+        break;
+      }
+    }
+    if (target == null) return null;
 
     final friends = ['小雨', '阿明', '老陈', '林琳'];
     final notes = ['少放盐', '多焖点米饭', '微辣，不放香菜', '带了饮料过来'];
