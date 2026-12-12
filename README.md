@@ -1,36 +1,45 @@
-# 一桌人（Tablekin）— iOS 版（Flutter）
+# 一桌人 · Tablekin
 
-面向 iOS 打造的家人朋友互点菜、实时接单与家庭厨房协作应用。
+Tablekin 让亲友通过私密厨房点菜。主厨在 iOS App 中建厨房、录入菜品并分享邀请，食客可在 App 或手机浏览器中点菜。共同主厨邀请需要通过 App 确认。
 
-## 核心特性
+## 运行 iOS App
 
-- **点菜（顾客视角）**：发现公开厨房、上次点菜快速续点、进行中订单实时进度、菜名/厨房/多标签搜索、邀请码一键加入私密厨房。
-- **点单与库存联动**：菜单页直接内联 `- / +` 份数步进器，自动计算可做份数；缺料菜品可一键提醒大厨补货；iOS 原生日期/时间选择器支持「尽快」「时间点」「时间段」。
-- **下厨与管理（大厨视角）**：新建/编辑厨房、食材仓库（入库/防并发冲突盘点/流水明细/低库存预警）、菜品多图上传与配方绑定、**原生拖拽排序分类与菜品**、成员与邀请码分享/换码。
-- **实时订单流转**：支持「我点的 / 我收到的」切换，大厨一键「收到 → 接单（自动原子扣库存）→ 已出餐」或「做不了」，点菜人实时追踪垂直进度轴。
-- **开箱即用 + 云端无缝切换**：内置「本地体验模式」（含模拟好友下单工具），同时内置 **Supabase 云端同步** 适配器，可在 App 内「账号与云端连接」页面随时接入自己的 Supabase 项目。
+使用包含 Dart 3.14 或兼容版本的 Flutter SDK、Xcode 和已启动的 iOS 模拟器。在项目根目录执行以下命令，将 DEVICE_ID 设为 flutter devices 列出的模拟器 ID。
 
-## 后端方案评估（为什么首选 Supabase）
+```sh
+flutter pub get
+flutter devices
+export DEVICE_ID="替换为模拟器 ID"
+flutter run -d "$DEVICE_ID"
+```
 
-| 方案 | 好友互点 & 实时接单 | 事务与库存扣减 | 跨账号协作 | 综合结论 |
-| --- | --- | --- | --- | --- |
-| **Supabase (PostgreSQL)** | 原生 Realtime 实时推送 | 行级锁原子事务 + RLS，100% 匹配原业务 | 邮箱/验证码/Apple 登录 + 邀请码无门槛 | **最推荐（已内置完整适配与建表 SQL）** |
-| Apple CloudKit | 依赖静默推送 | Public DB 缺乏关系事务锁 | 仅限 Apple ID，CKShare 体验受限 | 不推荐作为主后端 |
-| Cloudflare + D1 | 需自建 Durable Objects / WebSocket | SQLite 写锁 + 需自建 Auth/RLS/R2 胶水层 | 需自研鉴权 | 工程维护成本偏高 |
+Debug 构建首次启动默认使用本地演示数据。Release 构建默认使用 [AppConfig](lib/config/app_config.dart) 中的生产 Worker。已保存的连接设置也会影响实际启动模式。
 
-项目通过 [`KitchenBackend`](lib/services/kitchen_backend.dart) 抽象层解耦后端，未来如需扩展 Cloudflare Workers + D1 只需新增一个实现类，无需改动任何 UI 代码。
+## 本地多人联调
 
-## 快速运行（macOS + Xcode）
+主后端使用 Cloudflare Workers、D1 和 R2。按 [后端说明](backend/README.md) 初始化本地数据库并启动 Worker，在另一个终端运行以下命令。
 
-1. **安装依赖**
-   ```bash
-   flutter pub get
-   ```
-2. **启动 iOS 模拟器或真机**
-   ```bash
-   flutter run -d ios
-   ```
-3. **接入你自己的 Supabase 项目（开启多人真机互点）**
-   - 在 [Supabase](https://supabase.com) 创建免费项目。
-   - 打开 **SQL Editor**，复制并执行 [`supabase/migrations/001_init.sql`](supabase/migrations/001_init.sql)。
-   - 在 App 首页右上角点击「体验版」→ 填入 **Project URL** 与 **Anon Key** 即可切换至云端同步（或启动时通过 `--dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...` 注入）。
+```sh
+flutter run -d "$DEVICE_ID" --dart-define=API_BASE_URL=http://127.0.0.1:8787
+```
+
+真机需使用设备可以访问的服务地址。历史 Supabase 适配器和 SQL 仍保留在仓库中，当前启动流程只选择演示或 Cloudflare 后端。
+
+## 点单和库存
+
+- 新厨房默认使用轻量模式，录入名称后即可建厨房。可在管理页切换库存模式。
+- 智能模式按食材状态生成采购需求。精确模式计算可用余量时扣除预留量。
+- 仅接受预约的厨房要求食客指定就餐时间。精确模式下，未来订单在接单时预留库存，差额加入采购清单。出餐核销预留量，取消释放预留量。
+- App 前台使用轮询。存在活跃订单时每 20 秒刷新，空闲时每 60 秒刷新，返回前台时主动刷新。
+
+## 验证
+
+```sh
+dart analyze lib test integration_test
+flutter test
+(cd backend && npm run typecheck && npm test)
+flutter test integration_test/app_test.dart -d "$DEVICE_ID"
+flutter test integration_test/tablekin_v2_e2e_test.dart -d "$DEVICE_ID"
+```
+
+最后一项依赖本地 8787 端口的 Worker。该测试会在本地创建账号、厨房、图片和订单，请使用隔离的测试数据。数据库升级、邀请域名和上线顺序见 [后端说明](backend/README.md)。

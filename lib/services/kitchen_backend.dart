@@ -4,9 +4,9 @@ import '../models/models.dart';
 /// Abstract backend interface for Tablekin.
 ///
 /// Decouples UI & state management from any specific cloud provider:
-/// - [SupabaseKitchenBackend]: Recommended cloud backend (PostgreSQL + RLS + Realtime + Storage)
+/// - CloudflareKitchenBackend: Workers + D1 + R2 for the iOS app and H5 guests
 /// - [LocalDemoKitchenBackend]: Zero-config interactive demo backend
-/// - Easily extensible to Cloudflare Workers + D1 or other backends in the future.
+/// - SupabaseKitchenBackend: legacy adapter, not selected at startup.
 abstract class KitchenBackend {
   String get backendName;
   bool get isCloud;
