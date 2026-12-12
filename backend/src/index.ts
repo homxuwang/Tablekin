@@ -1035,6 +1035,7 @@ app.post('/h5/api/orders', async (c) => {
   if (!allowed) return c.json({ error: 'rate_limited' }, 429);
 
   const body = await c.req.json<{
+    clientRequestId?: string;
     items?: { dishId: number; quantity: number }[];
     dinerName?: string;
     note?: string;
@@ -1045,6 +1046,7 @@ app.post('/h5/api/orders', async (c) => {
   }>();
 
   const result = await createOrderInternal(c.env, {
+    clientRequestId: body.clientRequestId,
     uid,
     kitchenId,
     isManager: false,
@@ -3275,6 +3277,7 @@ async function createOrderInternal(
   params: {
     uid: string;
     kitchenId: number;
+    clientRequestId?: string;
     isManager: boolean;
     items: { dishId: number; dishName?: string; quantity: number }[];
     dinerName: string;
@@ -3285,6 +3288,24 @@ async function createOrderInternal(
     mealTimeEnd: string | null;
   },
 ): Promise<{ ok: true; order: Record<string, unknown> } | { ok: false; error: string; status: 400 | 403 | 404 }> {
+  const key = params.clientRequestId ?? crypto.randomUUID();
+  if (typeof key !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(key)) {
+    return { ok: false, error: 'invalid_request_id', status: 400 };
+  }
+  const lookup = () => env.DB.prepare(
+    'SELECT * FROM orders WHERE kitchen_id = ? AND diner_id = ? AND client_request_id = ?',
+  ).bind(params.kitchenId, params.uid, key).first<Record<string, unknown>>();
+  const respond = async (row: Record<string, unknown>) => {
+    const [order] = await hydrateOrders(env.DB, [row]);
+    return { ok: true as const, order };
+  };
+  if (params.clientRequestId) {
+    const existing = await lookup();
+    if (existing) return respond(existing);
+  }
+  if (!Array.isArray(params.items) || params.items.some(i => !i || !Number.isInteger(i.quantity) || i.quantity < 1)) {
+    return { ok: false, error: 'quantity_invalid', status: 400 };
+  }
   const cleanItems = params.items.filter((i) => Number.isFinite(Number(i.dishId)) && Number(i.quantity) > 0);
   if (cleanItems.length === 0) return { ok: false, error: 'order_items_required', status: 400 };
   if (cleanItems.length > 50) return { ok: false, error: 'order_too_many_items', status: 400 };
@@ -3333,55 +3354,44 @@ async function createOrderInternal(
   }
 
   const now = nowIso();
-  const orderRes = await env.DB.prepare(
-    `INSERT INTO orders
-     (kitchen_id, owner_id, diner_id, diner_name, status, note, order_date, meal_time_type, meal_time_start, meal_time_end, created_at)
-     VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
-  )
-    .bind(
-      params.kitchenId,
-      kitchen.owner_id,
-      params.uid,
-      params.dinerName,
-      params.note,
-      params.orderDate,
-      params.mealTimeType,
-      params.mealTimeStart,
-      params.mealTimeEnd,
-      now,
-    )
-    .run();
-  const orderId = Number(orderRes.meta.last_row_id);
-
-  await env.DB.batch(
-    validatedItems.map((i) =>
-      env.DB.prepare(
-        'INSERT INTO order_items (order_id, dish_id, dish_name, quantity) VALUES (?, ?, ?, ?)',
-      ).bind(orderId, i.dishId, i.dishName, i.quantity),
-    ),
-  );
-
   const summary = validatedItems.map((i) => `${i.dishName}×${i.quantity}`).join('、');
-  await notifyKitchenManagers(
-    env.DB,
-    params.kitchenId,
-    params.uid,
-    orderId,
-    `${params.dinerName} 刚点了菜`,
-    summary,
-    now,
-  );
-
-  const created = await env.DB.prepare('SELECT * FROM orders WHERE id = ?')
-    .bind(orderId)
-    .first<Record<string, unknown>>();
-  const [hydrated] = await hydrateOrders(env.DB, [created!]);
-  return { ok: true, order: hydrated };
+  const scope = [params.kitchenId, params.uid, key] as const;
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO orders
+          (kitchen_id, diner_id, client_request_id, owner_id, diner_name, status, note,
+           order_date, meal_time_type, meal_time_start, meal_time_end, created_at)
+         VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
+      ).bind(...scope, kitchen.owner_id, params.dinerName, params.note, params.orderDate,
+        params.mealTimeType, params.mealTimeStart, params.mealTimeEnd, now),
+      env.DB.prepare(
+        `INSERT INTO order_items (order_id, dish_id, dish_name, quantity)
+         SELECT o.id, j.value ->> '$.dishId', j.value ->> '$.dishName', j.value ->> '$.quantity'
+         FROM orders o, json_each(?) j
+         WHERE o.kitchen_id = ? AND o.diner_id = ? AND o.client_request_id = ?`,
+      ).bind(JSON.stringify(validatedItems), ...scope),
+      env.DB.prepare(
+        `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
+         SELECT m.user_id, o.kitchen_id, o.id, ?, ?, ?
+         FROM orders o JOIN kitchen_members m ON m.kitchen_id = o.kitchen_id
+         WHERE o.kitchen_id = ? AND o.diner_id = ? AND o.client_request_id = ?
+           AND m.role IN ('owner','chef','member') AND m.user_id <> o.diner_id`,
+      ).bind(`${params.dinerName} 刚点了菜`, summary, now, ...scope),
+    ]);
+  } catch (error) {
+    // Another request with this key may have committed while we validated the menu.
+    const winner = await lookup();
+    if (winner) return respond(winner);
+    throw error;
+  }
+  return respond((await lookup())!);
 }
 
 app.post('/api/orders', async (c) => {
   const uid = c.get('userId');
   const body = await c.req.json<{
+    clientRequestId?: string;
     kitchenId?: number;
     items?: { dishId: number; dishName?: string; quantity: number }[];
     dinerName?: string;
@@ -3398,6 +3408,7 @@ app.post('/api/orders', async (c) => {
   const membership = await getMembership(c.env.DB, kitchenId, uid);
 
   const result = await createOrderInternal(c.env, {
+    clientRequestId: body.clientRequestId,
     uid,
     kitchenId,
     isManager: membership?.canManage === true,

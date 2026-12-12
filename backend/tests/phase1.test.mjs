@@ -254,10 +254,11 @@ test('Phase 1 RBAC, IDOR isolation, invite revocation, H5 ordering, concurrency,
     assert.equal(selfPromote.status, 403);
 
     // Guest B & C place orders
-    const ordBRes = await api('/api/orders', {
+    const sendOrder = () => api('/api/orders', {
       method: 'POST',
       token: userB.token,
       body: {
+        clientRequestId: 'retry-1',
         kitchenId: kitchen.id,
         items: [{ dishId: dish.id, quantity: 1 }],
         dinerName: '小B',
@@ -265,6 +266,9 @@ test('Phase 1 RBAC, IDOR isolation, invite revocation, H5 ordering, concurrency,
         mealTimeType: 'asap',
       },
     });
+    const [ordBRes, retry] = await Promise.all([sendOrder(), sendOrder()]);
+    assert.equal(retry.json.order.id, ordBRes.json.order.id);
+    assert.equal(retry.json.order.items.length, 1);
     assert.equal(ordBRes.status, 201);
     orderByB = ordBRes.json.order;
 
