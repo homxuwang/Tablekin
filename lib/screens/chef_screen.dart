@@ -36,25 +36,29 @@ class _ChefScreenState extends State<ChefScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final state = AppStateScope.of(context);
-    if (_lastDataVersion != state.dataVersion) {
+    if (state.tabIndex == 1 && _lastDataVersion != state.dataVersion) {
       _lastDataVersion = state.dataVersion;
       _load();
     }
   }
 
+  int _loadVersion = 0;
+
   Future<void> _load() async {
+    if (!mounted) return;
+    final version = ++_loadVersion;
     final state = AppStateScope.read(context);
     if (!state.isSignedIn) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && version == _loadVersion) setState(() => _loading = false);
       return;
     }
     setState(() {
-      _loading = true;
+      _loading = _kitchens.isEmpty;
       _error = null;
     });
     try {
       final backend = state.backend;
-      final kitchens = await backend.fetchMyKitchens();
+      final kitchens = (await backend.fetchMyKitchens()).where((k) => k.canManage).toList();
       final ids = kitchens.map((k) => k.id).toList();
       final managedIds = kitchens.where((k) => k.canManage).map((k) => k.id).toList();
       final counts = await backend.countPublicDishes(ids);
@@ -69,7 +73,7 @@ class _ChefScreenState extends State<ChefScreen> {
           ? await backend.signImageUrls(coverPaths)
           : <String, String>{};
 
-      if (!mounted) return;
+      if (!mounted || version != _loadVersion) return;
       int roleRank(Kitchen k) => k.isOwner ? 0 : (k.isChef ? 1 : 2);
       kitchens.sort((a, b) {
         final ra = roleRank(a);
@@ -84,9 +88,9 @@ class _ChefScreenState extends State<ChefScreen> {
         _coverUrls = signed;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && version == _loadVersion) setState(() => _error = friendlyError(e));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && version == _loadVersion) setState(() => _loading = false);
     }
   }
 

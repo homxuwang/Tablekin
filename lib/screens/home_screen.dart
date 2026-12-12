@@ -48,26 +48,31 @@ class _HomeScreenState extends State<HomeScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final state = AppStateScope.of(context);
-    if (_lastDataVersion != state.dataVersion) {
+    if (state.tabIndex == 0 && _lastDataVersion != state.dataVersion) {
       _lastDataVersion = state.dataVersion;
       _load();
     }
   }
 
+  int _loadVersion = 0;
+
   Future<void> _load() async {
+    if (!mounted) return;
+    final version = ++_loadVersion;
     final state = AppStateScope.read(context);
     if (!state.isSignedIn) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && version == _loadVersion) setState(() => _loading = false);
       return;
     }
     setState(() {
-      _loading = true;
+      _loading = _visibleKitchens.isEmpty;
       _error = null;
     });
     try {
       final backend = state.backend;
-      final myKitchens = await backend.fetchMyKitchens();
-      final visitBundle = await backend.fetchVisitKitchens();
+      final (myKitchens, visitBundle) = await (
+        backend.fetchMyKitchens(), backend.fetchVisitKitchens(),
+      ).wait;
       final ownedIds = myKitchens.where((k) => k.isOwner).map((k) => k.id).toSet();
       final myIds = myKitchens.map((k) => k.id).toSet();
 
@@ -104,8 +109,11 @@ class _HomeScreenState extends State<HomeScreen> {
       final ongoing = myOrders.where((o) => o.isOngoing).toList();
 
       final dishMap = <int, List<Dish>>{};
-      for (final k in displayList) {
-        dishMap[k.id] = await backend.fetchDishes(k.id, publicOnly: !myIds.contains(k.id));
+      for (var start = 0; start < displayList.length; start += 4) {
+        if (!mounted || version != _loadVersion) return;
+        await Future.wait(displayList.skip(start).take(4).map((k) async {
+          dishMap[k.id] = await backend.fetchDishes(k.id, publicOnly: !myIds.contains(k.id));
+        }));
       }
 
       Kitchen? last;
@@ -122,7 +130,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ? await backend.signImageUrls(coverPaths)
           : <String, String>{};
 
-      if (!mounted) return;
+      if (!mounted || version != _loadVersion) return;
       setState(() {
         _allMyKitchens = myKitchens;
         _feedEvents = feed.where((e) => e.kind != 'rating').toList();
@@ -138,9 +146,9 @@ class _HomeScreenState extends State<HomeScreen> {
         _lastKitchen = last;
       });
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && version == _loadVersion) setState(() => _error = friendlyError(e));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && version == _loadVersion) setState(() => _loading = false);
     }
   }
 

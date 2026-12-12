@@ -17,6 +17,19 @@ class CloudflareKitchenBackend implements KitchenBackend {
   String? _token;
   AppUser? _user;
   Timer? _pollTimer;
+  bool _activeOrders = true;
+
+  Future<({int pending, int unread})> fetchBadgeSummary() async {
+    final data = await _request('GET', '/api/badges');
+    final active = data['active'] == 1;
+    if (_activeOrders != active) {
+      _activeOrders = active;
+      final callback = _onChanged;
+      if (callback != null) subscribeLiveUpdates(callback);
+    }
+    return (pending: data['pending'] as int, unread: data['unread'] as int);
+  }
+
   void Function()? _onChanged;
 
   CloudflareKitchenBackend(String rawBaseUrl, {http.Client? client})
@@ -239,7 +252,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
   void subscribeLiveUpdates(void Function() onChanged) {
     unsubscribeLiveUpdates();
     _onChanged = onChanged;
-    _pollTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+    _pollTimer = Timer.periodic(Duration(seconds: _activeOrders ? 20 : 60), (_) {
       if (_user != null) {
         _onChanged?.call();
       }

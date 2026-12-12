@@ -286,6 +286,12 @@ test('Phase 1 RBAC, IDOR isolation, invite revocation, H5 ordering, concurrency,
     assert.equal(ordCRes.status, 201);
     orderByC = ordCRes.json.order;
 
+    const chefSummary = (await api('/api/badges', { token: userA.token })).json;
+    const guestSummary = (await api('/api/badges', { token: userB.token })).json;
+    assert.equal(chefSummary.pending, 2);
+    assert.equal(guestSummary.pending, 0);
+    assert.equal(guestSummary.active, 1);
+
     // Guest B cannot inspect Guest C's order, cannot see received orders, cannot accept orders
     assert.equal((await api(`/api/orders/${orderByC.id}`, { token: userB.token })).status, 403);
     const recvB = await api(`/api/orders/received?kitchenIds=${kitchen.id}`, { token: userB.token });

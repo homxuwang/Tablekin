@@ -1628,6 +1628,21 @@ app.post('/api/kitchens/public-dish-counts', async (c) => {
 });
 
 // Badges restricted strictly to kitchens where the caller is owner/chef
+app.get('/api/badges', async (c) => {
+  const uid = c.get('userId');
+  const summary = await c.env.DB.prepare(
+    `WITH managed AS (
+       SELECT kitchen_id FROM kitchen_members WHERE user_id = ? AND role IN ('owner','chef','member')
+     )
+     SELECT
+       (SELECT COUNT(*) FROM orders WHERE status = 'pending' AND kitchen_id IN (SELECT kitchen_id FROM managed)) AS pending,
+       (SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0) AS unread,
+       EXISTS (SELECT 1 FROM orders WHERE status IN ('pending','accepted')
+         AND (diner_id = ? OR kitchen_id IN (SELECT kitchen_id FROM managed))) AS active`,
+  ).bind(uid, uid, uid).first();
+  return c.json(summary);
+});
+
 app.get('/api/kitchens/badges', async (c) => {
   const uid = c.get('userId');
   const rawIds = (c.req.query('kitchenIds') ?? '')

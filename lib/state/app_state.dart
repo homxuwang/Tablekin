@@ -246,24 +246,46 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  int _badgeVersion = 0;
+
+  void setForeground(bool visible) {
+    if (!isCloud) return;
+    _debounce?.cancel();
+    _backend.unsubscribeLiveUpdates();
+    if (visible && isSignedIn) {
+      _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
+      bumpDataVersion();
+      refreshBadges();
+    }
+  }
+
   Future<void> refreshBadges() async {
-    if (!isSignedIn) {
-      pendingOrdersCount = 0;
-      unreadNotificationsCount = 0;
-      notifyListeners();
+    final version = ++_badgeVersion;
+    final source = _backend;
+    final user = source.currentUser?.id;
+    int pending = 0;
+    int unread = 0;
+    try {
+      if (user != null && source is CloudflareKitchenBackend) {
+        final summary = await source.fetchBadgeSummary();
+        pending = summary.pending;
+        unread = summary.unread;
+      } else if (user != null) {
+        final kitchens = await source.fetchMyKitchens();
+        final ids = kitchens.where((k) => k.canManage).map((k) => k.id).toList();
+        final badges = await source.fetchKitchenBadges(ids);
+        pending = badges.values.fold<int>(0, (s, b) => s + b.pending);
+        unread = (await source.fetchUnreadNotifications()).length;
+      }
+    } catch (_) {
+      if (version == _badgeVersion && source == _backend && !isSignedIn) notifyListeners();
       return;
     }
-    try {
-      final kitchens = await _backend.fetchMyKitchens();
-      final managedIds = kitchens.where((k) => k.canManage).map((k) => k.id).toList();
-      final badges = await _backend.fetchKitchenBadges(managedIds);
-      final notices = await _backend.fetchUnreadNotifications();
-      pendingOrdersCount = badges.values.fold<int>(0, (s, b) => s + b.pending);
-      unreadNotificationsCount = notices.length;
-      notifyListeners();
-    } catch (_) {
-      // Non-fatal
-    }
+    if (version != _badgeVersion || source != _backend || source.currentUser?.id != user) return;
+    if (pendingOrdersCount == pending && unreadNotificationsCount == unread) return;
+    pendingOrdersCount = pending;
+    unreadNotificationsCount = unread;
+    notifyListeners();
   }
 
   Future<void> setDinerName(String value) async {
@@ -406,6 +428,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _badgeVersion++;
     _debounce?.cancel();
     _backend.unsubscribeLiveUpdates();
     super.dispose();

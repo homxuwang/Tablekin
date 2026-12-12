@@ -42,20 +42,24 @@ class _OrdersScreenState extends State<OrdersScreen> {
       _segment = 'received';
       _filterKitchenId = 0;
     }
-    if (_lastDataVersion != state.dataVersion) {
+    if (state.tabIndex == 2 && _lastDataVersion != state.dataVersion) {
       _lastDataVersion = state.dataVersion;
       _load();
     }
   }
 
+  int _loadVersion = 0;
+
   Future<void> _load() async {
+    if (!mounted) return;
+    final version = ++_loadVersion;
     final state = AppStateScope.read(context);
     if (!state.isSignedIn) {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && version == _loadVersion) setState(() => _loading = false);
       return;
     }
     setState(() {
-      _loading = true;
+      _loading = _myOrders.isEmpty && _receivedOrders.isEmpty;
       _error = null;
     });
     try {
@@ -71,7 +75,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
               .toList()
           : <ShortageAlert>[];
 
-      if (!mounted) return;
+      if (!mounted || version != _loadVersion) return;
       setState(() {
         _myKitchens = managedKitchens;
         _myOrders = myOrders;
@@ -83,9 +87,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
         }
       });
     } catch (e) {
-      if (mounted) setState(() => _error = friendlyError(e));
+      if (mounted && version == _loadVersion) setState(() => _error = friendlyError(e));
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && version == _loadVersion) setState(() => _loading = false);
     }
   }
 

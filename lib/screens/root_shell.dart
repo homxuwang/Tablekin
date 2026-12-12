@@ -32,13 +32,8 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    if (lifecycle == AppLifecycleState.resumed && mounted) {
-      final state = AppStateScope.read(context);
-      if (state.isCloud && state.isSignedIn) {
-        state.bumpDataVersion();
-        state.refreshBadges();
-      }
-    }
+    if (!mounted) return;
+    AppStateScope.read(context).setForeground(lifecycle == AppLifecycleState.resumed);
   }
 
   @override
