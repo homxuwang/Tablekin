@@ -1,4 +1,4 @@
-import { conflict, requireOrder, requireStock } from './orderTransactions';
+import { conflict, requireMeal, requireOrder, requireReservation, requireStock } from './orderTransactions';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import {
@@ -3493,6 +3493,8 @@ app.post('/api/orders/:id/ack', async (c) => {
 
   const now = nowIso();
   const stmts: D1PreparedStatement[] = [
+    requireOrder(c.env.DB, id, 'pending'),
+    c.env.DB.prepare('INSERT INTO transaction_guards (transition) SELECT 1 FROM orders WHERE id = ? AND acked_at IS NOT ?').bind(id, order.acked_at),
     c.env.DB.prepare('UPDATE orders SET acked_at = COALESCE(acked_at, ?) WHERE id = ?').bind(now, id),
   ];
   if (!order.acked_at && order.diner_id !== uid) {
@@ -3810,6 +3812,8 @@ app.post('/api/orders/:id/finish', async (c) => {
     .all<{ id: number; ingredient_id: number; amount: number; stock: number; alert_threshold: number }>();
 
   const stmts: D1PreparedStatement[] = [
+    requireOrder(c.env.DB, id, 'accepted'),
+    c.env.DB.prepare(`UPDATE meal_events SET status = 'completed', completed_at = ? WHERE linked_order_id = ? AND status = 'confirmed'`).bind(now, id),
     c.env.DB.prepare(`UPDATE orders SET status = 'done', done_at = ? WHERE id = ? AND status = 'accepted'`).bind(
       now,
       id,
@@ -3817,6 +3821,7 @@ app.post('/api/orders/:id/finish', async (c) => {
   ];
 
   for (const r of activeRes.results) {
+    stmts.push(requireReservation(c.env.DB, r));
     const deduct = round1(Math.min(Number(r.stock), Number(r.amount)));
     const nextStock = Math.max(0, round1(Number(r.stock) - deduct));
     const nextStatus = deriveStockStatusFromNumbers(nextStock, Number(r.alert_threshold ?? 0));
@@ -3884,6 +3889,8 @@ app.post('/api/orders/:id/release', async (c) => {
     .first<{ cnt: number }>();
 
   const stmts: D1PreparedStatement[] = [
+    requireOrder(c.env.DB, id, 'accepted'),
+    c.env.DB.prepare(`UPDATE meal_events SET status = 'cancelled', cancelled_at = ? WHERE linked_order_id = ? AND status = 'confirmed'`).bind(now, id),
     c.env.DB.prepare(
       `UPDATE orders SET status = 'cancelled', reject_reason = ?, cancelled_at = ? WHERE id = ? AND status = 'accepted'`,
     ).bind(reason, now, id),
@@ -3922,6 +3929,7 @@ app.post('/api/orders/:id/reject', async (c) => {
   const reason = (body.reason ?? '').trim();
   const now = nowIso();
   const stmts: D1PreparedStatement[] = [
+    requireOrder(c.env.DB, id, 'pending'),
     c.env.DB.prepare(
       `UPDATE orders SET status = 'rejected', reject_reason = ?, decided_at = ? WHERE id = ? AND status = 'pending'`,
     ).bind(reason, now, id),
@@ -7369,6 +7377,8 @@ app.post('/api/meal-events/:id/complete', async (c) => {
   const now = nowIso();
   const linkedOrderId = access.event.linked_order_id != null ? Number(access.event.linked_order_id) : null;
   const stmts: D1PreparedStatement[] = [
+    requireMeal(c.env.DB, eventId, String(access.event.status)),
+    ...(linkedOrderId == null ? [] : [requireOrder(c.env.DB, linkedOrderId, 'accepted')]),
     c.env.DB.prepare(
       `UPDATE meal_events SET status = 'completed', completed_at = ? WHERE id = ? AND status = 'confirmed'`,
     ).bind(now, eventId),
@@ -7392,6 +7402,7 @@ app.post('/api/meal-events/:id/complete', async (c) => {
       .all<{ id: number; ingredient_id: number; amount: number; stock: number; alert_threshold: number }>();
 
     for (const r of activeRes.results) {
+      stmts.push(requireReservation(c.env.DB, r));
       const deduct = round1(Math.min(Number(r.stock), Number(r.amount)));
       const nextStock = Math.max(0, round1(Number(r.stock) - deduct));
       const nextStatus = deriveStockStatusFromNumbers(nextStock, Number(r.alert_threshold ?? 0));
@@ -7438,13 +7449,15 @@ app.post('/api/meal-events/:id/cancel', async (c) => {
   if (!access) return c.json({ error: 'meal_event_not_found' }, 404);
   if (!access.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
   if (access.event.status === 'cancelled') return c.json({ ok: true, released_reservations: 0 });
-  if (access.event.status === 'completed') return c.json({ error: 'meal_event_locked' }, 400);
+  if (['completed', 'confirming'].includes(String(access.event.status))) return c.json({ error: 'meal_event_locked' }, 400);
 
   const now = nowIso();
   const linkedOrderId = access.event.linked_order_id != null ? Number(access.event.linked_order_id) : null;
   let releasedCount = 0;
 
   const stmts: D1PreparedStatement[] = [
+    requireMeal(c.env.DB, eventId, String(access.event.status)),
+    ...(linkedOrderId == null ? [] : [requireOrder(c.env.DB, linkedOrderId, 'accepted')]),
     c.env.DB.prepare(
       `UPDATE meal_events SET status = 'cancelled', cancelled_at = ? WHERE id = ?`,
     ).bind(now, eventId),
@@ -8890,6 +8903,8 @@ app.get('/api/analytics/funnel', async (c) => {
 });
 
 app.onError((err, c) => {
+  const reason = conflict(err);
+  if (reason) return c.json({ error: reason }, 409);
   console.error(JSON.stringify({ message: 'unhandled error', error: err.message, path: c.req.path }));
   return c.json({ error: 'internal_error' }, 500);
 });

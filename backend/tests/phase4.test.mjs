@@ -408,4 +408,10 @@ test('Phase 4 three inventory modes, future reservation shortage-allow & release
   const pantry = async () => (await api(`/api/kitchens/${kitchenId}/ingredients`, {token: owner.token}))
     .json.ingredients.find(i => i.id === porkG.id);
   assert.equal((await pantry()).reserved_stock, 300);
+
+  const activeId = ids[accepts.findIndex(result => result.json.reserved_count > 0)];
+  const [release, finish] = await Promise.all([act(activeId, 'release'), act(activeId, 'finish')]);
+  assert.equal([release, finish].filter(r => r.status === 200).length, 1);
+  assert.equal((await pantry()).stock, release.status === 200 ? 300 : 0);
+  assert.equal((await pantry()).reserved_stock, 0);
 });
