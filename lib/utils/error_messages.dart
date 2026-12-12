@@ -1,3 +1,5 @@
+import 'dart:async';
+
 const Map<String, String> _rpcErrors = {
   'sort_kind_invalid': '排序类型不正确，请重新进入',
   'sort_items_invalid': '排序项目有变化，请刷新列表后重试',
@@ -14,6 +16,7 @@ const Map<String, String> _rpcErrors = {
   'order_item_invalid': '包含无效菜品，请返回菜单重试',
   'dish_not_in_kitchen': '菜品不属于当前厨房，请返回菜单重试',
   'quantity_invalid': '份数格式不正确',
+  'order_state_changed': '订单已被处理，请刷新查看',
   'order_not_found': '找不到这条点单，可能已被撤回',
   'not_kitchen_member': '无权操作该厨房',
   'order_not_pending': '状态已变更，请刷新查看',
@@ -108,6 +111,7 @@ const Map<String, String> _rpcErrors = {
 };
 
 String friendlyError(Object error) {
+  if (error is TimeoutException) return '网络请求超时，请检查连接后重试';
   final raw = error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
   final firstLine = raw.split('\n').first.trim();
   final parts = firstLine.split(':');

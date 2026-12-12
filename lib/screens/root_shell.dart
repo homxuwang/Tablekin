@@ -51,6 +51,22 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       );
     }
 
+    if (state.sessionUnavailable) {
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('暂时无法连接厨房，登录信息已保留'),
+              const SizedBox(height: 16),
+              FilledButton(onPressed: state.retrySession, child: const Text('重新连接')),
+              TextButton(onPressed: state.signOut, child: const Text('退出当前账号')),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (state.isCloud && !state.isSignedIn) {
       return const AuthScreen();
     }

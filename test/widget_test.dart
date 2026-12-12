@@ -1,3 +1,6 @@
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:tablekin/services/cloudflare_backend.dart';
 import 'dart:typed_data';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -24,6 +27,24 @@ import 'package:tablekin/utils/availability.dart';
 import 'package:tablekin/utils/meal_time.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('retryable outage keeps session, confirmed expiry clears it', () async {
+    const key = 'tablekin_cf_jwt_token_v1';
+    SharedPreferences.setMockInitialValues({key: 'test-token'});
+    var status = 503;
+    final backend = CloudflareKitchenBackend('https://example.test', client: MockClient((request) async {
+      expect(request.headers['Authorization'], 'Bearer test-token');
+      return http.Response(status == 401 ? '{"error":"session_expired"}' : '{}', status);
+    }));
+    await expectLater(backend.restoreSession(), throwsException);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(key), 'test-token');
+    status = 401;
+    expect(await backend.restoreSession(), isNull);
+    expect(prefs.getString(key), isNull);
+  });
+
   group('Availability & MealTime logic', () {
     test('buildAvailability computes canMake and lacks accurately', () {
       const dishes = [

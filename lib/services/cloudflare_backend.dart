@@ -61,15 +61,15 @@ class CloudflareKitchenBackend implements KitchenBackend {
 
     switch (method) {
       case 'GET':
-        res = await _http.get(uri, headers: headers);
+        res = await _http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
       case 'POST':
-        res = await _http.post(uri, headers: headers, body: encoded);
+        res = await _http.post(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 15));
       case 'PATCH':
-        res = await _http.patch(uri, headers: headers, body: encoded);
+        res = await _http.patch(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 15));
       case 'PUT':
-        res = await _http.put(uri, headers: headers, body: encoded);
+        res = await _http.put(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 15));
       case 'DELETE':
-        res = await _http.delete(uri, headers: headers, body: encoded);
+        res = await _http.delete(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 15));
       default:
         throw Exception('unsupported_method');
     }
@@ -82,7 +82,8 @@ class CloudflareKitchenBackend implements KitchenBackend {
 
     if (res.statusCode == 401) {
       final err = decoded['error']?.toString() ?? 'not_signed_in';
-      if (err == 'session_expired') {
+      if ((err == 'session_expired' || err == 'not_signed_in') &&
+          _token != null && headers['Authorization'] == 'Bearer $_token') {
         await _clearToken();
         _user = null;
       }
@@ -152,10 +153,11 @@ class CloudflareKitchenBackend implements KitchenBackend {
         return _user;
       }
     } catch (_) {
-      await _clearToken();
-      _user = null;
+      // A confirmed 401 clears credentials in _request. Transient failures are retryable.
+      if (_token != null) rethrow;
+      return null;
     }
-    return null;
+    throw const FormatException('invalid_session_response');
   }
 
   @override
@@ -684,7 +686,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
         'Content-Type': 'application/octet-stream',
       },
       body: bytes,
-    );
+    ).timeout(const Duration(seconds: 60));
     if (res.statusCode < 200 || res.statusCode >= 300) {
       throw Exception('image_upload_failed');
     }

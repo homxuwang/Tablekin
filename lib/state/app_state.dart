@@ -26,6 +26,7 @@ class AppState extends ChangeNotifier {
   String apiBaseUrl = AppConfig.apiBaseUrl;
 
   bool initialized = false;
+  bool sessionUnavailable = false;
   int tabIndex = 0;
   int dataVersion = 0;
 
@@ -87,11 +88,7 @@ class AppState extends ChangeNotifier {
     final useCloud = prefs.getBool(_kUseCloud) ?? apiBaseUrl.isNotEmpty;
 
     if (useCloud && apiBaseUrl.isNotEmpty) {
-      try {
-        await _activateCloudflare(apiBaseUrl);
-      } catch (_) {
-        _activateDemo();
-      }
+      await _activateCloudflare(apiBaseUrl);
     } else {
       _activateDemo();
     }
@@ -102,6 +99,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _activateDemo() {
+    sessionUnavailable = false;
     _backend.unsubscribeLiveUpdates();
     _backend = _demoBackend;
     _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
@@ -110,10 +108,26 @@ class AppState extends ChangeNotifier {
   Future<void> _activateCloudflare(String url) async {
     _backend.unsubscribeLiveUpdates();
     _backend = CloudflareKitchenBackend(url);
-    await _backend.restoreSession();
+    sessionUnavailable = false;
+    try {
+      await _backend.restoreSession();
+    } catch (_) {
+      sessionUnavailable = true;
+      return;
+    }
     if (_backend.currentUser != null) {
       _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
     }
+  }
+
+  Future<void> retrySession() async {
+    if (!sessionUnavailable) return;
+    initialized = false;
+    notifyListeners();
+    await _activateCloudflare(apiBaseUrl);
+    initialized = true;
+    bumpDataVersion();
+    await refreshBadges();
   }
 
   Future<void> switchToDemo() async {
@@ -185,6 +199,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> signOut() async {
     await _backend.signOut();
+    sessionUnavailable = false;
     pendingOrdersCount = 0;
     unreadNotificationsCount = 0;
     _carts.clear();
