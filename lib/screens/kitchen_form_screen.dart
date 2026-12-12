@@ -1,3 +1,5 @@
+import 'quick_menu_screen.dart';
+import '../utils/language.dart';
 import 'dart:ui';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -222,6 +224,10 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
             actions: [
               CupertinoActionSheetAction(
                 isDefaultAction: true,
+                onPressed: () => Navigator.pop(ctx, 'quick'),
+                child: Text(copyFor(ctx, 'Pick dishes or paste a menu', '选拿手菜或粘贴菜单')),
+              ),
+              CupertinoActionSheetAction(
                 onPressed: () => Navigator.pop(ctx, 'dish'),
                 child: const Text('添加第一道菜'),
               ),
@@ -238,7 +244,9 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
         );
         if (!mounted) return;
         if (next != null) {
-          await pushCupertino(context, next == 'dish'
+          await pushCupertino(context, next == 'quick'
+              ? QuickMenuScreen(kitchenId: created.id)
+              : next == 'dish'
               ? DishFormScreen(kitchenId: created.id)
               : MembersScreen(kitchenId: created.id));
         }

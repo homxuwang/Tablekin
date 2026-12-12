@@ -1,3 +1,6 @@
+import 'quick_menu_screen.dart';
+import 'guest_preview_screen.dart';
+import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -275,6 +278,25 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 44),
       children: [
         if (_error != null) InfoBanner(message: _error!),
+        if (!_sortingDishes && _error == null) ...[
+          Wrap(spacing: 8, children: [
+            OutlinedButton.icon(
+              icon: const Icon(Icons.playlist_add),
+              label: Text(copyFor(context, 'Quick menu', '快速建菜单')),
+              onPressed: () async {
+                await pushCupertino(context, QuickMenuScreen(kitchenId: widget.kitchenId));
+                if (mounted) _load();
+              },
+            ),
+            if (_dishes.isNotEmpty)
+              TextButton.icon(
+                icon: const Icon(Icons.visibility_outlined),
+                label: Text(copyFor(context, 'Guest preview', '食客预览')),
+                onPressed: () => pushCupertino(context, GuestPreviewScreen(kitchenId: widget.kitchenId)),
+              ),
+          ]),
+          const SizedBox(height: 10),
+        ],
         if (_dishes.isEmpty)
           EmptyStateView(
             icon: CupertinoIcons.square_list,
