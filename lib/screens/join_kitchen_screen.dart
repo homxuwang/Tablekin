@@ -1,3 +1,4 @@
+import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
@@ -55,7 +56,7 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
   Future<void> _submit() async {
     final code = _extractInviteCode(_codeCtrl.text);
     if (code.isEmpty) {
-      setState(() => _error = '请输入邀请码或粘贴邀请链接');
+      setState(() => _error = copyFor(context, 'Enter a code or paste an invitation link', '请输入邀请码或粘贴邀请链接'));
       return;
     }
     setState(() {
@@ -70,7 +71,7 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
       );
       await state.refreshBadges();
       if (!mounted) return;
-      showAppToast(context, '已加入「${kitchen.name}」');
+      showAppToast(context, copyFor(context, 'Joined ${kitchen.name}', '已加入「${kitchen.name}」'));
       Navigator.of(context).pushReplacement(
         CupertinoPageRoute(builder: (_) => MenuScreen(kitchenId: kitchen.id)),
       );
@@ -85,7 +86,7 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
   Widget build(BuildContext context) {
     final isDemo = !AppStateScope.of(context).isCloud;
     return Scaffold(
-      appBar: AppBar(title: const Text('加入朋友的厨房')),
+      appBar: AppBar(title: Text(copyFor(context, 'Join a kitchen', '加入朋友的厨房'))),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -94,44 +95,44 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  '输入邀请码或粘贴邀请链接',
+                Text(
+                  copyFor(context, 'Enter your invitation', '输入邀请码或粘贴邀请链接'),
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  '食客邀请码可浏览授权菜单并点菜；共同主厨邀请码可一起打理菜单、食材与接单。',
+                Text(
+                  copyFor(context, 'Guests can order from the menu. Co-hosts can also manage dishes, ingredients and orders.', '食客邀请码可浏览授权菜单并点菜；共同主厨邀请码可一起打理菜单、食材与接单。'),
                   style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.5),
                 ),
                 const SizedBox(height: 16),
                 TextField(
                   controller: _codeCtrl,
                   textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(
-                    labelText: '邀请码或邀请链接',
-                    hintText: '例如：MING2026 或 https://.../invite/MING2026',
+                  decoration: InputDecoration(
+                    labelText: copyFor(context, 'Code or invitation link', '邀请码或邀请链接'),
+                    hintText: copyFor(context, 'e.g. MING2026', '例如：MING2026 或 https://.../invite/MING2026'),
                   ),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _nickCtrl,
                   maxLength: 12,
-                  decoration: const InputDecoration(
-                    labelText: '你在厨房里的称呼（选填）',
-                    hintText: '例如：小明、表姐',
+                  decoration: InputDecoration(
+                    labelText: copyFor(context, 'Display name (optional)', '你在厨房里的称呼（选填）'),
+                    hintText: copyFor(context, 'e.g. Alex', '例如：小明、表姐'),
                     counterText: '',
                   ),
                 ),
                 if (isDemo) ...[
                   const SizedBox(height: 10),
-                  const Text(
-                    '示例邀请码：MING2026 / RAIN6666',
+                  Text(
+                    copyFor(context, 'Try MING2026 or RAIN6666', '示例邀请码：MING2026 / RAIN6666'),
                     style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                   ),
                 ],
                 const SizedBox(height: 18),
                 PrimaryPillButton(
-                  label: '加入厨房',
+                  label: copyFor(context, 'Join kitchen', '加入厨房'),
                   loading: _submitting,
                   onPressed: _submit,
                 ),

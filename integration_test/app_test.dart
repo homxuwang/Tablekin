@@ -53,6 +53,11 @@ Future<void> _goBack(WidgetTester tester) async {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    final dispatcher = TestWidgetsFlutterBinding.instance.platformDispatcher;
+    dispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(dispatcher.clearLocaleTestValue);
+  });
 
   testWidgets('Full end-to-end iOS Simulator walkthrough across all core flows', (tester) async {
     SharedPreferences.setMockInitialValues({});

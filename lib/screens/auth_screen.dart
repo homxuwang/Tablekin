@@ -1,3 +1,4 @@
+import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -53,11 +54,11 @@ class _AuthScreenState extends State<AuthScreen> {
     final email = _emailCtrl.text.trim();
     final pwd = _passwordCtrl.text;
     if (email.isEmpty || !email.contains('@')) {
-      setState(() => _error = '请输入有效的邮箱地址');
+      setState(() => _error = copyFor(context, 'Enter a valid email address', '请输入有效的邮箱地址'));
       return;
     }
     if (pwd.length < 6) {
-      setState(() => _error = '密码至少 6 位');
+      setState(() => _error = copyFor(context, 'Use at least 6 characters', '密码至少 6 位'));
       return;
     }
 
@@ -171,7 +172,7 @@ class _AuthScreenState extends State<AuthScreen> {
     final canPop = Navigator.of(context).canPop();
 
     return Scaffold(
-      appBar: canPop ? AppBar(title: const Text('登录')) : null,
+      appBar: canPop ? AppBar(title: Text(copyFor(context, 'Sign in', '登录'))) : null,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 36, 24, 36),
@@ -196,8 +197,8 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            const Text(
-              '一桌人',
+            Text(
+              copyFor(context, 'Tablekin', '一桌人'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 26,
@@ -206,8 +207,8 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
             const SizedBox(height: 6),
-            const Text(
-              '家人和朋友的私人点菜厨房',
+            Text(
+              copyFor(context, 'Invite your favorite people to your table', '家人和朋友的私人点菜厨房'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
             ),
@@ -220,7 +221,7 @@ class _AuthScreenState extends State<AuthScreen> {
 
             if (_appleAvailable || defaultTargetPlatform == TargetPlatform.iOS) ...[
               _OAuthButton(
-                label: '通过 Apple 登录',
+                label: copyFor(context, 'Sign in with Apple', '通过 Apple 登录'),
                 dark: true,
                 busy: _busy,
                 leading: const Icon(Icons.apple, color: Colors.white, size: 20),
@@ -228,30 +229,31 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
               const SizedBox(height: 10),
             ],
-            _OAuthButton(
-              label: '通过 Google 登录',
-              dark: false,
-              busy: _busy,
-              leading: const Text(
-                'G',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+            if (AppConfig.googleIosClientId.isNotEmpty && AppConfig.googleServerClientId.isNotEmpty)
+              _OAuthButton(
+                label: copyFor(context, 'Sign in with Google', '通过 Google 登录'),
+                dark: false,
+                busy: _busy,
+                leading: const Text(
+                  'G',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
+                onTap: _signInGoogle,
               ),
-              onTap: _signInGoogle,
-            ),
 
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 20),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
               child: Row(
                 children: [
                   Expanded(child: Divider()),
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 12),
                     child: Text(
-                      '或使用邮箱',
+                      copyFor(context, 'or use email', '或使用邮箱'),
                       style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                     ),
                   ),
@@ -266,14 +268,14 @@ class _AuthScreenState extends State<AuthScreen> {
                 children: [
                   CupertinoSlidingSegmentedControl<bool>(
                     groupValue: _isSignUp,
-                    children: const {
+                    children: {
                       false: Padding(
                         padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                        child: Text('登录', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                        child: Text(copyFor(context, 'Sign in', '登录'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                       ),
                       true: Padding(
                         padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-                        child: Text('注册', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                        child: Text(copyFor(context, 'Sign up', '注册'), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
                       ),
                     },
                     onValueChanged: (v) {
@@ -290,9 +292,9 @@ class _AuthScreenState extends State<AuthScreen> {
                     TextField(
                       controller: _nameCtrl,
                       maxLength: 16,
-                      decoration: const InputDecoration(
-                        labelText: '称呼（选填）',
-                        hintText: '例如：阿明、小雨',
+                      decoration: InputDecoration(
+                        labelText: copyFor(context, 'Name (optional)', '称呼（选填）'),
+                        hintText: copyFor(context, 'e.g. Sam', '例如：阿明、小雨'),
                         counterText: '',
                       ),
                     ),
@@ -302,8 +304,8 @@ class _AuthScreenState extends State<AuthScreen> {
                     controller: _emailCtrl,
                     keyboardType: TextInputType.emailAddress,
                     autocorrect: false,
-                    decoration: const InputDecoration(
-                      labelText: '邮箱',
+                    decoration: InputDecoration(
+                      labelText: copyFor(context, 'Email', '邮箱'),
                       hintText: 'you@example.com',
                     ),
                   ),
@@ -312,14 +314,14 @@ class _AuthScreenState extends State<AuthScreen> {
                     controller: _passwordCtrl,
                     obscureText: true,
                     onSubmitted: (_) => _submitEmail(),
-                    decoration: const InputDecoration(
-                      labelText: '密码',
-                      hintText: '至少 6 位',
+                    decoration: InputDecoration(
+                      labelText: copyFor(context, 'Password', '密码'),
+                      hintText: copyFor(context, 'At least 6 characters', '至少 6 位'),
                     ),
                   ),
                   const SizedBox(height: 16),
                   PrimaryPillButton(
-                    label: _isSignUp ? '注册并登录' : '登录',
+                    label: _isSignUp ? copyFor(context, 'Create account', '注册并登录') : copyFor(context, 'Sign in', '登录'),
                     loading: _busy,
                     onPressed: _submitEmail,
                   ),
@@ -332,8 +334,8 @@ class _AuthScreenState extends State<AuthScreen> {
               Center(
                 child: CupertinoButton(
                   onPressed: _busy ? null : () => state.switchToDemo(),
-                  child: const Text(
-                    '切换本地体验模式',
+                  child: Text(
+                    copyFor(context, 'Try the local demo', '切换本地体验模式'),
                     style: TextStyle(fontSize: 13, color: AppColors.textMuted),
                   ),
                 ),
@@ -341,8 +343,8 @@ class _AuthScreenState extends State<AuthScreen> {
             ],
 
             const SizedBox(height: 16),
-            const Text(
-              '登录即表示你同意我们的隐私政策，数据仅用于你和亲友的厨房同步。',
+            Text(
+              copyFor(context, 'By signing in, you agree to our privacy policy.', '登录即表示你同意我们的隐私政策，数据仅用于你和亲友的厨房同步。'),
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.5),
             ),

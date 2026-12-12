@@ -1,3 +1,4 @@
+import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -63,29 +64,29 @@ class _MembersScreenState extends State<MembersScreen> {
     final days = await showCupertinoModalPopup<int?>(
       context: context,
       builder: (ctx) => CupertinoActionSheet(
-        title: Text(isChef ? '生成共同主厨邀请' : '生成亲友点菜邀请链接'),
+        title: Text(isChef ? copyFor(context, 'Invite a co-host', '生成共同主厨邀请') : copyFor(context, 'Create a guest link', '生成亲友点菜邀请链接')),
         message: Text(
           isChef
-              ? '共同主厨可编辑菜单、管理食材和接单，仅限 App 内凭码加入。'
-              : '亲友可通过免下载网页链接直接浏览菜单点菜，也可在 App 中作为食客加入（不可修改菜单和库存）。',
+              ? copyFor(context, 'Co-hosts manage dishes, ingredients and orders. Ask them to join in the app.', '共同主厨可编辑菜单、管理食材和接单，仅限 App 内凭码加入。')
+              : copyFor(context, 'Friends can order in a browser without installing Tablekin. They cannot edit your menu or pantry.', '亲友可通过免下载网页链接直接浏览菜单点菜，也可在 App 中作为食客加入（不可修改菜单和库存）。'),
         ),
         actions: [
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(ctx, 7),
-            child: const Text('7 天有效（推荐）'),
+            child: Text(copyFor(context, '7 days (recommended)', '7 天有效（推荐）')),
           ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(ctx, 30),
-            child: const Text('30 天有效'),
+            child: Text(copyFor(context, '30 days', '30 天有效')),
           ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(ctx, 0),
-            child: const Text('长期有效（可随时撤销）'),
+            child: Text(copyFor(context, 'Until revoked', '长期有效（可随时撤销）')),
           ),
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(ctx, -1),
-          child: const Text('取消'),
+          child: Text(copyFor(context, 'Cancel', '取消')),
         ),
       ),
     );
@@ -102,7 +103,7 @@ class _MembersScreenState extends State<MembersScreen> {
       if (mounted) {
         showAppToast(
           context,
-          isChef ? '已生成共同主厨邀请码：${created.code}' : '已生成亲友点菜链接：${created.code}',
+          isChef ? copyFor(context, 'Co-host code: ${created.code}', '已生成共同主厨邀请码：${created.code}') : copyFor(context, 'Guest link ready: ${created.code}', '已生成亲友点菜链接：${created.code}'),
         );
       }
     } catch (e) {
@@ -116,14 +117,14 @@ class _MembersScreenState extends State<MembersScreen> {
     final ok = await showCupertinoDialog<bool>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('撤销这条邀请？'),
-        content: Text('撤销后邀请码 ${link.code} 及对应网页点餐链接会立即失效，已加入的成员不受影响。'),
+        title: Text(copyFor(context, 'Revoke this invitation?', '撤销这条邀请？')),
+        content: Text(copyFor(context, 'The code ${link.code} and link will stop working. Existing members keep access.', '撤销后邀请码 ${link.code} 及对应网页点餐链接会立即失效，已加入的成员不受影响。')),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: Text(copyFor(context, 'Cancel', '取消'))),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('确认撤销'),
+            child: Text(copyFor(context, 'Revoke', '确认撤销')),
           ),
         ],
       ),
@@ -154,7 +155,7 @@ class _MembersScreenState extends State<MembersScreen> {
               : '改为食客后，对方仅可浏览授权菜单、点菜和查看自己的点单，不能修改菜单或库存。',
         ),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: Text(copyFor(context, 'Cancel', '取消'))),
           CupertinoDialogAction(
             isDefaultAction: true,
             onPressed: () => Navigator.pop(ctx, true),
@@ -188,7 +189,7 @@ class _MembersScreenState extends State<MembersScreen> {
           ),
         ),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: Text(copyFor(context, 'Cancel', '取消'))),
           CupertinoDialogAction(
             isDefaultAction: true,
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
@@ -218,11 +219,11 @@ class _MembersScreenState extends State<MembersScreen> {
               : '移出后对方将失去厨房访问权限，如需防止再次加入请撤销对应邀请链接。',
         ),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: Text(copyFor(context, 'Cancel', '取消'))),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(isSelf ? '退出' : '移出'),
+            child: Text(isSelf ? '退出' : copyFor(context, 'Remove', '移出')),
           ),
         ],
       ),
@@ -243,13 +244,26 @@ class _MembersScreenState extends State<MembersScreen> {
     }
   }
 
-  void _shareInvite(KitchenInviteLink link) {
-    final name = _kitchen?.name ?? '我的厨房';
+  Future<void> _shareInvite(KitchenInviteLink link) async {
+    final name = _kitchen?.name ?? copyFor(context, 'My kitchens', '我的厨房');
     final hasUrl = link.shareUrl.startsWith('http');
-    final text = link.isChefInvite
+    final text = !useChinese(context)
+        ? (link.isChefInvite
+            ? 'Help me host $name on Tablekin! Join in the app with code ${link.code}.'
+            : 'You’re invited to $name! ${hasUrl ? "Pick your dishes here, no app needed:" : "Join in Tablekin."} Code: ${link.code}') +
+            (hasUrl ? '\n${link.shareUrl}' : '')
+        : link.isChefInvite
         ? '邀请你作为共同主厨加入「$name」，一起打理菜单和食材！邀请码：${link.code}${hasUrl ? '\n${link.shareUrl}' : ''}'
         : '来「$name」点菜吧！无需下载 App，打开链接就能直接看菜单点餐：${hasUrl ? link.shareUrl : '邀请码 ${link.code}'}\n（App 内也可输入邀请码：${link.code}）';
-    SharePlus.instance.share(ShareParams(text: text));
+    final box = context.findRenderObject() as RenderBox;
+    try {
+      await SharePlus.instance.share(ShareParams(
+        text: text,
+        sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+      ));
+    } catch (_) {
+      if (mounted) showAppToast(context, copyFor(context, 'Copy the link or code instead.', '请复制链接或邀请码分享。'), isError: true);
+    }
   }
 
   @override
@@ -261,7 +275,7 @@ class _MembersScreenState extends State<MembersScreen> {
     final activeInvites = _invites.where((i) => i.isActive).toList();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('成员与邀请')),
+      appBar: AppBar(title: Text(copyFor(context, 'People & invites', '成员与邀请'))),
       body: _loading
           ? const Center(child: CupertinoActivityIndicator())
           : RefreshIndicator(
@@ -271,7 +285,7 @@ class _MembersScreenState extends State<MembersScreen> {
                 children: [
                   if (_error != null) InfoBanner(message: _error!),
                   if (isOwner) ...[
-                    const SectionHeader(title: '发起邀请'),
+                    SectionHeader(title: copyFor(context, 'Invite someone', '发起邀请')),
                     AppCard(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -280,7 +294,7 @@ class _MembersScreenState extends State<MembersScreen> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  '邀请亲友来「${_kitchen?.name ?? '厨房'}」',
+                                  copyFor(context, 'Invite friends to ${_kitchen?.name ?? "your kitchen"}', '邀请亲友来「${_kitchen?.name ?? '厨房'}」'),
                                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                                 ),
                               ),
@@ -288,32 +302,32 @@ class _MembersScreenState extends State<MembersScreen> {
                             ],
                           ),
                           const SizedBox(height: 6),
-                          const Text(
-                            '食客仅可看菜单和点菜，不会看到你的库存与私人菜谱；共同主厨可协助管理菜单与接单。',
+                          Text(
+                            copyFor(context, 'Guests see your menu and can place orders. Co-hosts can also manage dishes and orders.', '食客仅可看菜单和点菜，不会看到你的库存与私人菜谱；共同主厨可协助管理菜单与接单。'),
                             style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.45),
                           ),
                           const SizedBox(height: 14),
                           PrimaryPillButton(
-                            label: '生成食客点菜链接（免下载）',
+                            label: copyFor(context, 'Create guest link', '生成食客点菜链接（免下载）'),
                             icon: CupertinoIcons.link,
                             loading: _inviteBusy,
                             onPressed: _inviteBusy ? null : () => _createInvite(role: 'guest'),
                           ),
                           const SizedBox(height: 10),
                           GhostPillButton(
-                            label: '生成共同主厨邀请码',
+                            label: copyFor(context, 'Invite a co-host', '生成共同主厨邀请码'),
                             onPressed: _inviteBusy ? null : () => _createInvite(role: 'chef'),
                           ),
                         ],
                       ),
                     ),
                     if (activeInvites.isNotEmpty) ...[
-                      SectionHeader(title: '有效邀请链接（${activeInvites.length}）'),
+                      SectionHeader(title: copyFor(context, 'Active links (${activeInvites.length})', '有效邀请链接（${activeInvites.length}）')),
                       ...activeInvites.map(_buildInviteCard),
                     ],
                   ],
 
-                  SectionHeader(title: '厨房成员（${_members.length}）'),
+                  SectionHeader(title: copyFor(context, 'Members (${_members.length})', '厨房成员（${_members.length}）')),
                   AppCard(
                     padding: EdgeInsets.zero,
                     child: Column(
@@ -329,7 +343,7 @@ class _MembersScreenState extends State<MembersScreen> {
                   if (!isOwner && myRow != null) ...[
                     const SizedBox(height: 20),
                     GhostPillButton(
-                      label: '退出这个厨房',
+                      label: copyFor(context, 'Leave kitchen', '退出这个厨房'),
                       danger: true,
                       onPressed: () => _removeMember(myRow, isSelf: true),
                     ),
@@ -342,8 +356,8 @@ class _MembersScreenState extends State<MembersScreen> {
 
   Widget _buildInviteCard(KitchenInviteLink link) {
     final expiryText = link.expiresAt != null
-        ? '有效期至 ${formatMonthDay(link.expiresAt!)}'
-        : '长期有效';
+        ? copyFor(context, 'Expires ${todayDateString(link.expiresAt!.toLocal())}', '有效期至 ${formatMonthDay(link.expiresAt!)}')
+        : copyFor(context, 'No expiry', '长期有效');
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: AppCard(
@@ -353,21 +367,21 @@ class _MembersScreenState extends State<MembersScreen> {
             Row(
               children: [
                 SmallTag(
-                  label: link.roleLabel,
+                  label: copyFor(context, link.isChefInvite ? 'Co-host' : 'Guest', link.roleLabel),
                   bg: link.isChefInvite ? AppColors.primaryLight : AppColors.ackBg,
                   fg: link.isChefInvite ? AppColors.primary : AppColors.ackText,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '$expiryText · 已用 ${link.useCount} 次',
+                    copyFor(context, '$expiryText · Uses: ${link.useCount}', '$expiryText · 已用 ${link.useCount} 次'),
                     style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                   ),
                 ),
                 CupertinoButton(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   onPressed: _inviteBusy ? null : () => _revokeInvite(link),
-                  child: const Text('撤销', style: TextStyle(fontSize: 13, color: AppColors.danger)),
+                  child: Text(copyFor(context, 'Revoke', '撤销'), style: TextStyle(fontSize: 13, color: AppColors.danger)),
                 ),
               ],
             ),
@@ -417,11 +431,11 @@ class _MembersScreenState extends State<MembersScreen> {
                 if (link.shareUrl.isNotEmpty) ...[
                   Expanded(
                     child: GhostPillButton(
-                      label: '复制链接',
+                      label: copyFor(context, 'Copy link', '复制链接'),
                       onPressed: () {
                         Clipboard.setData(ClipboardData(text: link.shareUrl));
                         HapticFeedback.lightImpact();
-                        showAppToast(context, '邀请链接已复制');
+                        showAppToast(context, copyFor(context, 'Link copied', '邀请链接已复制'));
                       },
                     ),
                   ),
@@ -429,7 +443,7 @@ class _MembersScreenState extends State<MembersScreen> {
                 ],
                 Expanded(
                   child: PrimaryPillButton(
-                    label: '分享给好友',
+                    label: copyFor(context, 'Share', '分享给好友'),
                     icon: CupertinoIcons.share,
                     onPressed: () => _shareInvite(link),
                   ),
@@ -476,7 +490,7 @@ class _MembersScreenState extends State<MembersScreen> {
                     ),
                     if (isMe) ...[
                       const SizedBox(width: 4),
-                      const SmallTag(label: '我', bg: AppColors.ackBg, fg: AppColors.ackText),
+                      SmallTag(label: copyFor(context, 'Me', '我'), bg: AppColors.ackBg, fg: AppColors.ackText),
                     ],
                   ],
                 ),
@@ -492,7 +506,7 @@ class _MembersScreenState extends State<MembersScreen> {
             CupertinoButton(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               onPressed: () => _renameMember(member),
-              child: const Text('改称呼', style: TextStyle(fontSize: 13.5)),
+              child: Text(copyFor(context, 'Rename', '改称呼'), style: TextStyle(fontSize: 13.5)),
             )
           else if (canManageMember) ...[
             CupertinoButton(
@@ -506,7 +520,7 @@ class _MembersScreenState extends State<MembersScreen> {
             CupertinoButton(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               onPressed: () => _removeMember(member),
-              child: const Text('移出', style: TextStyle(fontSize: 13, color: AppColors.danger)),
+              child: Text(copyFor(context, 'Remove', '移出'), style: TextStyle(fontSize: 13, color: AppColors.danger)),
             ),
           ],
         ],

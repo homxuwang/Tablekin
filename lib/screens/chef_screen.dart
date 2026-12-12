@@ -1,3 +1,4 @@
+import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -157,7 +158,7 @@ class _ChefScreenState extends State<ChefScreen> {
         ],
         cancelButton: CupertinoActionSheetAction(
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('取消'),
+          child: Text(copyFor(context, 'Cancel', '取消')),
         ),
       ),
     );
@@ -235,8 +236,8 @@ class _ChefScreenState extends State<ChefScreen> {
                     Expanded(
                       child: Row(
                         children: [
-                          const Text(
-                            '下厨',
+                          Text(
+                            copyFor(context, 'Kitchen', '下厨'),
                             style: TextStyle(
                               fontSize: 26,
                               fontWeight: FontWeight.w700,
@@ -257,7 +258,7 @@ class _ChefScreenState extends State<ChefScreen> {
                     ),
                   CircleIconButton(
                     icon: CupertinoIcons.ticket,
-                    semanticLabel: '输入邀请码加入厨房',
+                    semanticLabel: copyFor(context, 'Join with a code', '输入邀请码加入厨房'),
                     onTap: () async {
                       await pushCupertino(context, const JoinKitchenScreen());
                       _load();
@@ -267,7 +268,7 @@ class _ChefScreenState extends State<ChefScreen> {
                   CircleIconButton(
                     icon: CupertinoIcons.plus,
                     active: true,
-                    semanticLabel: '新建厨房',
+                    semanticLabel: copyFor(context, 'New kitchen', '新建厨房'),
                     onTap: () async {
                       final created = await pushCupertino(context, const KitchenFormScreen());
                       if (created != null) _load();
@@ -316,7 +317,7 @@ class _ChefScreenState extends State<ChefScreen> {
                               ),
                             ),
                           ),
-                          Text('去查看', style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor)),
+                          Text(copyFor(context, 'View', '去查看'), style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor)),
                           const SizedBox(width: 2),
                           Icon(CupertinoIcons.chevron_right, size: 14, color: skin.mutedInkColor),
                         ],
@@ -327,7 +328,7 @@ class _ChefScreenState extends State<ChefScreen> {
               ],
 
               SectionHeader(
-                title: '我的厨房',
+                title: copyFor(context, 'My kitchens', '我的厨房'),
                 trailing: Text('${managed.length} 家', style: TextStyle(color: context.skin.mutedInkColor)),
               ),
               if (_loading)
@@ -335,10 +336,10 @@ class _ChefScreenState extends State<ChefScreen> {
               else if (managed.isEmpty)
                 EmptyStateView(
                   icon: CupertinoIcons.house,
-                  title: '还没有厨房',
-                  subtitle: '新建厨房后，就可以添加菜品并分享给亲友。',
+                  title: copyFor(context, 'No kitchens yet', '还没有厨房'),
+                  subtitle: copyFor(context, 'Start a menu and share it with friends.', '新建厨房后，就可以添加菜品并分享给亲友。'),
                   action: PrimaryPillButton(
-                    label: '新建厨房',
+                    label: copyFor(context, 'New kitchen', '新建厨房'),
                     onPressed: () async {
                       final created = await pushCupertino(context, const KitchenFormScreen());
                       if (created != null) _load();
@@ -401,7 +402,7 @@ class _ChefScreenState extends State<ChefScreen> {
                                             const Icon(CupertinoIcons.camera, color: AppColors.textPrimary, size: 13),
                                           const SizedBox(width: 5),
                                           Text(
-                                            coverUrl != null ? '换封面' : '上传封面',
+                                            coverUrl != null ? copyFor(context, 'Change cover', '换封面') : copyFor(context, 'Upload cover', '上传封面'),
                                             style: const TextStyle(
                                               color: AppColors.textPrimary,
                                               fontSize: 11.5,
@@ -444,7 +445,7 @@ class _ChefScreenState extends State<ChefScreen> {
                                 Expanded(
                                   child: _actionTab(
                                     CupertinoIcons.book,
-                                    '菜单',
+                                    copyFor(context, 'Menu', '菜单'),
                                     onTap: () => pushCupertino(context, MenuScreen(kitchenId: k.id)),
                                   ),
                                 ),
@@ -462,7 +463,7 @@ class _ChefScreenState extends State<ChefScreen> {
                                 Expanded(
                                   child: _actionTab(
                                     CupertinoIcons.person_2,
-                                    '成员',
+                                    copyFor(context, 'People', '成员'),
                                     onTap: () async {
                                       await pushCupertino(context, MembersScreen(kitchenId: k.id));
                                       _load();
@@ -472,7 +473,7 @@ class _ChefScreenState extends State<ChefScreen> {
                                   Expanded(
                                     child: _actionTab(
                                       CupertinoIcons.share,
-                                      '分享卡',
+                                      copyFor(context, 'Share', '分享卡'),
                                       onTap: () => _openShareCard(k),
                                     ),
                                   ),

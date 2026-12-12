@@ -25,6 +25,11 @@ final Uint8List _tinyPng = base64Decode(
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    final dispatcher = TestWidgetsFlutterBinding.instance.platformDispatcher;
+    dispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(dispatcher.clearLocaleTestValue);
+  });
 
   testWidgets('Live Cloudflare Worker + iOS 26.2 Simulator E2E verification across Phases 1-8', (tester) async {
     SharedPreferences.setMockInitialValues({});

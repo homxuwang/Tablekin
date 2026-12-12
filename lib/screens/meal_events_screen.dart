@@ -1,3 +1,4 @@
+import 'package:share_plus/share_plus.dart';
 import '../widgets/rsvp_dialog.dart';
 import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
@@ -11,6 +12,17 @@ import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
 import 'food_memories_screen.dart';
 import 'prep_shopping_screen.dart';
+
+String _eventStatus(BuildContext context, MealEvent event) {
+  if (useChinese(context)) return event.statusLabel;
+  return switch (event.status) {
+    'confirmed' => 'Menu set',
+    'voting' => 'Voting',
+    'completed' => 'Finished',
+    'cancelled' => 'Canceled',
+    _ => 'Planning',
+  };
+}
 
 class MealEventsScreen extends StatefulWidget {
   const MealEventsScreen({super.key});
@@ -63,21 +75,21 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
     final code = await showCupertinoDialog<String>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('输入饭局码加入'),
+        title: Text(copyFor(context, 'Enter a gathering code', '输入饭局码加入')),
         content: Padding(
           padding: const EdgeInsets.only(top: 10),
           child: CupertinoTextField(
             controller: codeCtrl,
-            placeholder: '例如：EVT2026A',
+            placeholder: copyFor(context, 'e.g. EVT2026A', '例如：EVT2026A'),
             textCapitalization: TextCapitalization.characters,
           ),
         ),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: const Text('取消')),
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx), child: Text(copyFor(context, 'Cancel', '取消'))),
           CupertinoDialogAction(
             isDefaultAction: true,
             onPressed: () => Navigator.pop(ctx, codeCtrl.text.trim()),
-            child: const Text('加入饭局'),
+            child: Text(copyFor(context, 'Join gathering', '加入饭局')),
           ),
         ],
       ),
@@ -86,7 +98,7 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
     try {
       final detail = await AppStateScope.read(context).backend.joinMealEventByCode(code);
       if (!mounted) return;
-      showAppToast(context, '已加入「${detail.event.title}」');
+      showAppToast(context, copyFor(context, 'Joined ${detail.event.title}', '已加入「${detail.event.title}」'));
       await pushCupertino(context, MealEventDetailScreen(eventId: detail.event.id));
       _load();
     } catch (e) {
@@ -96,7 +108,7 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
 
   Future<void> _openCreateEventSheet() async {
     if (_managedKitchens.isEmpty) {
-      showAppToast(context, '先创建一个自己的小馆，就能发起多人饭局啦', isError: true);
+      showAppToast(context, copyFor(context, 'Create a kitchen to host a gathering.', '先创建一个自己的小馆，就能发起多人饭局啦'), isError: true);
       return;
     }
     final backend = AppStateScope.read(context).backend;
@@ -104,11 +116,11 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
     final dishes = await backend.fetchDishes(kitchen.id);
     if (!mounted) return;
 
-    final titleCtrl = TextEditingController(text: '周末好友围炉小聚');
-    final descCtrl = TextEditingController(text: '一起投票选想吃的菜，顺便认领酒水和甜品～');
+    final titleCtrl = TextEditingController(text: copyFor(context, 'Weekend dinner', '周末好友围炉小聚'));
+    final descCtrl = TextEditingController(text: copyFor(context, 'Vote for your favorites and pick something to bring.', '一起投票选想吃的菜，顺便认领酒水和甜品～'));
     final dateCtrl = TextEditingController(text: todayDateString(DateTime.now().add(const Duration(days: 3))));
     final timeCtrl = TextEditingController(text: '18:30');
-    final locCtrl = TextEditingController(text: '我家餐桌');
+    final locCtrl = TextEditingController(text: copyFor(context, 'My place', '我家餐桌'));
     final invitedFriends = <String>{};
     final seedDishIds = <int>{...dishes.take(3).map((d) => d.id)};
 
@@ -128,11 +140,11 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('发起一场多人饭局', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    Text(copyFor(context, 'Host a gathering', '发起一场多人饭局'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 12),
                     TextField(
                       controller: titleCtrl,
-                      decoration: const InputDecoration(labelText: '饭局主题', isDense: true),
+                      decoration: InputDecoration(labelText: copyFor(context, 'Title', '饭局主题'), isDense: true),
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -140,14 +152,14 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
                         Expanded(
                           child: TextField(
                             controller: dateCtrl,
-                            decoration: const InputDecoration(labelText: '日期 (YYYY-MM-DD)', isDense: true),
+                            decoration: InputDecoration(labelText: copyFor(context, 'Date (YYYY-MM-DD)', '日期 (YYYY-MM-DD)'), isDense: true),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: TextField(
                             controller: timeCtrl,
-                            decoration: const InputDecoration(labelText: '时间', isDense: true),
+                            decoration: InputDecoration(labelText: copyFor(context, 'Time', '时间'), isDense: true),
                           ),
                         ),
                       ],
@@ -155,17 +167,17 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
                     const SizedBox(height: 10),
                     TextField(
                       controller: locCtrl,
-                      decoration: const InputDecoration(labelText: '地点备注', isDense: true),
+                      decoration: InputDecoration(labelText: copyFor(context, 'Location', '地点备注'), isDense: true),
                     ),
                     const SizedBox(height: 10),
                     TextField(
                       controller: descCtrl,
                       maxLines: 2,
-                      decoration: const InputDecoration(labelText: '饭局说明（选填）', isDense: true),
+                      decoration: InputDecoration(labelText: copyFor(context, 'Details (optional)', '饭局说明（选填）'), isDense: true),
                     ),
                     if (_friends.friends.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      const Text('邀请好友加入', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                      Text(copyFor(context, 'Invite friends', '邀请好友加入'), style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
@@ -191,7 +203,7 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
                     ],
                     if (dishes.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      const Text('放几道候选菜让大家投票', style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
+                      Text(copyFor(context, 'Select dishes to vote on', '放几道候选菜让大家投票'), style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary)),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
@@ -217,12 +229,12 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
                     ],
                     const SizedBox(height: 18),
                     PrimaryPillButton(
-                      label: '创建饭局并开启投票',
+                      label: copyFor(context, 'Create and start voting', '创建饭局并开启投票'),
                       icon: CupertinoIcons.person_3_fill,
                       loading: saving,
                       onPressed: () async {
                         if (titleCtrl.text.trim().isEmpty) {
-                          showAppToast(ctx, '请先填一个饭局主题', isError: true);
+                          showAppToast(ctx, copyFor(context, 'Enter a title first', '请先填一个饭局主题'), isError: true);
                           return;
                         }
                         setSheetState(() => saving = true);
@@ -254,7 +266,7 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
     );
 
     if (created != null && mounted) {
-      showAppToast(context, '饭局已发起，快把饭局码发给好友一起选菜！');
+      showAppToast(context, copyFor(context, 'Share your code to invite friends.', '饭局已发起，快把饭局码发给好友一起选菜！'));
       await pushCupertino(context, MealEventDetailScreen(eventId: created.event.id));
       _load();
     }
@@ -264,18 +276,18 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('多人饭局'),
+        title: Text(copyFor(context, 'Gatherings', '多人饭局')),
         actions: [
           CupertinoButton(
             padding: const EdgeInsets.symmetric(horizontal: 10),
             onPressed: _openJoinDialog,
-            child: const Text('加入', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+            child: Text(copyFor(context, 'Join', '加入'), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
           ),
           CupertinoButton(
             padding: const EdgeInsets.only(right: 12),
             onPressed: _openCreateEventSheet,
-            child: const Text(
-              '发起饭局',
+            child: Text(
+              copyFor(context, 'Host', '发起饭局'),
               style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.accent),
             ),
           ),
@@ -293,10 +305,10 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
                   if (_events.isEmpty)
                     EmptyStateView(
                       icon: CupertinoIcons.person_3,
-                      title: '还没有多人饭局',
-                      subtitle: '组一桌好友饭局：大家一起投票选菜、分工带酒水小菜，主厨一键敲定菜单并自动汇总采购清单。',
+                      title: copyFor(context, 'No gatherings yet', '还没有多人饭局'),
+                      subtitle: copyFor(context, 'Vote on dishes, decide who brings what and turn the final menu into a shopping list.', '组一桌好友饭局：大家一起投票选菜、分工带酒水小菜，主厨一键敲定菜单并自动汇总采购清单。'),
                       action: PrimaryPillButton(
-                        label: '发起第一场饭局',
+                        label: copyFor(context, 'Host your first gathering', '发起第一场饭局'),
                         icon: CupertinoIcons.plus,
                         onPressed: _openCreateEventSheet,
                       ),
@@ -323,7 +335,7 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
                                     ),
                                   ),
                                   SmallTag(
-                                    label: ev.statusLabel,
+                                    label: _eventStatus(context, ev),
                                     bg: ev.isConfirmed
                                         ? AppColors.oliveSoft
                                         : (active ? AppColors.amberSoft : AppColors.surfaceSoft),
@@ -335,7 +347,7 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                '${ev.eventDate} ${ev.eventTime} · ${ev.kitchenName} · ${ev.participantCount} 人参与',
+                                '${ev.eventDate} ${ev.eventTime} · ${ev.kitchenName} · ${ev.participantCount} ${copyFor(context, "guests", "人参与")}',
                                 style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                               ),
                               if (ev.description.isNotEmpty) ...[
@@ -350,9 +362,9 @@ class _MealEventsScreenState extends State<MealEventsScreen> {
                               const SizedBox(height: 8),
                               Row(
                                 children: [
-                                  SmallTag(label: '饭局码 ${ev.code}'),
+                                  SmallTag(label: copyFor(context, 'Code ${ev.code}', '饭局码 ${ev.code}')),
                                   const Spacer(),
-                                  const Text('进入饭局 →', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.accent)),
+                                  Text(copyFor(context, 'Details →', '进入饭局 →'), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.accent)),
                                 ],
                               ),
                             ],
@@ -441,7 +453,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('提名一道候选菜', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  Text(copyFor(context, 'Suggest a dish', '提名一道候选菜'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                   if (_kitchenDishes.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Wrap(
@@ -467,16 +479,16 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                   TextField(
                     controller: nameCtrl,
                     onChanged: (_) => pickedDishId = null,
-                    decoration: const InputDecoration(labelText: '菜名', hintText: '从上方选或输入想吃的菜', isDense: true),
+                    decoration: InputDecoration(labelText: copyFor(context, 'Dish name', '菜名'), hintText: copyFor(context, 'Pick a dish or type a name', '从上方选或输入想吃的菜'), isDense: true),
                   ),
                   const SizedBox(height: 10),
                   TextField(
                     controller: noteCtrl,
-                    decoration: const InputDecoration(labelText: '推荐理由（选填）', isDense: true),
+                    decoration: InputDecoration(labelText: copyFor(context, 'Note (optional)', '推荐理由（选填）'), isDense: true),
                   ),
                   const SizedBox(height: 14),
                   PrimaryPillButton(
-                    label: '加入投票池',
+                    label: copyFor(context, 'Add to ballot', '加入投票池'),
                     onPressed: () async {
                       if (nameCtrl.text.trim().isEmpty) return;
                       try {
@@ -506,7 +518,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
     final detail = _detail;
     if (detail == null) return;
     if (detail.candidates.isEmpty) {
-      showAppToast(context, '先至少提名一道候选菜再确认最终菜单', isError: true);
+      showAppToast(context, copyFor(context, 'Suggest at least one dish first.', '先至少提名一道候选菜再确认最终菜单'), isError: true);
       return;
     }
 
@@ -529,10 +541,10 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('主厨敲定最终菜单与份数', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    Text(copyFor(context, 'Choose dishes and portions', '主厨敲定最终菜单与份数'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
-                    const Text(
-                      '确认后会为这顿饭预留食材，并把缺少的食材加入采购清单。',
+                    Text(
+                      copyFor(context, 'Confirm to reserve ingredients and add missing items to the shopping list.', '确认后会为这顿饭预留食材，并把缺少的食材加入采购清单。'),
                       style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                     ),
                     const SizedBox(height: 12),
@@ -557,7 +569,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(c.dishName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-                                  Text('${c.voteCount} 票支持', style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
+                                  Text(copyFor(context, 'Votes: ${c.voteCount}', '${c.voteCount} 票支持'), style: const TextStyle(fontSize: 11.5, color: AppColors.textMuted)),
                                 ],
                               ),
                             ),
@@ -567,7 +579,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                                   ? () => setSheetState(() => portions[c.id] = qty - 1)
                                   : null,
                             ),
-                            Text('$qty 份', style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text(copyFor(context, '×$qty', '$qty 份'), style: const TextStyle(fontWeight: FontWeight.w700)),
                             IconButton(
                               icon: const Icon(CupertinoIcons.plus_circle, size: 20),
                               onPressed: isOn && qty < 10
@@ -580,7 +592,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                     }),
                     const SizedBox(height: 14),
                     PrimaryPillButton(
-                      label: '确认最终菜单',
+                      label: copyFor(context, 'Confirm menu', '确认最终菜单'),
                       icon: CupertinoIcons.checkmark_alt,
                       loading: saving,
                       onPressed: () async {
@@ -597,7 +609,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                             )
                             .toList();
                         if (chosen.isEmpty) {
-                          showAppToast(ctx, '请至少保留一道菜', isError: true);
+                          showAppToast(ctx, copyFor(context, 'Keep at least one dish', '请至少保留一道菜'), isError: true);
                           return;
                         }
                         setSheetState(() => saving = true);
@@ -649,16 +661,16 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('新增聚餐分工', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  Text(copyFor(context, 'New task', '新增聚餐分工'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
                   const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
-                    children: const [
-                      ('bring_dish', '带一道菜'),
-                      ('buy_ingredient', '帮忙买菜'),
-                      ('bring_drink', '带酒水/水果'),
-                      ('prep', '帮厨打下手'),
+                    children: [
+                      ('bring_dish', copyFor(context, 'Dish', '带一道菜')),
+                      ('buy_ingredient', copyFor(context, 'Groceries', '帮忙买菜')),
+                      ('bring_drink', copyFor(context, 'Drinks or fruit', '带酒水/水果')),
+                      ('prep', copyFor(context, 'Prep', '帮厨打下手')),
                     ].map((pair) {
                       final on = kind == pair.$1;
                       return GestureDetector(
@@ -674,21 +686,21 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: titleCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '分工内容',
-                      hintText: '例如：带一箱无糖气泡水、顺路买一把香菜',
+                    decoration: InputDecoration(
+                      labelText: copyFor(context, 'Task', '分工内容'),
+                      hintText: copyFor(context, 'e.g. Bring sparkling water', '例如：带一箱无糖气泡水、顺路买一把香菜'),
                       isDense: true,
                     ),
                   ),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('由我来认领这项分工', style: TextStyle(fontSize: 14)),
+                    title: Text(copyFor(context, 'I’ll do this', '由我来认领这项分工'), style: TextStyle(fontSize: 14)),
                     value: claimNow,
                     onChanged: (v) => setSheetState(() => claimNow = v),
                   ),
                   const SizedBox(height: 10),
                   PrimaryPillButton(
-                    label: '添加分工',
+                    label: copyFor(context, 'Add task', '添加分工'),
                     onPressed: () async {
                       if (titleCtrl.text.trim().isEmpty) return;
                       try {
@@ -749,14 +761,14 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
     final ok = await showCupertinoDialog<bool>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('取消这场饭局？'),
-        content: const Text('取消后会自动释放已预留的食材并通知参与好友。'),
+        title: Text(copyFor(context, 'Cancel gathering?', '取消这场饭局？')),
+        content: Text(copyFor(context, 'Reserved ingredients will be released and guests notified.', '取消后会自动释放已预留的食材并通知参与好友。')),
         actions: [
-          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: const Text('先不取消')),
+          CupertinoDialogAction(onPressed: () => Navigator.pop(ctx, false), child: Text(copyFor(context, 'Keep gathering', '先不取消'))),
           CupertinoDialogAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('确认取消'),
+            child: Text(copyFor(context, 'Cancel gathering', '确认取消')),
           ),
         ],
       ),
@@ -778,11 +790,32 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
   Widget build(BuildContext context) {
     final detail = _detail;
     final myUid = AppStateScope.of(context).currentUser?.id;
+    final going = detail?.participants.where((p) => p.rsvpStatus == 'going').length ?? 0;
+    final maybe = detail?.participants.where((p) => p.rsvpStatus == 'maybe').length ?? 0;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(detail?.event.title ?? '多人饭局'),
+        title: Text(detail?.event.title ?? copyFor(context, 'Gatherings', '多人饭局')),
         actions: [
+          if (detail != null && detail.canManage && !detail.event.isCompleted && !detail.event.isCancelled)
+            Builder(builder: (anchor) => IconButton(
+              tooltip: copyFor(context, 'Share invite', '分享饭局邀请'),
+              icon: const Icon(CupertinoIcons.share),
+              onPressed: () async {
+                final e = detail.event;
+                final box = anchor.findRenderObject() as RenderBox;
+                final invite = copyFor(context,
+                  'Join me for ${e.title}!\n${e.eventDate} · ${e.eventTime}\nOpen Tablekin → Gatherings → Join. Code: ${e.code}',
+                  '邀请你来「${e.title}」！\n${e.eventDate} · ${e.eventTime}\n打开一桌人 → 多人饭局 → 加入，输入饭局码 ${e.code}');
+                try {
+                  await SharePlus.instance.share(ShareParams(
+                    text: invite, sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+                  ));
+                } catch (_) {
+                  if (context.mounted) showAppToast(context, copyFor(context, 'Copy the invite code instead.', '请复制饭局码分享。'), isError: true);
+                }
+              },
+            )),
           if (detail != null && detail.canManage)
             CupertinoButton(
               padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -790,14 +823,14 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                 context,
                 PrepShoppingScreen(kitchenId: detail.event.kitchenId, initialSegment: 1),
               ),
-              child: const Text('采购单', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.accent)),
+              child: Text(copyFor(context, 'Groceries', '采购单'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.accent)),
             ),
         ],
       ),
       body: _loading
           ? const Center(child: CupertinoActivityIndicator())
           : detail == null
-              ? Center(child: InfoBanner(message: _error ?? '无法查看该饭局'))
+              ? Center(child: InfoBanner(message: _error ?? copyFor(context, 'Gathering unavailable', '无法查看该饭局')))
               : RefreshIndicator(
                   color: AppColors.primary,
                   onRefresh: _load,
@@ -814,7 +847,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                             Row(
                               children: [
                                 SmallTag(
-                                  label: detail.event.statusLabel,
+                                  label: _eventStatus(context, detail.event),
                                   bg: AppColors.primary,
                                   fg: Colors.white,
                                 ),
@@ -822,10 +855,10 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                                 GestureDetector(
                                   onTap: () {
                                     Clipboard.setData(ClipboardData(text: detail.event.code));
-                                    showAppToast(context, '饭局码 ${detail.event.code} 已复制，发给好友即可加入');
+                                    showAppToast(context, copyFor(context, 'Code copied. Send it to your guests.', '饭局码 ${detail.event.code} 已复制，发给好友即可加入'));
                                   },
                                   child: SmallTag(
-                                    label: '饭局码 ${detail.event.code} · 复制',
+                                    label: copyFor(context, 'Copy ${detail.event.code}', '饭局码 ${detail.event.code} · 复制'),
                                     bg: AppColors.surface,
                                     fg: AppColors.primary,
                                   ),
@@ -851,7 +884,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                       ),
 
                       // Participants & RSVP
-                      SectionHeader(title: copyFor(context, 'Guests · ${detail.participants.length}', '这一桌的人 · ${detail.participants.length} 位')),
+                      SectionHeader(title: copyFor(context, 'Going · $going   Maybe · $maybe', '参加 $going 人 · 待定 $maybe 人')),
                       if (!detail.event.isCancelled && !detail.event.isCompleted)
                         OutlinedButton.icon(
                           onPressed: _busy ? null : () => _respond(detail.participants.where((p) => p.userId == myUid).firstOrNull),
@@ -883,18 +916,18 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                       // Voting or Final Confirmed Menu
                       if (detail.event.isOpenForVoting) ...[
                         SectionHeader(
-                          title: '共同选菜与投票 · ${detail.candidates.length} 道',
+                          title: copyFor(context, 'Voting · ${detail.candidates.length}', '共同选菜与投票 · ${detail.candidates.length} 道'),
                           trailing: GestureDetector(
                             onTap: _openAddCandidateSheet,
-                            child: const Text(
-                              '+ 提名想吃的菜',
+                            child: Text(
+                              copyFor(context, '+ Suggest', '+ 提名想吃的菜'),
                               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.accent),
                             ),
                           ),
                         ),
                         if (detail.candidates.isEmpty)
-                          const AppCard(
-                            child: Text('还没有候选菜，点右上角提名第一道吧！', style: TextStyle(color: AppColors.textMuted)),
+                          AppCard(
+                            child: Text(copyFor(context, 'Suggest the first dish to get started.', '还没有候选菜，点右上角提名第一道吧！'), style: TextStyle(color: AppColors.textMuted)),
                           )
                         else
                           ...detail.candidates.map(
@@ -943,13 +976,13 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                         if (detail.canManage) ...[
                           const SizedBox(height: 10),
                           PrimaryPillButton(
-                            label: '主厨敲定最终菜单与份数',
+                            label: copyFor(context, 'Choose dishes and portions', '主厨敲定最终菜单与份数'),
                             icon: CupertinoIcons.checkmark_seal_fill,
                             onPressed: _openConfirmMenuSheet,
                           ),
                         ],
                       ] else ...[
-                        SectionHeader(title: '最终敲定菜单 · ${detail.menuItems.length} 道'),
+                        SectionHeader(title: copyFor(context, 'Final menu · ${detail.menuItems.length}', '最终敲定菜单 · ${detail.menuItems.length} 道')),
                         AppCard(
                           padding: EdgeInsets.zero,
                           child: Column(
@@ -978,20 +1011,20 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
 
                       // Collaborative Potluck Tasks
                       SectionHeader(
-                        title: '聚餐分工带菜 · ${detail.tasks.length} 项',
+                        title: copyFor(context, 'Tasks · ${detail.tasks.length}', '聚餐分工带菜 · ${detail.tasks.length} 项'),
                         trailing: !detail.event.isCancelled && !detail.event.isCompleted
                             ? GestureDetector(
                                 onTap: _openAddTaskSheet,
-                                child: const Text(
-                                  '+ 新增分工',
+                                child: Text(
+                                  copyFor(context, '+ Add', '+ 新增分工'),
                                   style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.accent),
                                 ),
                               )
                             : null,
                       ),
                       if (detail.tasks.isEmpty)
-                        const AppCard(
-                          child: Text('暂无分工，可以添加谁带饮料、谁带甜品或帮忙买菜。', style: TextStyle(color: AppColors.textMuted)),
+                        AppCard(
+                          child: Text(copyFor(context, 'Who can bring drinks, dessert or groceries?', '暂无分工，可以添加谁带饮料、谁带甜品或帮忙买菜。'), style: TextStyle(color: AppColors.textMuted)),
                         )
                       else
                         AppCard(
@@ -1042,7 +1075,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                                                     .claimMealTask(widget.eventId, t.id);
                                                 _load();
                                               },
-                                              child: const Text('我来带', style: TextStyle(fontSize: 12, color: Colors.white)),
+                                              child: Text(copyFor(context, 'Claim', '我来带'), style: TextStyle(fontSize: 12, color: Colors.white)),
                                             )
                                           : (isMine && t.status == 'claimed'
                                               ? CupertinoButton(
@@ -1054,7 +1087,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                                                         .claimMealTask(widget.eventId, t.id, unclaim: true);
                                                     _load();
                                                   },
-                                                  child: const Text('退回', style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                                                  child: Text(copyFor(context, 'Release', '退回'), style: TextStyle(fontSize: 12, color: AppColors.textMuted)),
                                                 )
                                               : null),
                                     );
@@ -1068,14 +1101,14 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                       if (detail.canManage && detail.event.isConfirmed) ...[
                         const SizedBox(height: 20),
                         PrimaryPillButton(
-                          label: '饭局圆满结束（核销预留库存）',
+                          label: copyFor(context, 'Finish and use reserved ingredients', '饭局圆满结束（核销预留库存）'),
                           icon: CupertinoIcons.checkmark_circle_fill,
                           loading: _busy,
                           onPressed: _completeEvent,
                         ),
                         const SizedBox(height: 10),
                         GhostPillButton(
-                          label: '取消饭局并释放预留',
+                          label: copyFor(context, 'Cancel and release reservations', '取消饭局并释放预留'),
                           danger: true,
                           onPressed: _busy ? null : _cancelEvent,
                         ),
@@ -1083,7 +1116,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                       if (detail.event.isConfirmed || detail.event.isCompleted) ...[
                         const SizedBox(height: 10),
                         GhostPillButton(
-                          label: '沉淀为美食回忆（支持同桌传图留言）',
+                          label: copyFor(context, 'Create a shared memory', '沉淀为美食回忆（支持同桌传图留言）'),
                           icon: CupertinoIcons.book_fill,
                           onPressed: () => showCaptureMemorySheet(
                             context,

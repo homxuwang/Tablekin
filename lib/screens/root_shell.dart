@@ -1,3 +1,4 @@
+import '../utils/language.dart';
 import 'dart:ui';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,10 +53,10 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('暂时无法连接厨房，登录信息已保留'),
+              Text(copyFor(context, 'Unable to connect. You are still signed in.', '暂时无法连接厨房，登录信息已保留')),
               const SizedBox(height: 16),
-              FilledButton(onPressed: state.retrySession, child: const Text('重新连接')),
-              TextButton(onPressed: state.signOut, child: const Text('退出当前账号')),
+              FilledButton(onPressed: state.retrySession, child: Text(copyFor(context, 'Retry', '重新连接'))),
+              TextButton(onPressed: state.signOut, child: Text(copyFor(context, 'Sign out', '退出当前账号'))),
             ],
           ),
         ),
@@ -101,7 +102,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
                       index: 0,
                       icon: CupertinoIcons.compass,
                       activeIcon: CupertinoIcons.compass_fill,
-                      label: '点菜',
+                      label: copyFor(context, 'Home', '点菜'),
                       active: state.tabIndex == 0,
                     ),
                     _tabItem(
@@ -109,7 +110,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
                       index: 1,
                       icon: CupertinoIcons.flame,
                       activeIcon: CupertinoIcons.flame_fill,
-                      label: '下厨',
+                      label: copyFor(context, 'Kitchen', '下厨'),
                       active: state.tabIndex == 1,
                     ),
                     _tabItem(
@@ -117,7 +118,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
                       index: 2,
                       icon: CupertinoIcons.tray,
                       activeIcon: CupertinoIcons.tray_fill,
-                      label: '点单',
+                      label: copyFor(context, 'Orders', '点单'),
                       active: state.tabIndex == 2,
                       badge: badge,
                     ),
@@ -126,7 +127,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
                       index: 3,
                       icon: CupertinoIcons.person,
                       activeIcon: CupertinoIcons.person_fill,
-                      label: '我的',
+                      label: copyFor(context, 'Profile', '我的'),
                       active: state.tabIndex == 3,
                     ),
                   ],

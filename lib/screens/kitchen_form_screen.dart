@@ -167,7 +167,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
     if (_saving || _uploadingCover) return;
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
-      setState(() => _error = '请先给厨房起个名字');
+      setState(() => _error = copyFor(context, 'Name your kitchen first', '请先给厨房起个名字'));
       return;
     }
     setState(() {
@@ -219,8 +219,8 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
         final next = await showCupertinoModalPopup<String>(
           context: context,
           builder: (ctx) => CupertinoActionSheet(
-            title: Text('「${created.name}」已开张'),
-            message: const Text('现在就可以加菜，或邀请亲友一起点餐。'),
+            title: Text(copyFor(context, '${created.name} is open', '「${created.name}」已开张')),
+            message: Text(copyFor(context, 'Build a menu or invite friends to order.', '现在就可以加菜，或邀请亲友一起点餐。')),
             actions: [
               CupertinoActionSheetAction(
                 isDefaultAction: true,
@@ -229,16 +229,16 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
               ),
               CupertinoActionSheetAction(
                 onPressed: () => Navigator.pop(ctx, 'dish'),
-                child: const Text('添加第一道菜'),
+                child: Text(copyFor(context, 'Add a dish manually', '添加第一道菜')),
               ),
               CupertinoActionSheetAction(
                 onPressed: () => Navigator.pop(ctx, 'invite'),
-                child: const Text('邀请亲友'),
+                child: Text(copyFor(ctx, 'Invite friends', '邀请亲友')),
               ),
             ],
             cancelButton: CupertinoActionSheetAction(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('稍后再说'),
+              child: Text(copyFor(context, 'Maybe later', '稍后再说')),
             ),
           ),
         );
@@ -268,7 +268,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
         actions: [
           CupertinoDialogAction(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
+            child: Text(copyFor(context, 'Cancel', '取消')),
           ),
           CupertinoDialogAction(
             isDestructiveAction: true,
@@ -298,7 +298,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
   Widget build(BuildContext context) {
     final hasCover = _coverPreviewUrl != null && _coverPreviewUrl!.isNotEmpty;
     return Scaffold(
-      appBar: AppBar(title: Text(_isEdit ? '资料与可见性' : '新建厨房')),
+      appBar: AppBar(title: Text(_isEdit ? copyFor(context, 'Kitchen settings', '资料与可见性') : copyFor(context, 'New kitchen', '新建厨房'))),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
         children: [
@@ -340,7 +340,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                                 const Icon(CupertinoIcons.photo, color: Colors.white, size: 14),
                               const SizedBox(width: 6),
                               Text(
-                                hasCover ? '更换封面' : '添加封面',
+                                hasCover ? copyFor(context, 'Change cover', '更换封面') : copyFor(context, 'Add cover', '添加封面'),
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 12.5,
@@ -368,23 +368,23 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                   controller: _nameCtrl,
                   maxLength: 30,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
-                    labelText: '厨房名称',
-                    hintText: '例如：老王家的小灶',
+                  decoration: InputDecoration(
+                    labelText: copyFor(context, 'Kitchen name', '厨房名称'),
+                    hintText: copyFor(context, 'e.g. Sam’s Sunday Kitchen', '例如：老王家的小灶'),
                     counterText: '',
                   ),
                 ),
                 if (!_isEdit && !_expanded)
-                  const Text('只需一个名字。默认按轻量模式开张，稍后可以添加菜品和设置库存。'),
+                  Text(copyFor(context, 'All you need is a name. Add dishes and track ingredients later.', '只需一个名字。默认按轻量模式开张，稍后可以添加菜品和设置库存。')),
                 if (_isEdit || _expanded) ...[
                 const SizedBox(height: 14),
                 TextField(
                   controller: _descCtrl,
                   maxLines: 3,
                   maxLength: 120,
-                  decoration: const InputDecoration(
-                    labelText: '简介（选填）',
-                    hintText: '简单介绍一下厨房',
+                  decoration: InputDecoration(
+                    labelText: copyFor(context, 'About (optional)', '简介（选填）'),
+                    hintText: copyFor(context, 'What’s on the menu?', '简单介绍一下厨房'),
                     counterText: '',
                   ),
                 ),
@@ -393,9 +393,9 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                   TextField(
                     controller: _nickCtrl,
                     maxLength: 12,
-                    decoration: const InputDecoration(
-                      labelText: '主厨称呼（选填）',
-                      hintText: '例如：大厨、妈妈',
+                    decoration: InputDecoration(
+                      labelText: copyFor(context, 'Host (optional)', '主厨称呼（选填）'),
+                      hintText: copyFor(context, 'e.g. Chef Alex', '例如：大厨、妈妈'),
                       counterText: '',
                     ),
                   ),
@@ -409,7 +409,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
             TextButton.icon(
               onPressed: () => setState(() => _expanded = !_expanded),
               icon: Icon(_expanded ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down, size: 14),
-              label: Text(_expanded ? '收起更多设置' : '更多设置 · 营业、风格与库存'),
+              label: Text(_expanded ? copyFor(context, 'Show less', '收起更多设置') : copyFor(context, 'Hours, theme & pantry', '更多设置 · 营业、风格与库存')),
             ),
           if (_isEdit || _expanded) ...[
           const SectionHeader(title: '小馆个性与营业状态（选填）'),
@@ -725,7 +725,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
           ],
           const SizedBox(height: 22),
           PrimaryPillButton(
-            label: _isEdit ? '保存修改' : '创建厨房',
+            label: _isEdit ? copyFor(context, 'Save changes', '保存修改') : copyFor(context, 'Create kitchen', '创建厨房'),
             loading: _saving || _uploadingCover,
             onPressed: _save,
           ),

@@ -1,3 +1,4 @@
+import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import '../theme/app_theme.dart';
 import 'common_widgets.dart';
@@ -59,7 +60,7 @@ class OnboardingGuideCard extends StatelessWidget {
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  '开店指南 ${progress.doneCount}/4',
+                  copyFor(context, 'Get started · ${progress.doneCount}/4', '开店指南 ${progress.doneCount}/4'),
                   style: const TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w700,
@@ -70,23 +71,23 @@ class OnboardingGuideCard extends StatelessWidget {
               const Spacer(),
               GestureDetector(
                 onTap: onDismiss,
-                child: const Text(
-                  '跳过引导',
+                child: Text(
+                  copyFor(context, 'Skip', '跳过引导'),
                   style: TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          const Text(
-            '开一家只招待亲友的小餐馆',
+          Text(
+            copyFor(context, 'Open a kitchen just for friends', '开一家只招待亲友的小餐馆'),
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
           ),
           const SizedBox(height: 10),
-          _stepRow('1. 创建我的私人小馆', progress.hasOwnKitchen, onCreateKitchen),
-          _stepRow('2. 添上第一道拿手菜', progress.hasDish, onAddDish),
-          _stepRow('3. 邀请第一位好友来串门', progress.hasFriend, onInviteFriend),
-          _stepRow('4. 完成第一次点餐体验', progress.hasOrder, onPlaceOrder),
+          _stepRow(copyFor(context, '1. Create your kitchen', '1. 创建我的私人小馆'), progress.hasOwnKitchen, onCreateKitchen),
+          _stepRow(copyFor(context, '2. Add a favorite dish', '2. 添上第一道拿手菜'), progress.hasDish, onAddDish),
+          _stepRow(copyFor(context, '3. Invite a friend', '3. 邀请第一位好友来串门'), progress.hasFriend, onInviteFriend),
+          _stepRow(copyFor(context, '4. Place your first order', '4. 完成第一次点餐体验'), progress.hasOrder, onPlaceOrder),
         ],
       ),
     );

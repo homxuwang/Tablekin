@@ -1,3 +1,5 @@
+import 'quick_menu_screen.dart';
+import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import '../config/app_config.dart';
@@ -36,6 +38,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<SocialFeedEvent> _feedEvents = [];
   List<TreatInvitation> _pendingInvitations = [];
   List<MealEvent> _activeMealEvents = [];
+  bool _hasHostedGuest = false;
   int _totalMyOrdersCount = 0;
   Kitchen? _lastKitchen;
 
@@ -103,7 +106,19 @@ class _HomeScreenState extends State<HomeScreen> {
         activeEvents = evs.where((e) => e.isOpenForVoting || e.isConfirmed).toList();
       } catch (_) {}
 
-      final counts = await backend.countPublicDishes(displayList.map((k) => k.id).toList());
+      final counts = await backend.countPublicDishes({
+        ...displayList.map((k) => k.id),
+        ...ownedIds,
+      }.toList());
+      var hasHostedGuest = _hasHostedGuest;
+      if (!state.onboardingDismissed && ownedIds.isNotEmpty && !hasHostedGuest) {
+        try {
+          final members = await backend.fetchMembers(ownedIds.first);
+          hasHostedGuest = members.any((m) => m.userId != state.currentUser?.id);
+        } catch (_) {
+          // An optional checklist must not block menu browsing.
+        }
+      }
       final myOrders = await backend.fetchMyOrders();
       final ongoing = myOrders.where((o) => o.isOngoing).toList();
 
@@ -132,6 +147,7 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted || version != _loadVersion) return;
       setState(() {
         _allMyKitchens = myKitchens;
+        _hasHostedGuest = hasHostedGuest;
         _feedEvents = feed.where((e) => e.kind != 'rating').toList();
         _pendingInvitations = pendingInvs;
         _activeMealEvents = activeEvents;
@@ -187,7 +203,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         children: [
                           Flexible(
                             child: Text(
-                              '今天想吃点什么',
+                              copyFor(context, 'What’s cooking?', '今天想吃点什么'),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -216,7 +232,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         _headerActionButton(
                           icon: CupertinoIcons.person_2,
-                          semanticLabel: '好友与请客',
+                          semanticLabel: copyFor(context, 'Friends & invites', '好友与请客'),
                           isDark: isDark,
                           onTap: () async {
                             await pushCupertino(context, const FriendsSocialScreen());
@@ -249,7 +265,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                 // 2. Luminous floating search pill with tactile feedback
                 TactilePress(
-                  semanticLabel: '搜索菜品、标签或厨房',
+                  semanticLabel: copyFor(context, 'Find a dish or kitchen', '搜索菜品、标签或厨房'),
                   onTap: () => pushCupertino(context, const SearchScreen()),
                   child: Container(
                     constraints: const BoxConstraints(minHeight: 46),
@@ -268,7 +284,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         Icon(CupertinoIcons.search, size: 17, color: skin.mutedInkColor),
                         const SizedBox(width: 10),
                         Text(
-                          '搜索菜品、标签或厨房',
+                          copyFor(context, 'Find a dish or kitchen', '搜索菜品、标签或厨房'),
                           key: const ValueKey('home.search'),
                           style: TextStyle(fontSize: 14.5, color: skin.mutedInkColor),
                         ),
@@ -289,7 +305,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_lastKitchen != null) ...[
                       _quickPill(
                         icon: CupertinoIcons.clock,
-                        label: '再点 · ${_lastKitchen!.name}',
+                        label: copyFor(context, 'Again · ${_lastKitchen!.name}', '再点 · ${_lastKitchen!.name}'),
                         isDark: isDark,
                         onTap: () => pushCupertino(context, MenuScreen(kitchenId: _lastKitchen!.id)),
                       ),
@@ -297,7 +313,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                     _quickPill(
                       icon: CupertinoIcons.person_3_fill,
-                      label: '多人饭局',
+                      label: copyFor(context, 'Gatherings', '多人饭局'),
                       showDot: _activeMealEvents.isNotEmpty,
                       isDark: isDark,
                       onTap: () async {
@@ -308,7 +324,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     const SizedBox(width: 8),
                     _quickPill(
                       icon: CupertinoIcons.ticket,
-                      label: '加入厨房',
+                      label: copyFor(context, 'Join kitchen', '加入厨房'),
                       isDark: isDark,
                       onTap: () async {
                         await pushCupertino(context, const JoinKitchenScreen());
@@ -318,7 +334,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_pendingInvitations.isNotEmpty) const SizedBox(width: 8),
                     if (_pendingInvitations.isNotEmpty) _quickPill(
                       icon: CupertinoIcons.envelope_open,
-                      label: '请客函',
+                      label: copyFor(context, 'Invites', '请客函'),
                       showDot: _pendingInvitations.isNotEmpty,
                       isDark: isDark,
                       onTap: () async {
@@ -343,10 +359,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
               // 4. Compact horizontal live status strip (unified monochrome + single accent dot)
               if (hasLiveItems) ...[
-                const SectionHeader(
-                  key: ValueKey('home.live'),
-                  title: '餐桌动态',
-                  padding: EdgeInsets.fromLTRB(2, 16, 2, 8),
+                SectionHeader(
+                  key: const ValueKey('home.live'),
+                  title: copyFor(context, 'At your table', '餐桌动态'),
+                  padding: const EdgeInsets.fromLTRB(2, 16, 2, 8),
                 ),
                 SizedBox(
                   height: 78,
@@ -359,7 +375,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           isDark: isDark,
                           urgent: true,
                           badgeText: o.statusInfo.text,
-                          title: o.kitchenName.isEmpty ? '进行中的点单' : o.kitchenName,
+                          title: o.kitchenName.isEmpty ? copyFor(context, 'Order in progress', '进行中的点单') : o.kitchenName,
                           subtitle: '${o.dishesSummary} · ${o.totalPortions}份',
                           onTap: () => pushCupertino(context, OrderDetailScreen(orderId: o.id)),
                         ),
@@ -367,7 +383,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         _liveStripCard(
                           isDark: isDark,
                           urgent: true,
-                          badgeText: '请客函',
+                          badgeText: copyFor(context, 'Invites', '请客函'),
                           title: '${inv.hostName} 邀请你吃饭',
                           subtitle: inv.title,
                           onTap: () async {
@@ -403,9 +419,9 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     Expanded(
                       child: Text(
-                        AppConfig.enablePublicKitchens ? '今天开饭的厨房'
+                        AppConfig.enablePublicKitchens ? copyFor(context, 'Open kitchens', '今天开饭的厨房')
                             : (_visibleKitchens.isNotEmpty && _visibleKitchens.every((k) => k.isOwner)
-                                ? '我的厨房' : '亲友的厨房'),
+                                ? copyFor(context, 'My kitchens', '我的厨房') : copyFor(context, 'Friends & family', '亲友的厨房')),
                         style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w700,
@@ -416,7 +432,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     if (_visibleKitchens.isNotEmpty)
                       Text(
-                        '${_visibleKitchens.length} 家',
+                        copyFor(context, '${_visibleKitchens.length}', '${_visibleKitchens.length} 家'),
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
@@ -433,12 +449,12 @@ class _HomeScreenState extends State<HomeScreen> {
               else if (_visibleKitchens.isEmpty)
                 EmptyStateView(
                   icon: CupertinoIcons.flame,
-                  title: AppConfig.enablePublicKitchens ? '还没有公开的厨房' : '还没有加入亲友的厨房',
-                  subtitle: '输入朋友发来的邀请码加入，或去「下厨」建一个自己的厨房。',
+                  title: AppConfig.enablePublicKitchens ? copyFor(context, 'No public kitchens yet', '还没有公开的厨房') : copyFor(context, 'Pull up a chair', '还没有加入亲友的厨房'),
+                  subtitle: copyFor(context, 'Enter an invite code or start your own kitchen.', '输入朋友发来的邀请码加入，或去「下厨」建一个自己的厨房。'),
                   action: Column(
                     children: [
                       PrimaryPillButton(
-                        label: '输入邀请码加入',
+                        label: copyFor(context, 'Join with a code', '输入邀请码加入'),
                         icon: CupertinoIcons.ticket,
                         onPressed: () async {
                           await pushCupertino(context, const JoinKitchenScreen());
@@ -447,7 +463,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       const SizedBox(height: 10),
                       GhostPillButton(
-                        label: '新建我的厨房',
+                        label: copyFor(context, 'Start a kitchen', '新建我的厨房'),
                         onPressed: () async {
                           await pushCupertino(context, const KitchenFormScreen());
                           if (mounted) _load();
@@ -466,8 +482,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   builder: (context) {
                     final myOwned = _allMyKitchens.where((k) => k.isOwner).toList();
                     final hasOwnKitchen = myOwned.isNotEmpty;
-                    final hasDish = _kitchenDishes.values.any((list) => list.isNotEmpty);
-                    final hasFriend = _allMyKitchens.any((k) => !k.isOwner);
+                    final hasDish = myOwned.any((k) => (_dishCounts[k.id] ?? 0) > 0);
+                    final hasFriend = _hasHostedGuest;
                     final hasOrder = _totalMyOrdersCount > 0;
                     return OnboardingGuideCard(
                       progress: OnboardingProgress(
@@ -480,13 +496,21 @@ class _HomeScreenState extends State<HomeScreen> {
                         final created = await pushCupertino(context, const KitchenFormScreen());
                         if (created != null) _load();
                       },
-                      onAddDish: () => state.setTab(1),
-                      onInviteFriend: () {
-                        if (myOwned.isNotEmpty) {
-                          pushCupertino(context, MembersScreen(kitchenId: myOwned.first.id));
+                      onAddDish: () async {
+                        if (myOwned.isEmpty) {
+                          await pushCupertino(context, const KitchenFormScreen());
                         } else {
-                          pushCupertino(context, const JoinKitchenScreen());
+                          await pushCupertino(context, QuickMenuScreen(kitchenId: myOwned.first.id));
                         }
+                        if (mounted) _load();
+                      },
+                      onInviteFriend: () async {
+                        if (myOwned.isNotEmpty) {
+                          await pushCupertino(context, MembersScreen(kitchenId: myOwned.first.id));
+                        } else {
+                          await pushCupertino(context, const KitchenFormScreen());
+                        }
+                        if (mounted) _load();
                       },
                       onPlaceOrder: () {
                         if (_visibleKitchens.isNotEmpty) {
@@ -507,7 +531,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          '熟人餐桌小动态',
+                          copyFor(context, 'From your friends', '熟人餐桌小动态'),
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
@@ -517,10 +541,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                       TactilePress(
-                        semanticLabel: '好友与请客',
+                        semanticLabel: copyFor(context, 'Friends & invites', '好友与请客'),
                         onTap: () => pushCupertino(context, const FriendsSocialScreen()),
                         child: Text(
-                          '好友与请客 ›',
+                          copyFor(context, 'Friends ›', '好友与请客 ›'),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -883,7 +907,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text(
-                              count > 0 ? '$count 道菜' : '逛菜单',
+                              count > 0 ? '$count 道菜' : copyFor(context, 'See menu', '逛菜单'),
                               style: TextStyle(
                                 fontSize: 12,
                                 color: skin.isSticker

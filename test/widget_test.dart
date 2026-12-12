@@ -29,6 +29,11 @@ import 'package:tablekin/utils/meal_time.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    final dispatcher = TestWidgetsFlutterBinding.instance.platformDispatcher;
+    dispatcher.localeTestValue = const Locale('zh', 'CN');
+    addTearDown(dispatcher.clearLocaleTestValue);
+  });
 
   test('invite routes validate the host and code', () {
     expect(inviteCodeFromLink(Uri.parse('tablekin://join?code=abc123')), 'ABC123');
@@ -830,7 +835,7 @@ void main() {
     expect(find.text('今日营业'), findsOneWidget);
   });
 
-  testWidgets('v1 friends-only default flag & AuthScreen renders Apple, Google, and Email login', (tester) async {
+  testWidgets('v1 friends-only default flag & AuthScreen hides unconfigured Google login', (tester) async {
     expect(AppConfig.enablePublicKitchens, false);
 
     SharedPreferences.setMockInitialValues({});
@@ -851,7 +856,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('一桌人'), findsOneWidget);
-    expect(find.text('通过 Google 登录'), findsOneWidget);
+    expect(find.text('通过 Google 登录'), findsNothing);
     expect(find.text('或使用邮箱'), findsOneWidget);
     expect(find.text('登录'), findsWidgets);
   });
@@ -994,6 +999,9 @@ void main() {
 
     expect(find.text('周末好友围炉小聚'), findsWidgets);
     expect(find.textContaining('共同选菜与投票'), findsOneWidget);
+    expect(find.text('回复邀请和填写忌口'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+    await tester.pumpAndSettle();
     expect(find.textContaining('聚餐分工带菜'), findsOneWidget);
     expect(find.text('主厨敲定最终菜单与份数'), findsOneWidget);
   });
