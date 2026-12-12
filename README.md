@@ -2,6 +2,19 @@
 
 Tablekin 让亲友通过私密厨房点菜。主厨在 iOS App 中建厨房、录入菜品并分享邀请，食客可在 App 或手机浏览器中点菜。共同主厨邀请需要通过 App 确认。
 
+## 后端检查与一键发布
+
+在 Mac 上双击 [deploy.command](deploy.command)，输入 `deploy` 发布，直接回车只做检查。首次使用请安装 Node.js 24，确认已登录 Cloudflare，参照[后端设置](backend/README.md)核对 Worker 和 D1 绑定。
+
+也可以在项目根目录运行以下命令，二选一。
+
+```sh
+./deploy.command --check    # 本地检查，不写入生产环境
+./deploy.command --deploy   # 检查、远程迁移、发布 Worker 并验证线上版本
+```
+
+`ios` 分支的后端、发布脚本或工作流变更会触发 [GitHub Actions 检查](.github/workflows/tablekin-backend.yml)。生产发布只在本地发起。脚本不上传 iOS 安装包，也不发布微信小程序。
+
 ## 运行 iOS App
 
 使用包含 Dart 3.14 或兼容版本的 Flutter SDK、Xcode 和已启动的 iOS 模拟器。在项目根目录执行以下命令，将 DEVICE_ID 设为 flutter devices 列出的模拟器 ID。
