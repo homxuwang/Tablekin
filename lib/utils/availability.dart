@@ -7,11 +7,12 @@ Map<int, DishAvailability> buildAvailability(
   List<Ingredient> ingredients,
   List<DishIngredient> recipes, {
   bool linkIngredients = true,
+  bool smart = false,
 }) {
   if (!linkIngredients) {
     return {
       for (final dish in dishes)
-        dish.id: const DishAvailability(hasRecipe: false, canMake: null),
+        dish.id: DishAvailability(hasRecipe: false, canMake: dish.prepStatus == 'unavailable' ? 0 : null),
     };
   }
 
@@ -39,7 +40,8 @@ Map<int, DishAvailability> buildAvailability(
           !expiringSoon.any((e) => e.id == ingredient.id)) {
         expiringSoon.add(ingredient);
       }
-      final possible = (ingredient.stock / row.amount).floor();
+      if (smart) continue;
+      final possible = (ingredient.availableStock / row.amount).floor();
       canMake = canMake == null ? possible : (possible < canMake ? possible : canMake);
       if (possible <= 0) {
         lacks.add(
@@ -48,8 +50,8 @@ Map<int, DishAvailability> buildAvailability(
             ingredientName: ingredient.name,
             unit: ingredient.unit,
             needed: round1(row.amount),
-            stock: round1(ingredient.stock),
-            short: round1(row.amount - ingredient.stock),
+            stock: round1(ingredient.availableStock),
+            short: round1(row.amount - ingredient.availableStock),
             dishes: dish.name,
           ),
         );
@@ -110,7 +112,7 @@ OrderAvailabilityCheck checkOrderAvailability(
       expiringSoon.add(ingredient);
     }
     final need = round1(rawNeed);
-    final stock = round1(ingredient.stock);
+    final stock = round1(ingredient.availableStock);
     if (need > stock) {
       problems.add(
         DishShortageDetail(

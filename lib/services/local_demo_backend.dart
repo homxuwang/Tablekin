@@ -1390,6 +1390,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       ings,
       recipes,
       linkIngredients: kitchen?.linkIngredients ?? true,
+          smart: kitchen?.isSmartMode ?? false,
     );
   }
 

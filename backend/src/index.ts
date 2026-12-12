@@ -643,7 +643,7 @@ async function computeDishAvailabilityMap(
     let canMake: number | null = null;
     let hasExpired = false;
     let hasExpiringSoon = false;
-    let smartOut = false;
+
 
     for (const row of rows) {
       const ing = ingById.get(Number(row.ingredient_id));
@@ -653,20 +653,12 @@ async function computeDishAvailabilityMap(
         if (expDay < today) hasExpired = true;
         else if (expDay <= soonLimit) hasExpiringSoon = true;
       }
-      if (inventoryMode === 'smart') {
-        if (normalizeStockStatus(ing.stock_status) === 'out') {
-          smartOut = true;
-        }
-      } else {
+      if (inventoryMode === 'exact') {
         const reserved = reservedMap.get(Number(ing.id)) ?? 0;
         const available = Math.max(0, round1(Number(ing.stock) - reserved));
         const possible = Math.floor(available / Number(row.amount));
         canMake = canMake === null ? possible : Math.min(canMake, possible);
       }
-    }
-
-    if (inventoryMode === 'smart') {
-      canMake = smartOut || hasExpired ? 0 : null;
     }
 
     result[String(dishId)] = {
@@ -3319,9 +3311,9 @@ async function createOrderInternal(
   });
   if (schedErr) return { ok: false, error: schedErr, status: 400 };
 
-  const kitchen = await env.DB.prepare('SELECT id, owner_id, name, open_status FROM kitchens WHERE id = ?')
+  const kitchen = await env.DB.prepare('SELECT id, owner_id, name, open_status, inventory_mode FROM kitchens WHERE id = ?')
     .bind(params.kitchenId)
-    .first<{ id: number; owner_id: string; name: string; open_status: string }>();
+    .first<{ id: number; owner_id: string; name: string; open_status: string; inventory_mode: string }>();
   if (!kitchen) return { ok: false, error: 'kitchen_not_found', status: 404 };
   if (!params.isManager && normalizeOpenStatus(kitchen.open_status) === 'closed') {
     return { ok: false, error: 'kitchen_closed', status: 400 };
@@ -3330,11 +3322,11 @@ async function createOrderInternal(
   // Server-authoritative dish validation (belonging to kitchen, available, visible to diner)
   const dishIds = Array.from(new Set(cleanItems.map((i) => Number(i.dishId))));
   const dishRows = await env.DB.prepare(
-    `SELECT id, kitchen_id, name, is_available, is_public FROM dishes
+    `SELECT id, kitchen_id, name, prep_status, is_available, is_public FROM dishes
      WHERE id IN (${dishIds.map(() => '?').join(',')})`,
   )
     .bind(...dishIds)
-    .all<{ id: number; kitchen_id: number; name: string; is_available: number; is_public: number }>();
+    .all<{ id: number; kitchen_id: number; name: string; prep_status: string; is_available: number; is_public: number }>();
   const dishById = new Map(dishRows.results.map((d) => [Number(d.id), d]));
 
   const validatedItems: { dishId: number; dishName: string; quantity: number }[] = [];
@@ -3348,7 +3340,7 @@ async function createOrderInternal(
     if (!params.isManager && Number(dish.is_public) === 0) {
       return { ok: false, error: 'dish_not_in_kitchen', status: 403 };
     }
-    if (Number(dish.is_available) === 0) {
+    if (Number(dish.is_available) === 0 || (kitchen.inventory_mode === 'light' && dish.prep_status === 'unavailable')) {
       return { ok: false, error: `dish_not_orderable:${dish.name}`, status: 400 };
     }
     validatedItems.push({ dishId: dish.id, dishName: dish.name, quantity: qty });

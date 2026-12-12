@@ -73,6 +73,7 @@ class _MenuScreenState extends State<MenuScreen> {
           ings,
           recipes,
           linkIngredients: kitchen?.linkIngredients ?? true,
+          smart: kitchen?.isSmartMode ?? false,
         );
       } else {
         ings = const <Ingredient>[];
@@ -757,7 +758,7 @@ class _MenuScreenState extends State<MenuScreen> {
                             dishes: _dishes,
                             ingredients: _ingredients,
                             recipes: _recipes,
-                            linkIngredients: _kitchen?.linkIngredients ?? true,
+                            linkIngredients: _kitchen?.isExactMode ?? true,
                           ),
                         );
                         _load();

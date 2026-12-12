@@ -46,6 +46,15 @@ void main() {
   });
 
   group('Availability & MealTime logic', () {
+    test('smart mode ignores counts and exact mode excludes reserved stock', () {
+      const dishes = [Dish(id: 1, kitchenId: 1, name: '汤')];
+      const pantry = [Ingredient(id: 1, kitchenId: 1, name: '水', unit: 'ml', stock: 50, reservedStock: 40)];
+      const recipes = [DishIngredient(kitchenId: 1, dishId: 1, ingredientId: 1, amount: 20)];
+      expect(buildAvailability(dishes, pantry, recipes)[1]!.blocked, isTrue);
+      expect(buildAvailability(dishes, pantry, recipes, smart: true)[1]!.blocked, isFalse);
+      expect(checkOrderAvailability(dishes, pantry, recipes, {1: 1}).ok, isFalse);
+    });
+
     test('buildAvailability computes canMake and lacks accurately', () {
       const dishes = [
         Dish(id: 1, kitchenId: 1, name: '红烧排骨'),

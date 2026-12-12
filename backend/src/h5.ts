@@ -293,7 +293,7 @@ export function renderH5OrderPage(params: {
       list.innerHTML = '';
       dishes.forEach(d => {
         const av = (menuData.availability || {})[String(d.id)];
-        const blocked = !d.is_available || (av && (av.has_expired || (av.has_recipe && av.can_make !== null && av.can_make <= 0)));
+        const blocked = !d.is_available || (av && (av.has_expired || (av.can_make !== null && av.can_make <= 0)));
         const qty = cart[d.id] || 0;
         const card = document.createElement('div');
         card.className = 'card dish';
