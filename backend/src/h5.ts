@@ -13,15 +13,15 @@ export function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export function renderH5ErrorPage(title: string, message: string): string {
+export function renderH5ErrorPage(title: string, message: string, en = false): string {
   const safeTitle = escapeHtml(title);
   const safeMsg = escapeHtml(message);
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${en ? 'en' : 'zh-CN'}">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <title>${safeTitle} · 一桌人 Tablekin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>${safeTitle} · ${en ? 'Tablekin' : '一桌人 Tablekin'}</title>
   <style>
     body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif; background:#F7F4EF; color:#1C1917; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box; }
     .card { max-width:380px; width:100%; background:#FFFDF9; border:1px solid #E7E0D5; border-radius:20px; padding:28px 24px; text-align:center; box-shadow:0 8px 28px rgba(45,32,20,.06); }
@@ -32,7 +32,7 @@ export function renderH5ErrorPage(title: string, message: string): string {
 </head>
 <body>
   <div class="card">
-    <div class="brand">一桌人 · TABLEKIN</div>
+    <div class="brand">${en ? 'TABLEKIN' : '一桌人 · TABLEKIN'}</div>
     <h1>${safeTitle}</h1>
     <p>${safeMsg}</p>
   </div>
@@ -41,19 +41,21 @@ export function renderH5ErrorPage(title: string, message: string): string {
 }
 
 export function renderH5ChefInvitePage(params: {
+  english?: boolean;
   kitchenName: string;
   inviteCode: string;
   deepLink: string;
 }): string {
+  const en = params.english;
   const safeName = escapeHtml(params.kitchenName);
   const safeCode = escapeHtml(params.inviteCode);
   const safeDeepLink = escapeHtml(params.deepLink);
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${en ? 'en' : 'zh-CN'}">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <title>共同主厨邀请 · ${safeName}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>${en ? 'Co-host invitation' : '共同主厨邀请'} · ${safeName}</title>
   <style>
     body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif; background:#F7F4EF; color:#1C1917; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box; }
     .card { max-width:400px; width:100%; background:#FFFDF9; border:1px solid #E7E0D5; border-radius:22px; padding:28px 24px; text-align:center; box-shadow:0 8px 28px rgba(45,32,20,.06); }
@@ -67,18 +69,19 @@ export function renderH5ChefInvitePage(params: {
 </head>
 <body>
   <div class="card">
-    <div class="tag">共同主厨邀请</div>
+    <div class="tag">${en ? 'Co-host invitation' : '共同主厨邀请'}</div>
     <h1>${safeName}</h1>
-    <p>这是共同管理厨房的专属邀请码。请打开「一桌人 Tablekin」App，点击「加入厨房」并输入下方邀请码。</p>
+    <p>${en ? 'Open Tablekin, tap Join kitchen and enter the code below to help manage this kitchen.' : '这是共同管理厨房的专属邀请码。请打开「一桌人 Tablekin」App，点击「加入厨房」并输入下方邀请码。'}</p>
     <div class="code" id="code">${safeCode}</div>
-    <a class="btn" href="${safeDeepLink}">打开一桌人 App 加入</a>
-    <p class="hint">也可以直接复制上方邀请码到 App 中输入</p>
+    <a class="btn" href="${safeDeepLink}">${en ? 'Join in Tablekin' : '打开一桌人 App 加入'}</a>
+    <p class="hint">${en ? 'You can also copy the code into the app.' : '也可以直接复制上方邀请码到 App 中输入'}</p>
   </div>
 </body>
 </html>`;
 }
 
 export function renderH5OrderPage(params: {
+  english?: boolean;
   inviteCode: string;
   kitchenName: string;
   kitchenDescription: string;
@@ -89,6 +92,7 @@ export function renderH5OrderPage(params: {
   themeId?: string;
   coverUrl: string | null;
 }): string {
+  const en = params.english;
   const safeCode = escapeHtml(params.inviteCode);
   const safeName = escapeHtml(params.kitchenName);
   const safeDesc = escapeHtml(params.kitchenDescription);
@@ -97,18 +101,19 @@ export function renderH5OrderPage(params: {
   const safeHours = escapeHtml(params.bookingHours ?? '');
   const openStatus = params.openStatus ?? 'open';
   const statusLabel =
-    openStatus === 'closed' ? '暂时打烊' : openStatus === 'reservation' ? '仅接受预约' : '今日营业';
+    openStatus === 'closed' ? (en ? 'Closed' : '暂时打烊') :
+    openStatus === 'reservation' ? (en ? 'Reservations only' : '仅接受预约') : (en ? 'Open' : '今日营业');
   const safeCover = params.coverUrl ? escapeHtml(params.coverUrl) : '';
   const jsCode = JSON.stringify(params.inviteCode);
   const jsClosed = openStatus === 'closed' ? 'true' : 'false';
   const theme = getThemeSpec(params.themeId);
 
   return `<!doctype html>
-<html lang="zh-CN" data-theme="${escapeHtml(theme.id)}">
+<html lang="${en ? 'en' : 'zh-CN'}" data-theme="${escapeHtml(theme.id)}">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <title>${safeName} · 一桌人点菜</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>${safeName} · ${en ? 'Tablekin menu' : '一桌人点菜'}</title>
   <style>
     :root { --bg:#F7F4EF; --card:${theme.paper}; --soft:${theme.badgeBg}; --border:#E6DED2; --ink:${theme.ink}; --muted:#78716C; --accent:${theme.accent}; --hero:${theme.headerBg}; --danger:#DC2626; }
     * { box-sizing:border-box; }
@@ -127,7 +132,7 @@ export function renderH5OrderPage(params: {
     .dish { display:flex; gap:12px; align-items:center; }
     .dish img, .dish .ph { width:72px; height:72px; border-radius:12px; object-fit:cover; flex-shrink:0; background:var(--soft); display:flex; align-items:center; justify-content:center; font-size:24px; color:var(--muted); }
     .dish-info { flex:1; min-width:0; }
-    .dish-name { font-size:15.5px; font-weight:700; margin:0 0 4px; }
+    .dish-name { overflow-wrap:anywhere; font-size:15.5px; font-weight:700; margin:0 0 4px; }
     .dish-desc { font-size:12.5px; color:var(--muted); margin:0 0 6px; line-height:1.4; }
     .meta { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
     .pill { font-size:11px; padding:2px 8px; border-radius:999px; background:var(--soft); color:#57534E; }
@@ -155,28 +160,28 @@ export function renderH5OrderPage(params: {
   <div class="hero">
     ${safeCover ? `<img class="hero-bg" src="${safeCover}" alt="" />` : ''}
     <div class="hero-inner">
-      <div class="badge">${escapeHtml(statusLabel)} · 一桌人私房小馆</div>
+      <div class="badge">${escapeHtml(statusLabel)} · ${en ? 'Tablekin' : '一桌人私房小馆'}</div>
       <h1>${safeName}</h1>
-      ${safeChefBio ? `<p style="font-weight:600;margin-bottom:4px;">主厨：${safeChefBio}</p>` : ''}
-      ${safeStory ? `<p>${safeStory}</p>` : safeDesc ? `<p>${safeDesc}</p>` : '<p>选好想吃的菜，告诉大厨一声吧。</p>'}
-      ${safeHours ? `<p style="margin-top:6px;font-size:12px;opacity:.85;">可预约时段：${safeHours}</p>` : ''}
+      ${safeChefBio ? `<p style="font-weight:600;margin-bottom:4px;">${en ? 'Host: ' : '主厨：'}${safeChefBio}</p>` : ''}
+      ${safeStory ? `<p>${safeStory}</p>` : safeDesc ? `<p>${safeDesc}</p>` : `<p>${en ? 'Pick your favorites and send them to your host.' : '选好想吃的菜，告诉大厨一声吧。'}</p>`}
+      ${safeHours ? `<p style="margin-top:6px;font-size:12px;opacity:.85;">${en ? 'Hours: ' : '可预约时段：'}${safeHours}</p>` : ''}
     </div>
   </div>
 
   <div class="wrap">
-    ${openStatus === 'closed' ? '<div class="card" style="background:#FBECE3;border-color:#EBC5B0;color:#8A3B12;font-size:13.5px;">小馆目前暂时打烊，可以先逛逛菜单，营业后再来点餐。</div>' : ''}
+    ${openStatus === 'closed' ? `<div class="card" style="background:#FBECE3;border-color:#EBC5B0;color:#8A3B12;font-size:13.5px;">${en ? 'The kitchen is closed. Browse now and order when it reopens.' : '小馆目前暂时打烊，可以先逛逛菜单，营业后再来点餐。'}</div>` : ''}
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-      <span style="font-size:13px;color:var(--muted)">无需注册，直接选菜</span>
-      <a class="link-btn" href="tablekin://join?code=${encodeURIComponent(params.inviteCode)}">在 App 中打开</a>
+      <span style="font-size:13px;color:var(--muted)">${en ? 'No account needed' : '无需注册，直接选菜'}</span>
+      <a class="link-btn" href="tablekin://join?code=${encodeURIComponent(params.inviteCode)}">${en ? 'Open in app' : '在 App 中打开'}</a>
     </div>
     <div id="errBox" class="err"></div>
     <div class="tabs" id="catTabs"></div>
-    <div id="dishList"><div class="card">正在加载菜单…</div></div>
+    <div id="dishList"><div class="card">${en ? 'Loading menu…' : '正在加载菜单…'}</div></div>
 
     <div id="myOrdersSection" style="display:none; margin-top:20px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <strong style="font-size:15px;">我刚刚点的单</strong>
-        <button class="link-btn" onclick="refreshOrders()">刷新状态</button>
+        <strong style="font-size:15px;">${en ? 'My orders' : '我刚刚点的单'}</strong>
+        <button class="link-btn" onclick="refreshOrders()">${en ? 'Refresh' : '刷新状态'}</button>
       </div>
       <div id="myOrdersList"></div>
     </div>
@@ -185,37 +190,37 @@ export function renderH5OrderPage(params: {
   <div class="bar">
     <div class="bar-inner">
       <div>
-        <div id="cartSummary" style="font-size:14.5px;font-weight:700;">还没有选菜</div>
-        <div style="font-size:12px;color:var(--muted);">邀请码 ${safeCode}</div>
+        <div id="cartSummary" style="font-size:14.5px;font-weight:700;">${en ? 'Your cart is empty' : '还没有选菜'}</div>
+        <div style="font-size:12px;color:var(--muted);">${en ? 'Code' : '邀请码'} ${safeCode}</div>
       </div>
-      <button class="btn-primary" id="checkoutBtn" disabled onclick="openCheckout()">告诉大厨我想吃这些</button>
+      <button class="btn-primary" id="checkoutBtn" disabled onclick="openCheckout()">${en ? 'Review order' : '告诉大厨我想吃这些'}</button>
     </div>
   </div>
 
   <div class="modal" id="checkoutModal">
     <div class="sheet">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <strong style="font-size:17px;">确认点菜</strong>
-        <button class="link-btn" onclick="closeCheckout()">关闭</button>
+        <strong style="font-size:17px;">${en ? 'Review order' : '确认点菜'}</strong>
+        <button class="link-btn" onclick="closeCheckout()">${en ? 'Close' : '关闭'}</button>
       </div>
       <div id="checkoutItems" style="margin:12px 0;"></div>
-      <label>你的称呼（必填）</label>
-      <input id="dinerNameInput" maxlength="16" placeholder="比如：小明、表姐" />
-      <label>就餐日期</label>
+      <label>${en ? 'Your name (required)' : '你的称呼（必填）'}</label>
+      <input id="dinerNameInput" maxlength="16" placeholder="${en ? 'e.g. Alex' : '比如：小明、表姐'}" />
+      <label>${en ? 'Meal date' : '就餐日期'}</label>
       <input id="orderDateInput" type="date" />
-      <label>就餐时间</label>
+      <label>${en ? 'Meal time' : '就餐时间'}</label>
       <select id="mealTypeInput" onchange="toggleTimeInput()">
-        ${openStatus === 'reservation' ? '' : '<option value="asap">尽快开饭（仅今日）</option>'}
-        <option value="point">指定时间</option>
+        ${openStatus === 'reservation' ? '' : `<option value="asap">${en ? 'As soon as possible (today)' : '尽快开饭（仅今日）'}</option>`}
+        <option value="point">${en ? 'Choose a time' : '指定时间'}</option>
       </select>
       <div id="timePointWrap" style="display:none;">
-        <label>几点吃</label>
+        <label>${en ? 'Time' : '几点吃'}</label>
         <input id="mealTimeStartInput" type="time" value="18:30" />
       </div>
-      <label>口味备注（选填）</label>
-      <textarea id="noteInput" rows="2" maxlength="120" placeholder="比如：微辣、不要香菜"></textarea>
+      <label>${en ? 'Dietary notes (optional)' : '口味备注（选填）'}</label>
+      <textarea id="noteInput" rows="2" maxlength="120" placeholder="${en ? 'e.g. Mild, no cilantro' : '比如：微辣、不要香菜'}"></textarea>
       <div style="margin-top:16px;">
-        <button class="btn-primary" style="width:100%;" id="submitOrderBtn" onclick="submitOrder()">发送给大厨</button>
+        <button class="btn-primary" style="width:100%;" id="submitOrderBtn" onclick="submitOrder()">${en ? 'Send to host' : '发送给大厨'}</button>
       </div>
     </div>
   </div>
@@ -247,7 +252,7 @@ export function renderH5OrderPage(params: {
       const res = await fetch('/h5/api/session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: INVITE_CODE, dinerName: dinerName || localStorage.getItem(NAME_KEY) || '好友' })
+        body: JSON.stringify({ code: INVITE_CODE, dinerName: dinerName || localStorage.getItem(NAME_KEY) || '${en ? 'Guest' : '好友'}' })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'session_failed');
@@ -265,7 +270,7 @@ export function renderH5OrderPage(params: {
       if (res.status === 401 || res.status === 403) {
         if (data.error === 'invite_revoked' || data.error === 'invite_expired' || data.error === 'invite_code_not_found') {
           localStorage.removeItem(TOKEN_KEY);
-          throw new Error('该邀请链接已失效，请联系厨房主人重新分享');
+          throw new Error('${en ? 'Ask your host for a new invitation.' : '该邀请链接已失效，请联系厨房主人重新分享'}');
         }
         localStorage.removeItem(TOKEN_KEY);
         h5Token = '';
@@ -276,7 +281,7 @@ export function renderH5OrderPage(params: {
 
     function renderCats() {
       const tabs = document.getElementById('catTabs');
-      const all = [{ id: 0, name: '全部' }].concat(menuData.categories || []);
+      const all = [{ id: 0, name: '${en ? 'All' : '全部'}' }].concat(menuData.categories || []);
       tabs.innerHTML = '';
       all.forEach(c => {
         const btn = document.createElement('button');
@@ -291,7 +296,7 @@ export function renderH5OrderPage(params: {
       const list = document.getElementById('dishList');
       const dishes = (menuData.dishes || []).filter(d => activeCat === 0 || d.category_id === activeCat);
       if (dishes.length === 0) {
-        list.innerHTML = '<div class="card">当前分类还没有菜品</div>';
+        list.innerHTML = '<div class="card">${en ? 'No dishes in this category yet.' : '当前分类还没有菜品'}</div>';
         return;
       }
       list.innerHTML = '';
@@ -303,12 +308,12 @@ export function renderH5OrderPage(params: {
         card.className = 'card dish';
         const media = d.cover_url
           ? '<img src="' + d.cover_url.replace(/"/g, '&quot;') + '" alt="" />'
-          : '<div class="ph">' + (d.name ? d.name.slice(0, 1) : '菜') + '</div>';
-        let badgeHtml = d.is_signature ? '<span class="pill" style="background:#FBECE3;color:#A84310;font-weight:600;">主厨招牌</span>' : '';
-        if (!d.is_available) badgeHtml += '<span class="pill warn">暂不可点</span>';
-        else if (av && av.has_expired) badgeHtml += '<span class="pill warn">食材暂缺</span>';
+          : '<div class="ph">' + (d.name ? d.name.slice(0, 1) : '${en ? 'T' : '菜'}') + '</div>';
+        let badgeHtml = d.is_signature ? '<span class="pill" style="background:#FBECE3;color:#A84310;font-weight:600;">${en ? 'House favorite' : '主厨招牌'}</span>' : '';
+        if (!d.is_available) badgeHtml += '<span class="pill warn">${en ? 'Unavailable' : '暂不可点'}</span>';
+        else if (av && av.has_expired) badgeHtml += '<span class="pill warn">${en ? 'Out of stock' : '食材暂缺'}</span>';
         else if (av && av.has_recipe && av.can_make !== null) {
-          badgeHtml += av.can_make <= 0 ? '<span class="pill warn">今日售罄</span>' : '<span class="pill">可做 ' + av.can_make + ' 份</span>';
+          badgeHtml += av.can_make <= 0 ? '<span class="pill warn">${en ? 'Sold out' : '今日售罄'}</span>' : '<span class="pill">${en ? 'Available: ' : '可做 '}' + av.can_make + '${en ? ' servings' : ' 份'}</span>';
         }
         const tagsHtml = (d.tags || []).slice(0, 3).map(t => '<span class="pill">' + t.replace(/</g, '&lt;') + '</span>').join('');
         card.innerHTML = media +
@@ -349,7 +354,7 @@ export function renderH5OrderPage(params: {
     function updateBar() {
       const total = Object.values(cart).reduce((a, b) => a + b, 0);
       const kindCount = Object.keys(cart).length;
-      document.getElementById('cartSummary').textContent = total > 0 ? ('已选 ' + kindCount + ' 道菜 · 共 ' + total + ' 份') : '还没有选菜';
+      document.getElementById('cartSummary').textContent = total > 0 ? ('${en ? 'Dishes: ' : '已选 '}' + kindCount + '${en ? ' · Servings: ' : ' 道菜 · 共 '}' + total + '${en ? '' : ' 份'}') : '${en ? 'Your cart is empty' : '还没有选菜'}';
       document.getElementById('checkoutBtn').disabled = total === 0;
     }
 
@@ -397,7 +402,7 @@ export function renderH5OrderPage(params: {
     const pendingOrders = new Map();
     async function submitOrder() {
       const dinerName = document.getElementById('dinerNameInput').value.trim();
-      if (!dinerName) { alert('请填一下你的称呼'); return; }
+      if (!dinerName) { alert('${en ? 'Enter your name.' : '请填一下你的称呼'}'); return; }
       localStorage.setItem(NAME_KEY, dinerName);
       const orderDate = document.getElementById('orderDateInput').value || todayStr();
       let mealTimeType = document.getElementById('mealTypeInput').value;
@@ -414,7 +419,7 @@ export function renderH5OrderPage(params: {
       const clientRequestId = pendingOrders.get(fingerprint) || Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
       pendingOrders.set(fingerprint, clientRequestId);
       btn.disabled = true;
-      btn.textContent = '发送中…';
+      btn.textContent = '${en ? 'Sending…' : '发送中…'}';
       try {
         await h5Fetch('/h5/api/orders', {
           method: 'POST',
@@ -429,25 +434,25 @@ export function renderH5OrderPage(params: {
         await refreshOrders();
       } catch (e) {
         const tips = {
-          kitchen_closed: '小馆已打烊，请稍后再来',
-          reservation_time_required: '请指定就餐时间',
-          order_date_past: '请选择今天或之后的日期',
-          rate_limited: '操作有点频繁，请稍后再试'
+          kitchen_closed: '${en ? 'This kitchen is closed.' : '小馆已打烊，请稍后再来'}',
+          reservation_time_required: '${en ? 'Choose a meal time.' : '请指定就餐时间'}',
+          order_date_past: '${en ? 'Select today or a later date.' : '请选择今天或之后的日期'}',
+          rate_limited: '${en ? 'Please wait a moment and try again.' : '操作有点频繁，请稍后再试'}'
         };
-        alert(tips[e.message] || '点单未确认，请先查看我的订单再重试');
+        alert(tips[e.message] || '${en ? 'Order not confirmed. Check My orders before retrying.' : '点单未确认，请先查看我的订单再重试'}');
       } finally {
         btn.disabled = false;
-        btn.textContent = '发送给大厨';
+        btn.textContent = '${en ? 'Send to host' : '发送给大厨'}';
       }
     }
 
     async function cancelOrder(orderId) {
-      if (!confirm('确定要撤回这一单吗？')) return;
+      if (!confirm('${en ? 'Cancel this order?' : '确定要撤回这一单吗？'}')) return;
       try {
         await h5Fetch('/h5/api/orders/' + orderId + '/cancel', { method: 'POST' });
         await refreshOrders();
       } catch (e) {
-        alert(e.message || '撤回失败');
+        alert(e.message || '${en ? 'Could not cancel order' : '撤回失败'}');
       }
     }
 
@@ -460,11 +465,11 @@ export function renderH5OrderPage(params: {
         if (orders.length === 0) { sec.style.display = 'none'; return; }
         sec.style.display = 'block';
         list.innerHTML = '';
-        const statusMap = { pending: '待回复', accepted: '正在做', done: '已做好', rejected: '暂做不了', cancelled: '已撤回' };
+        const statusMap = { pending: '${en ? 'Pending' : '待回复'}', accepted: '${en ? 'Cooking' : '正在做'}', done: '${en ? 'Ready' : '已做好'}', rejected: '${en ? 'Declined' : '暂做不了'}', cancelled: '${en ? 'Canceled' : '已撤回'}' };
         orders.forEach(o => {
           const card = document.createElement('div');
           card.className = 'card';
-          const statusLabel = (o.status === 'pending' && o.acked_at) ? '大厨已看' : (statusMap[o.status] || o.status);
+          const statusLabel = (o.status === 'pending' && o.acked_at) ? '${en ? 'Seen by host' : '大厨已看'}' : (statusMap[o.status] || o.status);
           const summary = (o.items || []).map(i => i.dish_name + '×' + i.quantity).join('、');
           const top = document.createElement('div');
           top.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;';
@@ -474,7 +479,7 @@ export function renderH5OrderPage(params: {
           if (o.status === 'pending') {
             const btn = document.createElement('button');
             btn.className = 'link-btn';
-            btn.textContent = '撤回';
+            btn.textContent = '${en ? 'Cancel' : '撤回'}';
             btn.onclick = () => cancelOrder(o.id);
             top.appendChild(btn);
           }
@@ -495,7 +500,7 @@ export function renderH5OrderPage(params: {
         renderDishes();
         await refreshOrders();
       } catch (e) {
-        showErr(e.message || '菜单加载失败，请刷新重试');
+        showErr(e.message || '${en ? 'Could not load the menu. Refresh to retry.' : '菜单加载失败，请刷新重试'}');
         document.getElementById('dishList').innerHTML = '';
       }
     }

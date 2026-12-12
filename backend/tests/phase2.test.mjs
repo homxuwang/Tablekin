@@ -131,10 +131,26 @@ test('Phase 2 private bistro profile, operating status enforcement, signature di
     body: { code: invite.code, nickname: '小李' },
   });
 
-  const landing = await api(`/invite/${invite.code}`);
+  const landing = await api(`/invite/${invite.code}?lang=zh`);
   assert.equal(landing.status, 200);
   assert.ok(landing.text.includes('接受预约'));
   assert.ok(landing.text.includes('小王 · 热爱慢炖'));
+
+  const english = await worker.fetch(`/invite/${invite.code}`, {
+    headers: { 'Accept-Language': 'en-US,en;q=0.9,zh;q=0.5' },
+  });
+  const html = await english.text();
+  assert.match(html, /<html lang="en"/);
+  assert.match(html, /Reservations only/);
+  assert.match(html, /No account needed/);
+  assert.match(html, /Send to host/);
+  assert.match(html, /小王 · 热爱慢炖/);
+  assert.doesNotMatch(html, /<option value="asap">/);
+  for (const page of [landing.text, html]) {
+    const script = page.match(/<script>([\s\S]*?)<\/script>/);
+    assert.ok(script);
+    assert.doesNotThrow(() => new Function(script[1]));
+  }
 
   const h5Sess = (
     await api('/h5/api/session', {

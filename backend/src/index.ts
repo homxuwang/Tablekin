@@ -653,10 +653,12 @@ app.get('/images/:key{.+}', async (c) => {
 // ---------- H5 Invite Landing Pages (No App Download Needed) ----------
 
 async function handleInviteLanding(c: {
-  req: { param: (k: string) => string; url: string };
+  req: { param: (k: string) => string; url: string; header: (k: string) => string | undefined };
   env: AppEnv;
   html: (body: string, status?: 200 | 404 | 410) => Response | Promise<Response>;
 }) {
+  const preferred = new URL(c.req.url).searchParams.get('lang') || c.req.header('accept-language')?.split(/[,;]/)[0] || 'zh';
+  const english = !/^zh(?:-|$)/i.test(preferred.trim());
   const rawCode = c.req.param('code');
   const resolved = await resolveInviteByCode(c.env.DB, rawCode);
   if (!resolved.ok) {
@@ -667,7 +669,8 @@ async function handleInviteLanding(c: {
       invite_code_not_found: '找不到对应的厨房邀请，请核对链接或邀请码是否正确。',
     };
     return c.html(
-      renderH5ErrorPage('邀请链接已失效', msgMap[resolved.error] ?? '邀请无效'),
+      english ? renderH5ErrorPage('Invitation unavailable', 'Check your code or ask your host for a new link.', true)
+        : renderH5ErrorPage('邀请链接已失效', msgMap[resolved.error] ?? '邀请无效'),
       resolved.error === 'invite_code_not_found' ? 404 : 410,
     );
   }
@@ -688,12 +691,13 @@ async function handleInviteLanding(c: {
       theme_id: string;
     }>();
   if (!kitchen) {
-    return c.html(renderH5ErrorPage('厨房不存在', '该厨房可能已被主人删除。'), 404);
+    return c.html(english ? renderH5ErrorPage('Kitchen unavailable', 'Contact your host for details.', true) : renderH5ErrorPage('厨房不存在', '该厨房可能已被主人删除。'), 404);
   }
 
   if (resolved.invite.role === 'chef') {
     return c.html(
       renderH5ChefInvitePage({
+        english,
         kitchenName: kitchen.name,
         inviteCode: resolved.invite.code,
         deepLink: `tablekin://join?code=${encodeURIComponent(resolved.invite.code)}`,
@@ -710,6 +714,7 @@ async function handleInviteLanding(c: {
 
   return c.html(
     renderH5OrderPage({
+      english,
       inviteCode: resolved.invite.code,
       kitchenName: kitchen.name,
       kitchenDescription: kitchen.description,
