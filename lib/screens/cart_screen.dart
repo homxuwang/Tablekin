@@ -158,6 +158,7 @@ class _CartScreenState extends State<CartScreen> {
   }
 
   Future<void> _submit(List<CartEntry> entries) async {
+    if (_submitting || entries.isEmpty) return;
     final mealErr = validateMealSchedule(
       orderDate: _orderDateStr,
       mealTimeType: _mealType,
@@ -195,7 +196,7 @@ class _CartScreenState extends State<CartScreen> {
         CupertinoPageRoute(builder: (_) => OrderDetailScreen(orderId: order.id)),
       );
     } catch (e) {
-      setState(() => _error = friendlyError(e));
+      if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }

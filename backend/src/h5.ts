@@ -381,26 +381,33 @@ export function renderH5OrderPage(params: {
       document.getElementById('timePointWrap').style.display = type === 'point' ? 'block' : 'none';
     }
 
+    const pendingOrders = new Map();
     async function submitOrder() {
       const dinerName = document.getElementById('dinerNameInput').value.trim();
       if (!dinerName) { alert('请填一下你的称呼'); return; }
       localStorage.setItem(NAME_KEY, dinerName);
       const orderDate = document.getElementById('orderDateInput').value || todayStr();
       let mealTimeType = document.getElementById('mealTypeInput').value;
-      const mealTimeStart = mealTimeType === 'point' ? (document.getElementById('mealTimeStartInput').value || '18:30') : null;
       if (mealTimeType === 'asap' && orderDate !== todayStr()) {
         mealTimeType = 'point';
       }
+      const mealTimeStart = mealTimeType === 'point' ? (document.getElementById('mealTimeStartInput').value || '18:30') : null;
       const note = document.getElementById('noteInput').value.trim();
       const items = Object.entries(cart).map(([dishId, quantity]) => ({ dishId: Number(dishId), quantity }));
       const btn = document.getElementById('submitOrderBtn');
+      if (btn.disabled || !items.length) return;
+      const payload = { items, dinerName, note, orderDate, mealTimeType, mealTimeStart };
+      const fingerprint = JSON.stringify(payload);
+      const clientRequestId = pendingOrders.get(fingerprint) || Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+      pendingOrders.set(fingerprint, clientRequestId);
       btn.disabled = true;
       btn.textContent = '发送中…';
       try {
         await h5Fetch('/h5/api/orders', {
           method: 'POST',
-          body: JSON.stringify({ items, dinerName, note, orderDate, mealTimeType, mealTimeStart })
+          body: JSON.stringify({ ...payload, clientRequestId })
         });
+        pendingOrders.delete(fingerprint);
         cart = {};
         closeCheckout();
         renderDishes();

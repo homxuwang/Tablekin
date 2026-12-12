@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -102,6 +103,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
   }
 
   Future<void> _clearToken() async {
+    _pendingOrders.clear();
     _token = null;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -829,6 +831,9 @@ class CloudflareKitchenBackend implements KitchenBackend {
     );
   }
 
+  // Reuse the same key after an ambiguous network failure, until a response arrives.
+  final Map<String, String> _pendingOrders = {};
+
   @override
   Future<KitchenOrder> createOrder({
     required int kitchenId,
@@ -840,7 +845,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
     String? mealTimeStart,
     String? mealTimeEnd,
   }) async {
-    final data = await _request('POST', '/api/orders', body: {
+    final payload = <String, dynamic>{
       'kitchenId': kitchenId,
       'items': items
           .map((e) => {'dishId': e.dish.id, 'dishName': e.dish.name, 'quantity': e.count})
@@ -851,8 +856,16 @@ class CloudflareKitchenBackend implements KitchenBackend {
       'mealTimeType': mealTimeType,
       'mealTimeStart': mealTimeStart,
       'mealTimeEnd': mealTimeEnd,
+    };
+    final fingerprint = jsonEncode([_user?.id, payload]);
+    final key = _pendingOrders.putIfAbsent(fingerprint, () {
+      final random = Random.secure();
+      return List.generate(16, (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
     });
-    return _parseOrder(Map<String, dynamic>.from(data['order'] as Map));
+    final data = await _request('POST', '/api/orders', body: {...payload, 'clientRequestId': key});
+    final order = _parseOrder(Map<String, dynamic>.from(data['order'] as Map));
+    if (_pendingOrders[fingerprint] == key) _pendingOrders.remove(fingerprint);
+    return order;
   }
 
   @override
