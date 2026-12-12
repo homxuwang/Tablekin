@@ -16,6 +16,7 @@ import 'menu_screen.dart';
 import 'prep_shopping_screen.dart';
 import 'theme_plus_screen.dart';
 import 'wish_pool_screen.dart';
+import 'stats_screen.dart';
 
 class ManageScreen extends StatefulWidget {
   final int kitchenId;
@@ -431,6 +432,15 @@ class _ManageScreenState extends State<ManageScreen> {
                               _load();
                             }
                           },
+                        ),
+                        const Divider(indent: 56),
+                        _navRow(
+                          icon: CupertinoIcons.chart_bar,
+                          title: '菜品与评分统计',
+                          subtitle: '查看本厨房的点单和评价',
+                          onTap: () => pushCupertino(context, StatsScreen(
+                            kitchenId: widget.kitchenId, kitchenName: kitchen?.name,
+                          )),
                         ),
                         const Divider(indent: 56),
                         if (kitchen?.isOwner == true) ...[

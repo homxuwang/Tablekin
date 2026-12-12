@@ -21,6 +21,16 @@ class OrderDetailScreen extends StatefulWidget {
 
 class _OrderDetailScreenState extends State<OrderDetailScreen> {
   KitchenOrder? _order;
+  final _ratings = <int, DishRating>{};
+
+  Future<void> _rate(KitchenOrder order, OrderItem item) async {
+    final saved = await showDishRatingSheet(
+      context, kitchenId: order.kitchenId, orderId: order.id,
+      dishId: item.dishId!, dishName: item.dishName, existing: _ratings[item.dishId],
+    );
+    if (mounted && saved != null) setState(() => _ratings[saved.dishId] = saved);
+  }
+
   bool _isChef = false;
   bool _loading = true;
   bool _busy = false;
@@ -40,6 +50,14 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
     try {
       final backend = AppStateScope.read(context).backend;
       final order = await backend.fetchOrder(widget.orderId);
+      if (order != null && order.status == 'done' && order.dinerId == backend.currentUser?.id) {
+        try {
+          final rows = await backend.fetchDishRatings(orderId: order.id);
+          _ratings.addEntries(rows.where((r) => r.userId == order.dinerId).map((r) => MapEntry(r.dishId, r)));
+        } catch (_) {
+          // A ratings outage should not block viewing the order.
+        }
+      }
       bool isChef = false;
       if (order != null) {
         final myKitchens = await backend.fetchMyKitchens();
@@ -216,6 +234,11 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
                                         ),
                                       ),
+                                      if (isMine && order.status == 'done' && order.items[i].dishId != null)
+                                        TextButton(
+                                          onPressed: () => _rate(order, order.items[i]),
+                                          child: Text(_ratings.containsKey(order.items[i].dishId) ? '修改评分' : '打分'),
+                                        ),
                                       Text(
                                         '×${order.items[i].quantity}',
                                         style: const TextStyle(
