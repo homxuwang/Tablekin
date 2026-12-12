@@ -1,3 +1,4 @@
+import { conflict, requireOrder, requireStock } from './orderTransactions';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import {
@@ -3530,23 +3531,8 @@ app.post('/api/orders/:id/accept', async (c) => {
   if (!m?.canManage) return c.json({ error: 'not_kitchen_manager' }, 403);
   if (order.status !== 'pending') return c.json({ error: 'order_not_pending' }, 400);
 
-  // Step 1: Atomically claim this pending order so concurrent accept calls cannot double-deduct or double-reserve
-  const claim = await c.env.DB.prepare(
-    `UPDATE orders SET status = 'accepting' WHERE id = ? AND status = 'pending'`,
-  )
-    .bind(id)
-    .run();
-  if ((claim.meta.changes ?? 0) === 0) {
-    return c.json({ error: 'order_not_pending' }, 400);
-  }
-
-  const restorePending = async () => {
-    await c.env.DB.prepare(`UPDATE orders SET status = 'pending' WHERE id = ? AND status = 'accepting'`)
-      .bind(id)
-      .run();
-  };
-
-  try {
+  for (let attempt = 0; ; attempt++) {
+    const guards = [requireOrder(c.env.DB, id, 'pending')];
     const kitchen = await c.env.DB.prepare(
       'SELECT name, link_ingredients, inventory_mode FROM kitchens WHERE id = ?',
     )
@@ -3642,6 +3628,7 @@ app.post('/api/orders/:id/accept', async (c) => {
           if (!ing) continue;
           const need = round1(rawNeed);
           const alreadyReserved = reservedMap.get(ingId) ?? 0;
+          guards.push(requireStock(c.env.DB, ing, alreadyReserved));
           const isExpired = ing.expires_at != null && ing.expires_at.slice(0, 10) < order.order_date;
           const available = isExpired ? 0 : Math.max(0, round1(ing.stock - alreadyReserved));
           const toReserve = round1(Math.min(available, need));
@@ -3693,74 +3680,31 @@ app.post('/api/orders/:id/accept', async (c) => {
         }
 
         if (problems.length > 0) {
-          await restorePending();
           return c.json({ ok: false, problems });
         }
 
-        // Step 2: Conditional atomic deduction per ingredient respecting active reservations; rollback on contention
         for (const [ingId, rawNeed] of sortedNeeded) {
           const ing = ingById.get(ingId);
           if (!ing) continue;
           const need = round1(rawNeed);
-          const reserved = reservedMap.get(ingId) ?? 0;
-          const minRequiredStock = round1(need + reserved);
-          const upd = await c.env.DB.prepare(
-            'UPDATE ingredients SET stock = ROUND(stock - ?, 1) WHERE id = ? AND ROUND(stock, 1) >= ?',
-          )
-            .bind(need, ingId, minRequiredStock)
-            .run();
-
-          if ((upd.meta.changes ?? 0) === 0) {
-            if (deductedLogEntries.length > 0) {
-              await c.env.DB.batch(
-                deductedLogEntries.map((d) =>
-                  c.env.DB.prepare('UPDATE ingredients SET stock = ROUND(stock + ?, 1) WHERE id = ?').bind(
-                    d.need,
-                    d.ingId,
-                  ),
-                ),
-              );
-            }
-            await restorePending();
-            const latest = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
-              .bind(ingId)
-              .first<{ stock: number }>();
-            const curAvail = Math.max(0, round1(Number(latest?.stock ?? 0) - reserved));
-            return c.json({
-              ok: false,
-              problems: [
-                {
-                  ingredient_id: ing.id,
-                  ingredient_name: ing.name,
-                  unit: ing.unit,
-                  needed: need,
-                  stock: curAvail,
-                  short: round1(Math.max(0, need - curAvail)),
-                  dishes: (dishNames.get(ingId) ?? []).join('、'),
-                },
-              ],
-            });
-          }
-
-          const afterRow = await c.env.DB.prepare('SELECT stock FROM ingredients WHERE id = ?')
-            .bind(ingId)
-            .first<{ stock: number }>();
+          guards.push(requireStock(c.env.DB, ing, reservedMap.get(ingId) ?? 0));
           deductedLogEntries.push({
             ingId,
             need,
-            after: round1(Number(afterRow?.stock ?? 0)),
+            after: round1(ing.stock - need),
             alertThreshold: Number(ing.alert_threshold ?? 0),
           });
         }
       }
     }
 
-    // Step 3: Finalize accepted order + stock logs / reservations / auto shopping items + diner notification
+    // Finalize accepted order + stock logs / reservations / auto shopping items + diner notification
     const now = nowIso();
     const finalStatements: D1PreparedStatement[] = [
+      ...guards,
       ...deductedLogEntries.flatMap((d) => [
-        c.env.DB.prepare('UPDATE ingredients SET stock_status = ? WHERE id = ?').bind(
-          deriveStockStatusFromNumbers(d.after, d.alertThreshold),
+        c.env.DB.prepare('UPDATE ingredients SET stock = ?, stock_status = ? WHERE id = ?').bind(
+          d.after, deriveStockStatusFromNumbers(d.after, d.alertThreshold),
           d.ingId,
         ),
         c.env.DB.prepare(
@@ -3804,7 +3748,7 @@ app.post('/api/orders/:id/accept', async (c) => {
       ),
       c.env.DB.prepare(
         `UPDATE orders SET status = 'accepted', acked_at = COALESCE(acked_at, ?), decided_at = ?
-         WHERE id = ? AND status = 'accepting'`,
+         WHERE id = ? AND status = 'pending'`,
       ).bind(now, now, id),
     ];
     if (order.diner_id !== uid) {
@@ -3824,7 +3768,14 @@ app.post('/api/orders/:id/accept', async (c) => {
         ),
       );
     }
-    await c.env.DB.batch(finalStatements);
+    try {
+      await c.env.DB.batch(finalStatements);
+    } catch (err) {
+      const reason = conflict(err);
+      if (reason === 'stock_conflict' && attempt < 3) continue;
+      if (reason) return c.json({ error: reason }, 409);
+      throw err;
+    }
     return c.json({
       ok: true,
       problems: [],
@@ -3832,9 +3783,6 @@ app.post('/api/orders/:id/accept', async (c) => {
       reserved_count: reservationEntries.length,
       shopping_added: autoShoppingEntries.length,
     });
-  } catch (err) {
-    await restorePending();
-    throw err;
   }
 });
 

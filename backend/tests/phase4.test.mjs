@@ -390,4 +390,22 @@ test('Phase 4 three inventory modes, future reservation shortage-allow & release
   const ingsAfterSecondFinish = (await api(`/api/kitchens/${kitchenId}/ingredients`, { token: owner.token })).json
     .ingredients;
   assert.equal(ingsAfterSecondFinish.find((i) => i.id === porkG.id).stock, 300);
+
+  // Both reservations can be accepted, but only 300g remain across the two orders.
+  const reserve = async () => {
+    const placed = await api('/api/orders', {
+      method: 'POST', token: guest.token,
+      body: { kitchenId, items: [{dishId: dishA.id, quantity: 1}], orderDate: tomorrow,
+        mealTimeType: 'point', mealTimeStart: '18:30' },
+    });
+    assert.equal(placed.status, 201);
+    return placed.json.order.id;
+  };
+  const ids = await Promise.all([reserve(), reserve()]);
+  const act = (id, action) => api(`/api/orders/${id}/${action}`, {method: 'POST', token: owner.token});
+  const accepts = await Promise.all(ids.map(id => act(id, 'accept')));
+  assert.ok(accepts.every(result => result.json.ok));
+  const pantry = async () => (await api(`/api/kitchens/${kitchenId}/ingredients`, {token: owner.token}))
+    .json.ingredients.find(i => i.id === porkG.id);
+  assert.equal((await pantry()).reserved_stock, 300);
 });
