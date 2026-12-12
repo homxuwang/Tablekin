@@ -1,3 +1,5 @@
+import '../widgets/rsvp_dialog.dart';
+import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -530,7 +532,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                     const Text('主厨敲定最终菜单与份数', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                     const SizedBox(height: 4),
                     const Text(
-                      '确认后会自动复用采购清单与库存预留机制，保证幂等不重复扣库存。',
+                      '确认后会为这顿饭预留食材，并把缺少的食材加入采购清单。',
                       style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                     ),
                     const SizedBox(height: 12),
@@ -712,6 +714,24 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
     if (added == true) _load();
   }
 
+  Future<void> _respond(MealParticipant? me) async {
+    final answer = await showDialog<(String, String)>(
+      context: context, builder: (_) => RsvpDialog(participant: me),
+    );
+    if (!mounted || answer == null) return;
+    setState(() => _busy = true);
+    try {
+      await AppStateScope.read(context).backend.updateMealEventRsvp(
+        widget.eventId, rsvpStatus: answer.$1, dietaryNote: answer.$2,
+      );
+      if (mounted) await _load();
+    } catch (e) {
+      if (mounted) showAppToast(context, friendlyError(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _completeEvent() async {
     setState(() => _busy = true);
     try {
@@ -831,20 +851,34 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                       ),
 
                       // Participants & RSVP
-                      SectionHeader(title: '这一桌的人 · ${detail.participants.length} 位'),
+                      SectionHeader(title: copyFor(context, 'Guests · ${detail.participants.length}', '这一桌的人 · ${detail.participants.length} 位')),
+                      if (!detail.event.isCancelled && !detail.event.isCompleted)
+                        OutlinedButton.icon(
+                          onPressed: _busy ? null : () => _respond(detail.participants.where((p) => p.userId == myUid).firstOrNull),
+                          icon: const Icon(Icons.event_available),
+                          label: Text(copyFor(context, 'RSVP & dietary notes', '回复邀请和填写忌口')),
+                        ),
                       AppCard(
                         child: Wrap(
                           spacing: 8,
                           runSpacing: 8,
                           children: detail.participants.map((p) {
                             return SmallTag(
-                              label: '${p.displayName} · ${p.rsvpLabel}${p.dietaryNote.isNotEmpty ? '（${p.dietaryNote}）' : ''}',
+                              label: '${p.displayName} · ${responseLabel(context, p.rsvpStatus)}',
                               bg: p.rsvpStatus == 'going' ? AppColors.oliveSoft : AppColors.surfaceSoft,
                               fg: p.rsvpStatus == 'going' ? AppColors.olive : AppColors.textSecondary,
                             );
                           }).toList(),
                         ),
                       ),
+
+                      for (final p in detail.participants)
+                        if (p.dietaryNote.isNotEmpty && (p.userId == myUid || detail.event.hostId == myUid))
+                          ListTile(
+                            leading: const Icon(Icons.restaurant_menu),
+                            title: Text(p.displayName),
+                            subtitle: Text(p.dietaryNote),
+                          ),
 
                       // Voting or Final Confirmed Menu
                       if (detail.event.isOpenForVoting) ...[

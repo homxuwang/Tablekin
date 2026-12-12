@@ -5950,7 +5950,7 @@ async function loadMealEventDetail(db: D1Database, eventId: number, userId: stri
       display_name: String(p.display_name ?? '朋友'),
       role: String(p.role ?? 'guest'),
       rsvp_status: String(p.rsvp_status ?? 'going'),
-      dietary_note: String(p.dietary_note ?? ''),
+      dietary_note: p.user_id === userId || access.event.host_id === userId ? String(p.dietary_note ?? '') : '',
       joined_at: String(p.joined_at ?? nowIso()),
     })),
     candidates,
@@ -6140,10 +6140,13 @@ app.post('/api/meal-events/:id/rsvp', async (c) => {
   const access = await getMealEventAccess(c.env.DB, eventId, uid);
   if (!access || !access.canView) return c.json({ error: 'forbidden' }, 403);
 
+  if (['completed', 'cancelled'].includes(String(access.event.status))) {
+    return c.json({ error: 'event_closed' }, 409);
+  }
   const body = await c.req.json<{ rsvpStatus?: string; dietaryNote?: string }>();
   const rsvp = (body.rsvpStatus ?? 'going').trim().toLowerCase();
   if (!VALID_RSVP_STATUSES.has(rsvp)) return c.json({ error: 'invalid_action' }, 400);
-  const dietary = (body.dietaryNote ?? '').trim().slice(0, 80);
+  const dietary = rsvp === 'declined' ? '' : Array.from((body.dietaryNote ?? '').trim()).slice(0, 80).join('');
 
   await c.env.DB.prepare(
     `INSERT INTO meal_participants (event_id, user_id, display_name, role, rsvp_status, dietary_note, joined_at)

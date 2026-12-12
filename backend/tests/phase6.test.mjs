@@ -152,6 +152,21 @@ test('Phase 6 MealEvent voting, idempotent menu confirm with Phase 4 reservation
   assert.equal(joinRes.status, 200);
   assert.equal(joinRes.json.participants.length, 3);
 
+  const respond = (rsvpStatus) => api(`/api/meal-events/${eventId}/rsvp`, {
+    method: 'POST', token: friend2.token, body: { rsvpStatus, dietaryNote: 'No peanuts' },
+  });
+  const noteFor = async (viewer) => {
+    const detail = await api(`/api/meal-events/${eventId}`, { token: viewer.token });
+    return detail.json.participants.find(p => p.user_id === friend2.user.id).dietary_note;
+  };
+  assert.equal((await respond('maybe')).status, 200);
+  assert.equal(await noteFor(friend2), 'No peanuts');
+  assert.equal(await noteFor(host), 'No peanuts');
+  assert.equal(await noteFor(friend1), '');
+  assert.equal((await respond('declined')).status, 200);
+  assert.equal(await noteFor(host), '');
+  assert.equal((await respond('going')).status, 200);
+
   // 2. Collaborative voting & custom candidate nomination
   const cand1Id = evRes.json.candidates[0].id;
   const v1 = await api(`/api/meal-events/${eventId}/candidates/${cand1Id}/vote`, {
