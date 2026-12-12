@@ -213,6 +213,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
         await state.refreshBadges();
         if (!mounted) return;
         state.bumpDataVersion();
+        setState(() => _saving = false);
         final next = await showCupertinoModalPopup<String>(
           context: context,
           builder: (ctx) => CupertinoActionSheet(
