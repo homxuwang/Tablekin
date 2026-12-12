@@ -1,0 +1,34 @@
+name: Tablekin backend checks
+
+on:
+  push:
+    branches: [ios]
+    paths:
+      - 'backend/**'
+      - 'deploy.command'
+      - '.github/workflows/tablekin-backend.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tablekin-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Check types, local D1 tests and Worker build
+        run: bash deploy.command --check
