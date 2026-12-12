@@ -291,7 +291,7 @@ class _ChefScreenState extends State<ChefScreen> {
                     return AppCard(
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                       radius: 14,
-                      onTap: () => state.setTab(2),
+                      onTap: state.openReceivedOrders,
                       child: Row(
                         children: [
                           Container(

@@ -18,6 +18,7 @@ class OrdersScreen extends StatefulWidget {
 }
 
 class _OrdersScreenState extends State<OrdersScreen> {
+  int _inboxVersion = 0;
   String _segment = 'received'; // mine | received
   int _filterKitchenId = 0;
 
@@ -36,6 +37,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final state = AppStateScope.of(context);
+    if (_inboxVersion != state.inboxVersion) {
+      _inboxVersion = state.inboxVersion;
+      _segment = 'received';
+      _filterKitchenId = 0;
+    }
     if (_lastDataVersion != state.dataVersion) {
       _lastDataVersion = state.dataVersion;
       _load();
@@ -130,11 +136,12 @@ class _OrdersScreenState extends State<OrdersScreen> {
   }
 
   Future<void> _rejectOrder(KitchenOrder order) async {
+    final release = order.status == 'accepted';
     final ctrl = TextEditingController();
     final reason = await showCupertinoDialog<String>(
       context: context,
       builder: (ctx) => CupertinoAlertDialog(
-        title: const Text('这单做不了'),
+        title: Text(release ? '取消预约并释放预留食材？' : '这单做不了'),
         content: Padding(
           padding: const EdgeInsets.only(top: 10),
           child: CupertinoTextField(controller: ctrl, placeholder: '回复原因（选填）'),
@@ -152,8 +159,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
     if (reason == null || !mounted) return;
     await _runOrderAction(
       order.id,
-      () => AppStateScope.read(context).backend.rejectOrder(order.id, reason: reason),
-      '已回复对方',
+      () => release
+          ? AppStateScope.read(context).backend.releaseOrder(order.id, reason: reason)
+          : AppStateScope.read(context).backend.rejectOrder(order.id, reason: reason),
+      release ? '预约已取消' : '已回复对方',
     );
   }
 
@@ -168,6 +177,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
             .where((o) => _filterKitchenId == 0 || o.kitchenId == _filterKitchenId)
             .toList();
 
+    final active = shownOrders.where((o) => o.isOngoing).toList();
+    final history = shownOrders.where((o) => !o.isOngoing).toList();
     final skin = context.skin;
     return Scaffold(
       body: SkinPaperBackground(
@@ -401,8 +412,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
                             ? GhostPillButton(label: '去点菜', onPressed: () => state.setTab(0))
                             : null,
                       )
-                    else
-                      ...shownOrders.map(_buildOrderCard),
+                    else ...[
+                      if (active.isNotEmpty) ...[
+                        SectionHeader(title: '进行中 · ${active.length}', padding: const EdgeInsets.only(bottom: 10)),
+                        ...active.map(_buildOrderCard),
+                      ],
+                      if (history.isNotEmpty) ...[
+                        SectionHeader(title: '历史点单 · ${history.length}', padding: const EdgeInsets.symmetric(vertical: 10)),
+                        ...history.map(_buildOrderCard),
+                      ],
+                    ],
                   ],
                 ),
               ),
@@ -500,13 +519,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
               Text('回复：${order.rejectReason}', style: const TextStyle(fontSize: 12.5, color: AppColors.danger)),
             ],
             const SizedBox(height: 14),
-            Row(
+            Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 Text(
                   '${formatMonthDay(order.createdAt)} ${formatTimeHm(order.createdAt)}',
                   style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                 ),
-                const Spacer(),
                 if (_segment == 'received' && order.status == 'pending') ...[
                   if (order.ackedAt == null) ...[
                     _orderBtn(
@@ -514,10 +536,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                       busy: busy,
                       onTap: () => _runOrderAction(order.id, () => state.backend.ackOrder(order.id), '已标记已看'),
                     ),
-                    const SizedBox(width: 8),
                   ],
                   _orderBtn('做不了', danger: true, busy: busy, onTap: () => _rejectOrder(order)),
-                  const SizedBox(width: 8),
                   _orderBtn(
                     '开始做',
                     primary: true,
@@ -525,6 +545,9 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     onTap: () => _acceptOrder(order),
                   ),
                 ],
+                if (_segment == 'received' && order.status == 'accepted' &&
+                    order.orderDate.compareTo(todayDateString()) > 0)
+                  _orderBtn('取消预约', danger: true, busy: busy, onTap: () => _rejectOrder(order)),
                 if (_segment == 'received' && order.status == 'accepted')
                   _orderBtn(
                     '已做好',

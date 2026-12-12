@@ -800,6 +800,12 @@ void main() {
     await tester.tap(find.text('点单'));
     await tester.pumpAndSettle();
     expect(find.text('我点的'), findsOneWidget);
+    expect(find.textContaining('进行中 ·'), findsWidgets);
+    await tester.tap(find.text('我点的'));
+    await tester.pumpAndSettle();
+    state.openReceivedOrders();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('找我做的'), findsOneWidget);
 
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();

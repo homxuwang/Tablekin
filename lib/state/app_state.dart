@@ -219,6 +219,14 @@ class AppState extends ChangeNotifier {
     bumpDataVersion();
   }
 
+  int inboxVersion = 0;
+
+  void openReceivedOrders() {
+    inboxVersion++;
+    tabIndex = 2;
+    bumpDataVersion();
+  }
+
   void setTab(int index) {
     if (tabIndex == index) return;
     tabIndex = index;

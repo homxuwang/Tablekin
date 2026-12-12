@@ -1,3 +1,4 @@
+import 'stats_screen.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -245,6 +246,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: EdgeInsets.zero,
             child: Column(
               children: [
+                _settingsRow(
+                  icon: CupertinoIcons.chart_bar,
+                  title: '厨房统计',
+                  onTap: () => pushCupertino(context, const StatsScreen()),
+                ),
+                const Divider(indent: 54),
                 _settingsRow(
                   icon: CupertinoIcons.book,
                   title: '美食回忆录',
