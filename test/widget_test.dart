@@ -1,3 +1,4 @@
+import 'package:tablekin/utils/invite_links.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:tablekin/services/cloudflare_backend.dart';
@@ -28,6 +29,13 @@ import 'package:tablekin/utils/meal_time.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('invite routes validate the host and code', () {
+    expect(inviteCodeFromLink(Uri.parse('tablekin://join?code=abc123')), 'ABC123');
+    expect(inviteCodeFromLink(Uri.parse('${AppConfig.productionApiBaseUrl}/invite/aB12')), 'AB12');
+    expect(inviteCodeFromLink(Uri.parse('https://example.org/invite/aB12')), isNull);
+    expect(inviteCodeFromLink(Uri.parse('tablekin://join?code=a%2Fb')), isNull);
+  });
 
   test('retryable outage keeps session, confirmed expiry clears it', () async {
     const key = 'tablekin_cf_jwt_token_v1';

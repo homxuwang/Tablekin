@@ -165,6 +165,10 @@ export function renderH5OrderPage(params: {
 
   <div class="wrap">
     ${openStatus === 'closed' ? '<div class="card" style="background:#FBECE3;border-color:#EBC5B0;color:#8A3B12;font-size:13.5px;">小馆目前暂时打烊，可以先逛逛菜单，营业后再来点餐。</div>' : ''}
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+      <span style="font-size:13px;color:var(--muted)">无需注册，直接选菜</span>
+      <a class="link-btn" href="tablekin://join?code=${encodeURIComponent(params.inviteCode)}">在 App 中打开</a>
+    </div>
     <div id="errBox" class="err"></div>
     <div class="tabs" id="catTabs"></div>
     <div id="dishList"><div class="card">正在加载菜单…</div></div>
@@ -424,7 +428,13 @@ export function renderH5OrderPage(params: {
         showErr('');
         await refreshOrders();
       } catch (e) {
-        alert(e.message || '点单失败，请稍后重试');
+        const tips = {
+          kitchen_closed: '小馆已打烊，请稍后再来',
+          reservation_time_required: '请指定就餐时间',
+          order_date_past: '请选择今天或之后的日期',
+          rate_limited: '操作有点频繁，请稍后再试'
+        };
+        alert(tips[e.message] || '点单未确认，请先查看我的订单再重试');
       } finally {
         btn.disabled = false;
         btn.textContent = '发送给大厨';
