@@ -7144,23 +7144,7 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
     return c.json({ error: 'meal_menu_items_required' }, 400);
   }
 
-  // Atomic claim so concurrent confirm-menu calls can NEVER create duplicate orders or double-reserve stock
-  const claim = await c.env.DB.prepare(
-    `UPDATE meal_events SET status = 'confirming' WHERE id = ? AND status IN ('planning', 'voting')`,
-  )
-    .bind(eventId)
-    .run();
-  if ((claim.meta.changes ?? 0) === 0) {
-    return c.json({ error: 'meal_event_already_confirmed' }, 409);
-  }
-
-  const rollbackClaim = async () => {
-    await c.env.DB.prepare(`UPDATE meal_events SET status = ? WHERE id = ? AND status = 'confirming'`)
-      .bind(prevStatus, eventId)
-      .run();
-  };
-
-  try {
+  for (let attempt = 0; ; attempt++) {
     const kitchenId = Number(access.event.kitchen_id);
     const eventDate = String(access.event.event_date);
     const eventTime = String(access.event.event_time ?? '18:30');
@@ -7171,7 +7155,7 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
     const now = nowIso();
 
     // 1. Create the single linked order (enforced unique via idx_orders_meal_event)
-    const ordRes = await c.env.DB.prepare(
+    const newOrder = c.env.DB.prepare(
       `INSERT INTO orders
          (kitchen_id, owner_id, diner_id, diner_name, status, note, order_date, meal_time_type, meal_time_start,
           acked_at, decided_at, meal_event_id, created_at)
@@ -7189,11 +7173,9 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
         now,
         eventId,
         now,
-      )
-      .run();
-    const linkedOrderId = Number(ordRes.meta.last_row_id);
-
-    const stmts: D1PreparedStatement[] = [];
+      );
+    const orderRef = '(SELECT id FROM orders WHERE meal_event_id = ?)';
+    const stmts: D1PreparedStatement[] = [requireMeal(c.env.DB, eventId, prevStatus), newOrder];
     for (const it of cleanItems) {
       stmts.push(
         c.env.DB.prepare(
@@ -7201,8 +7183,8 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
         ).bind(eventId, it.dishId, it.dishName, it.portions, it.assignedToName, it.note, now),
         c.env.DB.prepare(
-          `INSERT INTO order_items (order_id, dish_id, dish_name, quantity) VALUES (?, ?, ?, ?)`,
-        ).bind(linkedOrderId, it.dishId, it.dishName, it.portions),
+          `INSERT INTO order_items (order_id, dish_id, dish_name, quantity) VALUES (${orderRef}, ?, ?, ?)`,
+        ).bind(eventId, it.dishId, it.dishName, it.portions),
       );
     }
 
@@ -7260,13 +7242,13 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
                 c.env.DB.prepare(
                   `INSERT INTO shopping_list_items
                      (kitchen_id, ingredient_id, name, amount, unit, source_type, source_order_ids, note, checked, created_by, created_at, updated_at)
-                   VALUES (?, ?, ?, NULL, ?, 'order', ?, ?, 0, ?, ?, ?)`,
+                   VALUES (?, ?, ?, NULL, ?, 'order', json_array(${orderRef}), ?, 0, ?, ?, ?)`,
                 ).bind(
                   kitchenId,
                   ing.id,
                   ing.name,
                   ing.unit || '适量',
-                  JSON.stringify([linkedOrderId]),
+                  eventId,
                   `饭局「${access.event.title}」备菜（${Array.from(entry.dishes).join('、')}）`,
                   uid,
                   now,
@@ -7283,6 +7265,7 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
             const ing = ingById.get(ingId);
             if (!ing) continue;
             const alreadyRes = reservedMap.get(ingId) ?? 0;
+            stmts.push(requireStock(c.env.DB, ing, alreadyRes));
             const isExp = ing.expires_at != null && ing.expires_at.slice(0, 10) < eventDate;
             const avail = isExp ? 0 : Math.max(0, round1(ing.stock - alreadyRes));
             const toReserve = round1(Math.min(avail, entry.amount));
@@ -7291,9 +7274,9 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
               stmts.push(
                 c.env.DB.prepare(
                   `INSERT INTO stock_reservations (kitchen_id, order_id, ingredient_id, amount, status, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, 'reserved', ?, ?)
+                   VALUES (?, ${orderRef}, ?, ?, 'reserved', ?, ?)
                    ON CONFLICT(order_id, ingredient_id) DO UPDATE SET amount = excluded.amount, status = 'reserved', updated_at = excluded.updated_at`,
-                ).bind(kitchenId, linkedOrderId, ing.id, toReserve, now, now),
+                ).bind(kitchenId, eventId, ing.id, toReserve, now, now),
               );
               reservedCount++;
             }
@@ -7302,14 +7285,14 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
                 c.env.DB.prepare(
                   `INSERT INTO shopping_list_items
                      (kitchen_id, ingredient_id, name, amount, unit, source_type, source_order_ids, note, checked, created_by, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, ?, 'order', ?, ?, 0, ?, ?, ?)`,
+                   VALUES (?, ?, ?, ?, ?, 'order', json_array(${orderRef}), ?, 0, ?, ?, ?)`,
                 ).bind(
                   kitchenId,
                   ing.id,
                   ing.name,
                   shortfall,
                   ing.unit,
-                  JSON.stringify([linkedOrderId]),
+                  eventId,
                   `饭局「${access.event.title}」采购（${Array.from(entry.dishes).join('、')}）`,
                   uid,
                   now,
@@ -7326,8 +7309,8 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
     // 3. Finalize meal_events status and notify participants
     stmts.push(
       c.env.DB.prepare(
-        `UPDATE meal_events SET status = 'confirmed', linked_order_id = ?, confirmed_at = ? WHERE id = ? AND status = 'confirming'`,
-      ).bind(linkedOrderId, now, eventId),
+        `UPDATE meal_events SET status = 'confirmed', linked_order_id = ${orderRef}, confirmed_at = ? WHERE id = ? AND status IN ('planning', 'voting')`,
+      ).bind(eventId, now, eventId),
     );
     const parts = await c.env.DB.prepare(
       `SELECT user_id FROM meal_participants WHERE event_id = ? AND user_id <> ? AND rsvp_status != 'declined'`,
@@ -7338,11 +7321,11 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
       stmts.push(
         c.env.DB.prepare(
           `INSERT INTO notifications (user_id, kitchen_id, order_id, title, body, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ${orderRef}, ?, ?, ?)`,
         ).bind(
           p.user_id,
           kitchenId,
-          linkedOrderId,
+          eventId,
           `饭局「${access.event.title}」菜单已敲定！`,
           `共确认 ${cleanItems.length} 道菜，${eventDate} ${eventTime} 不见不散`,
           now,
@@ -7350,17 +7333,20 @@ app.post('/api/meal-events/:id/confirm-menu', async (c) => {
       );
     }
 
-    await c.env.DB.batch(stmts);
+    try {
+      await c.env.DB.batch(stmts);
+    } catch (err) {
+      if (conflict(err) === 'stock_conflict' && attempt < 3) continue;
+      if (conflict(err) === 'order_state_changed') return c.json({ error: 'meal_event_already_confirmed' }, 409);
+      throw err;
+    }
     const detail = await loadMealEventDetail(c.env.DB, eventId, uid);
     return c.json({
       ...detail!,
-      linked_order_id: linkedOrderId,
+      linked_order_id: detail!.event.linked_order_id,
       reserved_count: reservedCount,
       shopping_added: shoppingAdded,
     });
-  } catch (err) {
-    await rollbackClaim();
-    throw err;
   }
 });
 
