@@ -582,7 +582,7 @@ async function computeDishAvailabilityMap(
 
 // ---------- Public Health & Config ----------
 
-app.get('/health', (c) => c.json({ ok: true, time: nowIso() }));
+app.get('/health', (c) => c.json({ ok: true, time: nowIso(), release: c.env.TABLEKIN_RELEASE ?? null }));
 
 app.get('/privacy', (c) =>
   c.html(renderPrivacyPolicyPage(), 200, {

@@ -9,6 +9,7 @@ export type AppEnv = Env & {
   ALLOW_SANDBOX_BILLING?: string;
   APPLE_IAP_SHARED_SECRET?: string;
   APPLE_TEAM_ID?: string;
+  TABLEKIN_RELEASE?: string;
 };
 
 export type AppVariables = {
