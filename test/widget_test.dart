@@ -1112,6 +1112,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final more = find.text('更多设置 · 营业、风格与库存');
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('法式烘焙沙龙'),
       250,
@@ -1202,6 +1207,11 @@ void main() {
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    final more = find.text('更多设置 · 营业、风格与库存');
+    expect(find.byType(TextField), findsOneWidget);
+    await tester.ensureVisible(more);
+    await tester.tap(more);
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('橄榄花园'),

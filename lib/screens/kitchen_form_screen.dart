@@ -8,6 +8,8 @@ import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import 'theme_plus_screen.dart';
+import 'dish_form_screen.dart';
+import 'members_screen.dart';
 
 class KitchenFormScreen extends StatefulWidget {
   final Kitchen? existing;
@@ -36,6 +38,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
   String _inventoryMode = 'light'; // New kitchens default to lightweight mode
   bool _isPublic = false;
   bool _saving = false;
+  bool _expanded = false;
   bool _uploadingCover = false;
   String? _error;
   UserEntitlement _entitlement = const UserEntitlement();
@@ -159,6 +162,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
   }
 
   Future<void> _save() async {
+    if (_saving || _uploadingCover) return;
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
       setState(() => _error = '请先给厨房起个名字');
@@ -208,11 +212,39 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
         );
         await state.refreshBadges();
         if (!mounted) return;
-        showAppToast(context, '已开张「${created.name}」');
-        Navigator.of(context).pop(created);
+        state.bumpDataVersion();
+        final next = await showCupertinoModalPopup<String>(
+          context: context,
+          builder: (ctx) => CupertinoActionSheet(
+            title: Text('「${created.name}」已开张'),
+            message: const Text('现在就可以加菜，或邀请亲友一起点餐。'),
+            actions: [
+              CupertinoActionSheetAction(
+                isDefaultAction: true,
+                onPressed: () => Navigator.pop(ctx, 'dish'),
+                child: const Text('添加第一道菜'),
+              ),
+              CupertinoActionSheetAction(
+                onPressed: () => Navigator.pop(ctx, 'invite'),
+                child: const Text('邀请亲友'),
+              ),
+            ],
+            cancelButton: CupertinoActionSheetAction(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('稍后再说'),
+            ),
+          ),
+        );
+        if (!mounted) return;
+        if (next != null) {
+          await pushCupertino(context, next == 'dish'
+              ? DishFormScreen(kitchenId: created.id)
+              : MembersScreen(kitchenId: created.id));
+        }
+        if (mounted) Navigator.of(context).pop(created);
       }
     } catch (e) {
-      setState(() => _error = friendlyError(e));
+      if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -247,7 +279,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
       showAppToast(context, '厨房已删除');
       Navigator.of(context).pop('deleted');
     } catch (e) {
-      setState(() => _error = friendlyError(e));
+      if (mounted) setState(() => _error = friendlyError(e));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -333,6 +365,9 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                     counterText: '',
                   ),
                 ),
+                if (!_isEdit && !_expanded)
+                  const Text('只需一个名字。默认按轻量模式开张，稍后可以添加菜品和设置库存。'),
+                if (_isEdit || _expanded) ...[
                 const SizedBox(height: 14),
                 TextField(
                   controller: _descCtrl,
@@ -356,10 +391,18 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                     ),
                   ),
                 ],
+                ],
               ],
             ),
           ),
 
+          if (!_isEdit)
+            TextButton.icon(
+              onPressed: () => setState(() => _expanded = !_expanded),
+              icon: Icon(_expanded ? CupertinoIcons.chevron_up : CupertinoIcons.chevron_down, size: 14),
+              label: Text(_expanded ? '收起更多设置' : '更多设置 · 营业、风格与库存'),
+            ),
+          if (_isEdit || _expanded) ...[
           const SectionHeader(title: '小馆个性与营业状态（选填）'),
           AppCard(
             child: Column(
@@ -670,6 +713,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
               ],
             ),
           ),
+          ],
           const SizedBox(height: 22),
           PrimaryPillButton(
             label: _isEdit ? '保存修改' : '创建厨房',
