@@ -201,6 +201,8 @@ class _WishPoolScreenState extends State<WishPoolScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: CupertinoSlidingSegmentedControl<String>(
+                      backgroundColor: context.skin.segmentedTrackColor,
+                      thumbColor: context.skin.segmentedThumbColor,
                       groupValue: action,
                       children: const {
                         'accept': Padding(

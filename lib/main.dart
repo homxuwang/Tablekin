@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:app_links/app_links.dart';
+import 'screens/auth_screen.dart';
 import 'screens/join_kitchen_screen.dart';
 import 'utils/invite_links.dart';
 import 'package:material_ui/material_ui.dart';
 import 'screens/root_shell.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
+import 'widgets/launch_ritual_overlay.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,7 +19,14 @@ class TablejoApp extends StatefulWidget {
 
   final Stream<Uri>? invites;
 
-  const TablejoApp({super.key, this.initialState, this.invites});
+  final bool showLaunchAnimation;
+
+  const TablejoApp({
+    super.key,
+    this.initialState,
+    this.invites,
+    this.showLaunchAnimation = true,
+  });
 
   @override
   State<TablejoApp> createState() => _TablejoAppState();
@@ -39,6 +48,17 @@ class _TablejoAppState extends State<TablejoApp> {
       _pendingCode = null;
       _showingInvite = true;
       try {
+        if (_state.isGuestMode) {
+          final signedIn = await nav.push<bool>(
+            MaterialPageRoute(
+              builder: (_) => AuthScreen(
+                promptTitle: '登录后加入厨房',
+                promptSubtitle: '收到厨房邀请码 $code，登录或注册账号后即可加入亲友的云端厨房。',
+              ),
+            ),
+          );
+          if (!mounted || signedIn != true || _state.isGuestMode) return;
+        }
         await nav.push(MaterialPageRoute(builder: (_) => JoinKitchenScreen(initialCode: code)));
       } finally {
         _showingInvite = false;
@@ -88,7 +108,11 @@ class _TablejoAppState extends State<TablejoApp> {
           theme: AppTheme.build(skin: _state.skinId, brightness: Brightness.light),
           darkTheme: AppTheme.build(skin: _state.skinId, brightness: Brightness.dark),
           themeMode: _state.themeMode,
-          home: const RootShell(),
+          home: LaunchRitualOverlay(
+            ready: _state.initialized,
+            enabled: widget.showLaunchAnimation,
+            child: const RootShell(),
+          ),
         ),
       ),
     );

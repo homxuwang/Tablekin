@@ -427,10 +427,10 @@ class _DishFormScreenState extends State<DishFormScreen> {
                               .map(
                                 (t) => InputChip(
                                   label: Text(t),
-                                  backgroundColor: AppColors.primaryLight,
-                                  labelStyle: const TextStyle(color: AppColors.primary, fontSize: 13),
-                                  deleteIconColor: AppColors.primary,
-                                  side: const BorderSide(color: AppColors.primaryBorder),
+                                  backgroundColor: context.skin.surfaceSoftColor,
+                                  labelStyle: TextStyle(color: context.skin.inkColor, fontSize: 13),
+                                  deleteIconColor: context.skin.secondaryInkColor,
+                                  side: BorderSide(color: context.skin.cardBorderColor),
                                   onDeleted: () => setState(() => _tags.remove(t)),
                                 ),
                               )
@@ -454,9 +454,9 @@ class _DishFormScreenState extends State<DishFormScreen> {
                           const SizedBox(width: 8),
                           CupertinoButton(
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                            color: AppColors.primaryLight,
+                            color: context.skin.surfaceSoftColor,
                             onPressed: () => _addTag(_tagInputCtrl.text),
-                            child: const Text('添加', style: TextStyle(color: AppColors.primary, fontSize: 14)),
+                            child: Text('添加', style: TextStyle(color: context.skin.inkColor, fontSize: 14, fontWeight: FontWeight.w600)),
                           ),
                         ],
                       ),
@@ -620,9 +620,9 @@ class _DishFormScreenState extends State<DishFormScreen> {
                       const SizedBox(height: 8),
                       CupertinoButton(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        color: AppColors.primaryLight,
+                        color: context.skin.surfaceSoftColor,
                         onPressed: _pickIngredientToAdd,
-                        child: const Text('+ 添加食材用量', style: TextStyle(color: AppColors.primary, fontSize: 14)),
+                        child: Text('+ 添加食材用量', style: TextStyle(color: context.skin.inkColor, fontSize: 14, fontWeight: FontWeight.w600)),
                       ),
                     ],
                   ),
@@ -677,7 +677,8 @@ class _DishFormScreenState extends State<DishFormScreen> {
           ),
           CupertinoSwitch(
             value: value,
-            activeTrackColor: AppColors.primary,
+            activeTrackColor: context.skin.switchActiveColor,
+            inactiveTrackColor: context.skin.switchInactiveColor,
             onChanged: onChanged,
           ),
         ],

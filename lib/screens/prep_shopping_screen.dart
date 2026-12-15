@@ -274,7 +274,6 @@ class _PrepShoppingScreenState extends State<PrepShoppingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final kitchen = _kitchen;
 
     return Scaffold(
@@ -303,8 +302,8 @@ class _PrepShoppingScreenState extends State<PrepShoppingScreen> {
             child: SizedBox(
               width: double.infinity,
               child: CupertinoSlidingSegmentedControl<int>(
-                backgroundColor: isDark ? AppColors.darkSurfaceSoft : AppColors.surfaceSoft,
-                thumbColor: isDark ? AppColors.darkSurface : AppColors.surface,
+                backgroundColor: context.skin.segmentedTrackColor,
+                thumbColor: context.skin.segmentedThumbColor,
                 groupValue: _segment,
                 children: const {
                   0: Padding(

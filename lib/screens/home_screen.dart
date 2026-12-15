@@ -6,10 +6,12 @@ import '../config/app_config.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/auth_gate.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/onboarding_card.dart';
 import '../widgets/sticker_art.dart';
+import 'auth_screen.dart';
 import 'dish_detail_screen.dart';
 import 'friends_social_screen.dart';
 import 'join_kitchen_screen.dart';
@@ -235,6 +237,17 @@ class _HomeScreenState extends State<HomeScreen> {
                           semanticLabel: copyFor(context, 'Friends & invites', '好友与请客'),
                           isDark: isDark,
                           onTap: () async {
+                            final ok = await requireCloudAccount(
+                              context,
+                              icon: CupertinoIcons.person_2,
+                              title: copyFor(context, 'Sign in for friends & invites', '登录后开启好友与请客'),
+                              message: copyFor(
+                                context,
+                                'Sign in to add friends, send dinner invites, and sync wishes across devices.',
+                                '当前为游客体验模式。登录后即可添加好友、互发请客函并实时同步大家的想吃清单。',
+                              ),
+                            );
+                            if (!ok || !context.mounted) return;
                             await pushCupertino(context, const FriendsSocialScreen());
                             _load();
                           },
@@ -317,6 +330,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       showDot: _activeMealEvents.isNotEmpty,
                       isDark: isDark,
                       onTap: () async {
+                        final ok = await requireCloudAccount(
+                          context,
+                          icon: CupertinoIcons.person_3_fill,
+                          title: copyFor(context, 'Sign in for group gatherings', '登录后发起多人饭局'),
+                          message: copyFor(
+                            context,
+                            'Sign in to host multi-person meal polls, assign potluck dishes, and sync with guests.',
+                            '当前为游客体验模式。登录后即可发起多人饭局投票、分工带菜，与亲友云端同步。',
+                          ),
+                        );
+                        if (!ok || !context.mounted) return;
                         await pushCupertino(context, const MealEventsScreen());
                         _load();
                       },
@@ -327,6 +351,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       label: copyFor(context, 'Join kitchen', '加入厨房'),
                       isDark: isDark,
                       onTap: () async {
+                        final ok = await requireCloudAccount(
+                          context,
+                          icon: CupertinoIcons.ticket,
+                          title: copyFor(context, 'Sign in to join a kitchen', '登录后加入亲友厨房'),
+                          message: copyFor(
+                            context,
+                            'Sign in to enter an invite code or link and order from your family or friends.',
+                            '当前为游客体验模式。登录后即可凭邀请码或链接加入亲友的云端厨房并同步点菜。',
+                          ),
+                        );
+                        if (!ok || !context.mounted) return;
                         await pushCupertino(context, const JoinKitchenScreen());
                         if (mounted) _load();
                       },
@@ -338,6 +373,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       showDot: _pendingInvitations.isNotEmpty,
                       isDark: isDark,
                       onTap: () async {
+                        final ok = await requireCloudAccount(
+                          context,
+                          icon: CupertinoIcons.envelope_open,
+                          title: copyFor(context, 'Sign in to view invites', '登录后查看请客函'),
+                          message: copyFor(
+                            context,
+                            'Sign in to reply to invitations and sync your table status with friends.',
+                            '当前为游客体验模式。登录后即可回复亲友发来的请客函并同步赴约状态。',
+                          ),
+                        );
+                        if (!ok || !context.mounted) return;
                         await pushCupertino(
                           context,
                           FriendsSocialScreen(
@@ -351,6 +397,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
               ),
+
+              if (state.isGuestMode) ...[
+                const SizedBox(height: 12),
+                GuestModeBanner(
+                  onSignInTap: () => pushCupertino(context, const AuthScreen()),
+                ),
+              ],
 
               if (_error != null) ...[
                 const SizedBox(height: 14),
@@ -387,6 +440,17 @@ class _HomeScreenState extends State<HomeScreen> {
                           title: '${inv.hostName} 邀请你吃饭',
                           subtitle: inv.title,
                           onTap: () async {
+                            final ok = await requireCloudAccount(
+                              context,
+                              icon: CupertinoIcons.envelope_open,
+                              title: copyFor(context, 'Sign in to view invites', '登录后查看请客函'),
+                              message: copyFor(
+                                context,
+                                'Sign in to reply to invitations and sync your table status with friends.',
+                                '当前为游客体验模式。登录后即可回复亲友发来的请客函并同步赴约状态。',
+                              ),
+                            );
+                            if (!ok || !context.mounted) return;
                             await pushCupertino(
                               context,
                               const FriendsSocialScreen(initialSegment: 1),
@@ -457,6 +521,17 @@ class _HomeScreenState extends State<HomeScreen> {
                         label: copyFor(context, 'Join with a code', '输入邀请码加入'),
                         icon: CupertinoIcons.ticket,
                         onPressed: () async {
+                          final ok = await requireCloudAccount(
+                            context,
+                            icon: CupertinoIcons.ticket,
+                            title: copyFor(context, 'Sign in to join a kitchen', '登录后加入亲友厨房'),
+                            message: copyFor(
+                              context,
+                              'Sign in to enter an invite code and order from your family or friends.',
+                              '登录后即可输入邀请码加入亲友的云端厨房。',
+                            ),
+                          );
+                          if (!ok || !context.mounted) return;
                           await pushCupertino(context, const JoinKitchenScreen());
                           _load();
                         },
@@ -465,6 +540,17 @@ class _HomeScreenState extends State<HomeScreen> {
                       GhostPillButton(
                         label: copyFor(context, 'Start a kitchen', '新建我的厨房'),
                         onPressed: () async {
+                          final ok = await requireCloudAccount(
+                            context,
+                            icon: CupertinoIcons.flame,
+                            title: copyFor(context, 'Sign in to create your kitchen', '登录后创建你的云端厨房'),
+                            message: copyFor(
+                              context,
+                              'Sign in so your menu, dish photos, and household rules stay safely synced in the cloud.',
+                              '游客模式可先在示例厨房里随意体验；创建属于你自己的厨房需要登录，确保菜谱、照片与家人忌口永久云端同步。',
+                            ),
+                          );
+                          if (!ok || !context.mounted) return;
                           await pushCupertino(context, const KitchenFormScreen());
                           if (mounted) _load();
                         },
@@ -542,7 +628,20 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       TactilePress(
                         semanticLabel: copyFor(context, 'Friends & invites', '好友与请客'),
-                        onTap: () => pushCupertino(context, const FriendsSocialScreen()),
+                        onTap: () async {
+                          final ok = await requireCloudAccount(
+                            context,
+                            icon: CupertinoIcons.person_2,
+                            title: copyFor(context, 'Sign in for friends & invites', '登录后开启好友与请客'),
+                            message: copyFor(
+                              context,
+                              'Sign in to add friends and send dinner invitations.',
+                              '登录后即可添加好友、互发请客函并同步餐桌动态。',
+                            ),
+                          );
+                          if (!ok || !context.mounted) return;
+                          pushCupertino(context, const FriendsSocialScreen());
+                        },
                         child: Text(
                           copyFor(context, 'Friends ›', '好友与请客 ›'),
                           style: TextStyle(
@@ -601,8 +700,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                 size: 14,
                                 color: AppColors.textMuted,
                               ),
-                              onTap: () {
+                              onTap: () async {
                                 if (ev.kind == 'treat_invite') {
+                                  final ok = await requireCloudAccount(
+                                    context,
+                                    icon: CupertinoIcons.envelope_open,
+                                    title: copyFor(context, 'Sign in to view invites', '登录后查看请客函'),
+                                    message: copyFor(
+                                      context,
+                                      'Sign in to reply to invitations and sync your table status with friends.',
+                                      '当前为游客体验模式。登录后即可回复亲友发来的请客函并同步赴约状态。',
+                                    ),
+                                  );
+                                  if (!ok || !context.mounted) return;
                                   pushCupertino(context, const FriendsSocialScreen(initialSegment: 1));
                                 } else if (ev.dishId != null) {
                                   pushCupertino(context, DishDetailScreen(dishId: ev.dishId!));

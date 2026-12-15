@@ -1325,7 +1325,7 @@ Future<DishRating?> showDishRatingSheet(
   return showModalBottomSheet<DishRating>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: AppColors.surface,
+    backgroundColor: context.skin.surfaceColor,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
     ),

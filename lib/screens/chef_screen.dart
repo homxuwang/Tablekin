@@ -6,6 +6,7 @@ import '../config/app_config.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/auth_gate.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/share_card_sheet.dart';
@@ -260,6 +261,17 @@ class _ChefScreenState extends State<ChefScreen> {
                     icon: CupertinoIcons.ticket,
                     semanticLabel: copyFor(context, 'Join with a code', '输入邀请码加入厨房'),
                     onTap: () async {
+                      final ok = await requireCloudAccount(
+                        context,
+                        icon: CupertinoIcons.ticket,
+                        title: copyFor(context, 'Sign in to join a kitchen', '登录后加入亲友厨房'),
+                        message: copyFor(
+                          context,
+                          'Sign in to enter an invite code or link and sync with your family kitchen.',
+                          '当前为游客体验模式。登录后即可凭邀请码加入亲友的云端厨房。',
+                        ),
+                      );
+                      if (!ok || !context.mounted) return;
                       await pushCupertino(context, const JoinKitchenScreen());
                       _load();
                     },
@@ -270,6 +282,17 @@ class _ChefScreenState extends State<ChefScreen> {
                     active: true,
                     semanticLabel: copyFor(context, 'New kitchen', '新建厨房'),
                     onTap: () async {
+                      final ok = await requireCloudAccount(
+                        context,
+                        icon: CupertinoIcons.flame,
+                        title: copyFor(context, 'Sign in to create your kitchen', '登录后创建你的云端厨房'),
+                        message: copyFor(
+                          context,
+                          'Try editing the sample kitchen as a guest, or sign in to create and sync your own kitchen in the cloud.',
+                          '游客模式下可以直接体验示例厨房的菜品、备菜与忌口功能；创建你自己的厨房需要登录，确保菜谱和照片永久云端同步不丢失。',
+                        ),
+                      );
+                      if (!ok || !context.mounted) return;
                       final created = await pushCupertino(context, const KitchenFormScreen());
                       if (created != null) _load();
                     },

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../config/app_config.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/auth_gate.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/sticker_art.dart';
@@ -157,7 +158,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final state = AppStateScope.of(context);
     final user = state.currentUser;
-    final showDevSection = kDebugMode || !state.isCloud;
+    final isGuest = state.isGuestMode;
+    final showDevSection = kDebugMode;
 
     return Scaffold(
       appBar: widget.embeddedInTab
@@ -200,12 +202,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   width: 44,
                   height: 44,
                   decoration: BoxDecoration(
-                    color: AppColors.surfaceSoft,
+                    color: context.skin.surfaceSoftColor,
                     borderRadius: BorderRadius.circular(13),
+                    border: context.skin.isSticker
+                        ? Border.all(color: context.skin.pillBorderColor, width: 1.2)
+                        : null,
                   ),
                   child: Icon(
                     state.isCloud ? CupertinoIcons.person_crop_circle : CupertinoIcons.sparkles,
-                    color: AppColors.textPrimary,
+                    color: context.skin.inkColor,
                     size: 21,
                   ),
                 ),
@@ -215,27 +220,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        user?.displayName.isNotEmpty == true
-                            ? user!.displayName
-                            : state.backend.backendName,
+                        isGuest
+                            ? '游客体验中'
+                            : (user?.displayName.isNotEmpty == true
+                                ? user!.displayName
+                                : state.backend.backendName),
                         style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        user != null
-                            ? (user.email.isNotEmpty ? user.email : state.backend.backendName)
-                            : '未登录',
+                        isGuest
+                            ? '登录即可云端同步，邀请亲友一起点菜'
+                            : (user != null
+                                ? (user.email.isNotEmpty ? user.email : state.backend.backendName)
+                                : '未登录'),
                         style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
                       ),
                     ],
                   ),
                 ),
-                if (state.isCloud && user == null)
+                if (isGuest || (state.isCloud && user == null))
                   CupertinoButton(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    color: AppColors.primary,
+                    color: context.skin.primaryButtonBg,
                     onPressed: () => pushCupertino(context, const AuthScreen()),
-                    child: const Text('去登录', style: TextStyle(color: Colors.white, fontSize: 13)),
+                    child: Text(
+                      isGuest ? '登录 / 注册' : '去登录',
+                      style: TextStyle(
+                        color: context.skin.primaryButtonFg,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -272,7 +288,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 _settingsRow(
                   icon: CupertinoIcons.person_2,
                   title: '好友与请客邀请函',
-                  onTap: () => pushCupertino(context, const FriendsSocialScreen()),
+                  onTap: () async {
+                    final ok = await requireCloudAccount(
+                      context,
+                      icon: CupertinoIcons.person_2,
+                      title: '登录后开启好友与请客',
+                      message: '当前为游客体验模式。登录后即可添加好友、互发请客函并同步想吃清单。',
+                    );
+                    if (!ok || !context.mounted) return;
+                    pushCupertino(context, const FriendsSocialScreen());
+                  },
                 ),
                 const Divider(indent: 54),
                 _settingsRow(
@@ -314,8 +339,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: CupertinoSlidingSegmentedControl<ThemeMode>(
-                    backgroundColor: AppColors.surfaceSoft,
-                    thumbColor: AppColors.surface,
+                    backgroundColor: context.skin.segmentedTrackColor,
+                    thumbColor: context.skin.segmentedThumbColor,
                     groupValue: state.themeMode,
                     children: const {
                       ThemeMode.light: Padding(
@@ -355,7 +380,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(width: 12),
                     CupertinoSwitch(
                       value: state.showMenuUpdateBadges,
-                      activeTrackColor: AppColors.primary,
+                      activeTrackColor: context.skin.switchActiveColor,
+                      inactiveTrackColor: context.skin.switchInactiveColor,
                       onChanged: (v) => state.setShowMenuUpdateBadges(v),
                     ),
                   ],
@@ -379,7 +405,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(width: 12),
                     CupertinoSwitch(
                       value: state.analyticsOptIn,
-                      activeTrackColor: AppColors.primary,
+                      activeTrackColor: context.skin.switchActiveColor,
+                      inactiveTrackColor: context.skin.switchInactiveColor,
                       onChanged: (v) => state.setAnalyticsOptIn(v),
                     ),
                   ],
@@ -434,7 +461,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
 
-          if (user != null) ...[
+          if (user != null && !isGuest) ...[
             const SectionHeader(title: '账号安全'),
             AppCard(
               child: Column(

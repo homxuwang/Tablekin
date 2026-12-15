@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/auth_gate.dart';
 import '../utils/error_messages.dart';
+import '../utils/language.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/sticker_art.dart';
@@ -219,6 +221,17 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         TactilePress(
                           semanticLabel: '多人饭局',
                           onTap: () async {
+                            final ok = await requireCloudAccount(
+                              context,
+                              icon: CupertinoIcons.person_3_fill,
+                              title: copyFor(context, 'Sign in for group gatherings', '登录后发起多人饭局'),
+                              message: copyFor(
+                                context,
+                                'Sign in to host multi-person meal polls, assign potluck dishes, and sync with guests.',
+                                '当前为游客体验模式。登录后即可发起多人饭局投票、分工带菜，与亲友云端同步。',
+                              ),
+                            );
+                            if (!ok || !context.mounted) return;
                             await pushCupertino(context, const MealEventsScreen());
                             _load();
                           },
@@ -253,8 +266,8 @@ class _OrdersScreenState extends State<OrdersScreen> {
                   SizedBox(
                     width: double.infinity,
                     child: CupertinoSlidingSegmentedControl<String>(
-                      backgroundColor: skin.surfaceSoftColor,
-                      thumbColor: skin.surfaceColor,
+                      backgroundColor: skin.segmentedTrackColor,
+                      thumbColor: skin.segmentedThumbColor,
                       groupValue: _segment,
                       children: {
                         'mine': Padding(

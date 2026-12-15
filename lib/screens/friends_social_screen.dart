@@ -367,7 +367,6 @@ class _FriendsSocialScreenState extends State<FriendsSocialScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final pendingInvCount = _invitations.received.where((i) => i.status == 'sent').length;
 
     return Scaffold(
@@ -392,8 +391,8 @@ class _FriendsSocialScreenState extends State<FriendsSocialScreen> {
             child: SizedBox(
               width: double.infinity,
               child: CupertinoSlidingSegmentedControl<int>(
-                backgroundColor: isDark ? AppColors.darkSurfaceSoft : AppColors.surfaceSoft,
-                thumbColor: isDark ? AppColors.darkSurface : AppColors.surface,
+                backgroundColor: context.skin.segmentedTrackColor,
+                thumbColor: context.skin.segmentedThumbColor,
                 groupValue: _segment,
                 children: {
                   0: Padding(

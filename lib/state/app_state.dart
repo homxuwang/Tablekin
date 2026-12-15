@@ -48,13 +48,18 @@ class AppState extends ChangeNotifier {
 
   Timer? _debounce;
 
-  AppState() : _backend = LocalDemoKitchenBackend() {
+  AppState({String? initialApiBaseUrl})
+      : apiBaseUrl = initialApiBaseUrl ?? AppConfig.apiBaseUrl,
+        _backend = LocalDemoKitchenBackend() {
     _backend = _demoBackend;
   }
 
   KitchenBackend get backend => _backend;
   AppUser? get currentUser => _backend.currentUser;
   bool get isCloud => _backend.isCloud;
+  bool get hasCloudEndpoint => apiBaseUrl.trim().isNotEmpty;
+  bool get isGuestMode => hasCloudEndpoint && !isCloud;
+  bool get isCloudSignedIn => isCloud && _backend.currentUser != null;
   bool get isSignedIn => _backend.currentUser != null;
 
   int get totalOrdersBadge => pendingOrdersCount + unreadNotificationsCount;
@@ -79,9 +84,7 @@ class AppState extends ChangeNotifier {
       ..addAll(seenRaw.map(int.tryParse).whereType<int>());
 
     final savedUrl = prefs.getString(_kApiBaseUrl) ?? '';
-    if (AppConfig.apiBaseUrl.isNotEmpty) {
-      apiBaseUrl = AppConfig.apiBaseUrl;
-    } else if (savedUrl.isNotEmpty) {
+    if (apiBaseUrl.isEmpty && savedUrl.isNotEmpty) {
       apiBaseUrl = savedUrl;
     }
 
@@ -89,6 +92,9 @@ class AppState extends ChangeNotifier {
 
     if (useCloud && apiBaseUrl.isNotEmpty) {
       await _activateCloudflare(apiBaseUrl);
+      if (!sessionUnavailable && _backend.currentUser == null) {
+        _activateDemo();
+      }
     } else {
       _activateDemo();
     }
@@ -153,18 +159,40 @@ class AppState extends ChangeNotifier {
     await refreshBadges();
   }
 
-  Future<void> signIn(String email, String password) async {
-    await _backend.signInWithPassword(email, password);
+  Future<void> switchToGuestPreview() async {
+    _activateDemo();
+    bumpDataVersion();
+    await refreshBadges();
+  }
+
+  Future<void> _authenticateWithCloud(
+    Future<void> Function(KitchenBackend target) action,
+  ) async {
+    if (!isCloud && hasCloudEndpoint) {
+      final cloud = CloudflareKitchenBackend(apiBaseUrl);
+      await action(cloud);
+      _backend.unsubscribeLiveUpdates();
+      _backend = cloud;
+      sessionUnavailable = false;
+      _carts.clear();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kUseCloud, true);
+    } else {
+      await action(_backend);
+    }
     _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
     bumpDataVersion();
     await refreshBadges();
   }
 
+  Future<void> signIn(String email, String password) async {
+    await _authenticateWithCloud((b) => b.signInWithPassword(email, password));
+  }
+
   Future<void> signUp(String email, String password, {String? displayName}) async {
-    await _backend.signUpWithPassword(email, password, displayName: displayName);
-    _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
-    bumpDataVersion();
-    await refreshBadges();
+    await _authenticateWithCloud(
+      (b) => b.signUpWithPassword(email, password, displayName: displayName),
+    );
   }
 
   Future<void> signInWithApple({
@@ -172,14 +200,13 @@ class AppState extends ChangeNotifier {
     String? displayName,
     String? email,
   }) async {
-    await _backend.signInWithApple(
-      identityToken: identityToken,
-      displayName: displayName,
-      email: email,
+    await _authenticateWithCloud(
+      (b) => b.signInWithApple(
+        identityToken: identityToken,
+        displayName: displayName,
+        email: email,
+      ),
     );
-    _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
-    bumpDataVersion();
-    await refreshBadges();
   }
 
   Future<void> signInWithGoogle({
@@ -187,14 +214,13 @@ class AppState extends ChangeNotifier {
     String? displayName,
     String? email,
   }) async {
-    await _backend.signInWithGoogle(
-      idToken: idToken,
-      displayName: displayName,
-      email: email,
+    await _authenticateWithCloud(
+      (b) => b.signInWithGoogle(
+        idToken: idToken,
+        displayName: displayName,
+        email: email,
+      ),
     );
-    _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
-    bumpDataVersion();
-    await refreshBadges();
   }
 
   Future<void> signOut() async {
@@ -203,7 +229,11 @@ class AppState extends ChangeNotifier {
     pendingOrdersCount = 0;
     unreadNotificationsCount = 0;
     _carts.clear();
+    if (hasCloudEndpoint) {
+      _activateDemo();
+    }
     bumpDataVersion();
+    await refreshBadges();
   }
 
   Future<void> deleteAccount() async {
@@ -216,7 +246,11 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kLastKitchenId);
     await prefs.remove(_kSeenDishIds);
+    if (hasCloudEndpoint) {
+      _activateDemo();
+    }
     bumpDataVersion();
+    await refreshBadges();
   }
 
   int inboxVersion = 0;

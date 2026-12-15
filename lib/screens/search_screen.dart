@@ -144,6 +144,8 @@ class _SearchScreenState extends State<SearchScreen> {
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 36),
         children: [
           CupertinoSlidingSegmentedControl<String>(
+            backgroundColor: context.skin.segmentedTrackColor,
+            thumbColor: context.skin.segmentedThumbColor,
             groupValue: _mode,
             children: const {
               'dish': Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('找菜')),
@@ -316,7 +318,7 @@ class _SearchScreenState extends State<SearchScreen> {
                             ],
                           ),
                         ),
-                        const Text('看菜单 ›', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
+                        Text('看菜单 ›', style: TextStyle(color: context.skin.accentColor, fontWeight: FontWeight.w600)),
                       ],
                     ),
                   ),

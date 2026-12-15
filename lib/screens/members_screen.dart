@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/auth_gate.dart';
 import '../utils/dietary_rules.dart';
 import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
@@ -67,6 +68,17 @@ class _MembersScreenState extends State<MembersScreen> {
   }
 
   Future<void> _createInvite({required String role}) async {
+    final ok = await requireCloudAccount(
+      context,
+      icon: CupertinoIcons.link,
+      title: copyFor(context, 'Sign in to invite friends', '登录后邀请亲友加入'),
+      message: copyFor(
+        context,
+        'Sign in to generate a live web ordering link and invite code so family & friends can order from your table.',
+        '当前为游客体验模式。登录后即可生成专属 H5 点餐链接和邀请码，亲友免下载即可在线点菜。',
+      ),
+    );
+    if (!ok || !mounted) return;
     final isChef = role == 'chef';
     final days = await showCupertinoModalPopup<int?>(
       context: context,

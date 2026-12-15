@@ -11,7 +11,14 @@ import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 
 class AuthScreen extends StatefulWidget {
-  const AuthScreen({super.key});
+  final String? promptTitle;
+  final String? promptSubtitle;
+
+  const AuthScreen({
+    super.key,
+    this.promptTitle,
+    this.promptSubtitle,
+  });
 
   @override
   State<AuthScreen> createState() => _AuthScreenState();
@@ -198,19 +205,23 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
             const SizedBox(height: 16),
             Text(
-              copyFor(context, 'Tablejo', '一桌人'),
+              widget.promptTitle?.isNotEmpty == true
+                  ? widget.promptTitle!
+                  : copyFor(context, 'Tablejo', '一桌人'),
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 26,
+              style: const TextStyle(
+                fontSize: 24,
                 fontWeight: FontWeight.w700,
                 letterSpacing: -0.5,
               ),
             ),
             const SizedBox(height: 6),
             Text(
-              copyFor(context, 'Invite your favorite people to your table', '家人和朋友的私人点菜厨房'),
+              widget.promptSubtitle?.isNotEmpty == true
+                  ? widget.promptSubtitle!
+                  : copyFor(context, 'Invite your favorite people to your table', '家人和朋友的私人点菜厨房'),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+              style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary, height: 1.45),
             ),
             const SizedBox(height: 28),
 
@@ -224,7 +235,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 label: copyFor(context, 'Sign in with Apple', '通过 Apple 登录'),
                 dark: true,
                 busy: _busy,
-                leading: const Icon(Icons.apple, color: Colors.white, size: 20),
+                leading: const Icon(Icons.apple, size: 20),
                 onTap: _signInApple,
               ),
               const SizedBox(height: 10),
@@ -234,12 +245,12 @@ class _AuthScreenState extends State<AuthScreen> {
                 label: copyFor(context, 'Sign in with Google', '通过 Google 登录'),
                 dark: false,
                 busy: _busy,
-                leading: const Text(
+                leading: Text(
                   'G',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                    color: context.skin.inkColor,
                   ),
                 ),
                 onTap: _signInGoogle,
@@ -267,6 +278,8 @@ class _AuthScreenState extends State<AuthScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   CupertinoSlidingSegmentedControl<bool>(
+                    backgroundColor: context.skin.segmentedTrackColor,
+                    thumbColor: context.skin.segmentedThumbColor,
                     groupValue: _isSignUp,
                     children: {
                       false: Padding(
@@ -329,7 +342,18 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
 
-            if (kDebugMode && state.isCloud) ...[
+            if (!canPop && state.hasCloudEndpoint && !state.isCloudSignedIn) ...[
+              const SizedBox(height: 14),
+              Center(
+                child: CupertinoButton(
+                  onPressed: _busy ? null : () => state.switchToGuestPreview(),
+                  child: Text(
+                    copyFor(context, 'Explore as guest first', '先以游客身份逛逛'),
+                    style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
+                  ),
+                ),
+              ),
+            ] else if (kDebugMode && state.isCloud) ...[
               const SizedBox(height: 14),
               Center(
                 child: CupertinoButton(
@@ -372,6 +396,14 @@ class _OAuthButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
+    final isDarkTheme = skin.isDark;
+    final Color bg = dark
+        ? (isDarkTheme ? Colors.white : AppColors.primary)
+        : skin.surfaceColor;
+    final Color fg = dark
+        ? (isDarkTheme ? AppColors.primary : Colors.white)
+        : skin.inkColor;
     return GestureDetector(
       onTap: busy ? null : onTap,
       child: AnimatedOpacity(
@@ -380,21 +412,24 @@ class _OAuthButton extends StatelessWidget {
         child: Container(
           height: 48,
           decoration: BoxDecoration(
-            color: dark ? AppColors.primary : AppColors.surface,
+            color: bg,
             borderRadius: BorderRadius.circular(14),
-            border: dark ? null : Border.all(color: AppColors.border, width: 0.9),
+            border: dark
+                ? (skin.isSticker ? Border.all(color: skin.cardBorderColor, width: 1.5) : null)
+                : Border.all(color: skin.cardBorderColor, width: skin.isSticker ? 1.5 : 0.9),
+            boxShadow: skin.isSticker ? skin.pillShadows : const <BoxShadow>[],
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              leading,
+              IconTheme(data: IconThemeData(color: fg), child: leading),
               const SizedBox(width: 8),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
-                  color: dark ? Colors.white : AppColors.textPrimary,
+                  color: fg,
                 ),
               ),
             ],

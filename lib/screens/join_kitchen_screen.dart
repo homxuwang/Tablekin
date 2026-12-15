@@ -3,6 +3,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/auth_gate.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import 'menu_screen.dart';
@@ -59,12 +60,25 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
       setState(() => _error = copyFor(context, 'Enter a code or paste an invitation link', '请输入邀请码或粘贴邀请链接'));
       return;
     }
+    final state = AppStateScope.read(context);
+    if (state.isGuestMode) {
+      final ok = await requireCloudAccount(
+        context,
+        icon: CupertinoIcons.ticket,
+        title: copyFor(context, 'Sign in to join a kitchen', '登录后加入亲友厨房'),
+        message: copyFor(
+          context,
+          'Sign in to redeem this invite code and sync with your family kitchen.',
+          '登录后即可使用该邀请码加入亲友的云端厨房。',
+        ),
+      );
+      if (!ok || !mounted) return;
+    }
     setState(() {
       _submitting = true;
       _error = null;
     });
     try {
-      final state = AppStateScope.read(context);
       final kitchen = await state.backend.joinKitchenByCode(
         code,
         nickname: _nickCtrl.text.trim(),

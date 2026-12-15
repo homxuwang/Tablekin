@@ -422,6 +422,8 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: CupertinoSlidingSegmentedControl<String>(
+                    backgroundColor: context.skin.segmentedTrackColor,
+                    thumbColor: context.skin.segmentedThumbColor,
                     groupValue: _openStatus,
                     children: const {
                       'open': Padding(
@@ -613,6 +615,8 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                 SizedBox(
                   width: double.infinity,
                   child: CupertinoSlidingSegmentedControl<String>(
+                    backgroundColor: context.skin.segmentedTrackColor,
+                    thumbColor: context.skin.segmentedThumbColor,
                     groupValue: _menuStyle,
                     children: const {
                       'list': Padding(
@@ -656,7 +660,8 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                       const SizedBox(width: 12),
                       CupertinoSwitch(
                         value: _isPublic,
-                        activeTrackColor: AppColors.primary,
+                        activeTrackColor: context.skin.switchActiveColor,
+                        inactiveTrackColor: context.skin.switchInactiveColor,
                         onChanged: (v) => setState(() => _isPublic = v),
                       ),
                     ],
@@ -697,6 +702,8 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                     SizedBox(
                       width: double.infinity,
                       child: CupertinoSlidingSegmentedControl<String>(
+                        backgroundColor: context.skin.segmentedTrackColor,
+                        thumbColor: context.skin.segmentedThumbColor,
                         groupValue: _inventoryMode,
                         children: const {
                           'light': Padding(

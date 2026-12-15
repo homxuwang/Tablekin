@@ -474,8 +474,8 @@ class _FoodMemoriesScreenState extends State<FoodMemoriesScreen> {
             child: SizedBox(
               width: double.infinity,
               child: CupertinoSlidingSegmentedControl<int>(
-                backgroundColor: AppColors.surfaceSoft,
-                thumbColor: AppColors.surface,
+                backgroundColor: context.skin.segmentedTrackColor,
+                thumbColor: context.skin.segmentedThumbColor,
                 groupValue: _segment,
                 children: const {
                   0: Padding(
@@ -1549,8 +1549,8 @@ class _MemoryShareCardSheetState extends State<MemoryShareCardSheet> {
             SizedBox(
               width: double.infinity,
               child: CupertinoSlidingSegmentedControl<bool>(
-                backgroundColor: AppColors.surfaceSoft,
-                thumbColor: AppColors.surface,
+                backgroundColor: context.skin.segmentedTrackColor,
+                thumbColor: context.skin.segmentedThumbColor,
                 groupValue: _isMonthly,
                 children: const {
                   true: Padding(

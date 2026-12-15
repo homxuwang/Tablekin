@@ -229,8 +229,8 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
             child: SizedBox(
               width: double.infinity,
               child: CupertinoSlidingSegmentedControl<int>(
-                backgroundColor: AppColors.surfaceSoft,
-                thumbColor: AppColors.surface,
+                backgroundColor: context.skin.segmentedTrackColor,
+                thumbColor: context.skin.segmentedThumbColor,
                 groupValue: _segment,
                 children: {
                   0: Padding(
@@ -496,7 +496,8 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
                         ),
                         CupertinoSwitch(
                           value: c.isPublic,
-                          activeTrackColor: AppColors.primary,
+                          activeTrackColor: context.skin.switchActiveColor,
+                          inactiveTrackColor: context.skin.switchInactiveColor,
                           onChanged: (v) => _toggleCategory(c, v),
                         ),
                         const SizedBox(width: 4),

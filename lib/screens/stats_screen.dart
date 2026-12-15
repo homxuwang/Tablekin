@@ -83,8 +83,8 @@ class _StatsScreenState extends State<StatsScreen> {
                     SizedBox(
                       width: double.infinity,
                       child: CupertinoSlidingSegmentedControl<int>(
-                        backgroundColor: AppColors.surfaceSoft,
-                        thumbColor: AppColors.surface,
+                        backgroundColor: context.skin.segmentedTrackColor,
+                        thumbColor: context.skin.segmentedThumbColor,
                         groupValue: _segment,
                         children: {
                           0: Padding(

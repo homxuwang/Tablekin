@@ -196,6 +196,21 @@ class AppSkinData extends ThemeExtension<AppSkinData> {
   });
 
   bool get isSticker => skinId == AppSkinId.handDrawnSticker;
+  bool get isDark => canvasColor.computeLuminance() < 0.2;
+
+  /// High-contrast track and thumb colors for segmented controls in light & dark skins.
+  Color get segmentedTrackColor => isDark ? canvasColor : surfaceSoftColor;
+  Color get segmentedThumbColor => isDark ? const Color(0xFF423C34) : surfaceColor;
+
+  /// High-contrast active & inactive track colors for switches in light & dark skins.
+  Color get switchActiveColor => (isDark || isSticker) ? accentColor : inkColor;
+  Color get switchInactiveColor => isDark ? const Color(0xFF464038) : const Color(0xFFDCD8D0);
+
+  /// Primary solid button background/foreground pair matching PrimaryPillButton.
+  Color get primaryButtonBg => isSticker ? (isDark ? accentColor : inkColor) : inkColor;
+  Color get primaryButtonFg => isSticker
+      ? Colors.white
+      : (isDark ? const Color(0xFF141413) : Colors.white);
 
   static const AppSkinData brightMinimalLight = AppSkinData(
     skinId: AppSkinId.brightMinimal,
