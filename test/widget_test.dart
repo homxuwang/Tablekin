@@ -835,7 +835,7 @@ void main() {
     expect(find.text('今日营业'), findsOneWidget);
   });
 
-  testWidgets('v1 friends-only default flag & AuthScreen hides unconfigured Google login', (tester) async {
+  testWidgets('v1 friends-only default flag & AuthScreen shows configured Google login', (tester) async {
     expect(AppConfig.enablePublicKitchens, false);
 
     SharedPreferences.setMockInitialValues({});
@@ -856,7 +856,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('一桌人'), findsOneWidget);
-    expect(find.text('通过 Google 登录'), findsNothing);
+    expect(find.text('通过 Google 登录'), findsOneWidget);
     expect(find.text('或使用邮箱'), findsOneWidget);
     expect(find.text('登录'), findsWidgets);
   });

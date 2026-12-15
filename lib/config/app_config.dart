@@ -43,12 +43,14 @@ class AppConfig {
 
   static const String googleIosClientId = String.fromEnvironment(
     'GOOGLE_IOS_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '916827008446-22dhtj3njvddgmnvr0qevf8p92pvgngt.apps.googleusercontent.com',
   );
 
   static const String googleServerClientId = String.fromEnvironment(
     'GOOGLE_SERVER_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '916827008446-1qs1ae9hbc2mm6q57iffapqk7hm0cfjc.apps.googleusercontent.com',
   );
 
   static const String privacyPolicyUrl = String.fromEnvironment(

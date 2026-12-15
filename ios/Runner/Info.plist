@@ -20,6 +20,10 @@
 	<string>用于将复古菜单分享卡与美食回忆分享卡保存到相册</string>
 	<key>NSCameraUsageDescription</key>
 	<string>用于拍摄菜品照片、AI 拍照建菜以及记录美食回忆录</string>
+	<key>GIDClientID</key>
+	<string>916827008446-22dhtj3njvddgmnvr0qevf8p92pvgngt.apps.googleusercontent.com</string>
+	<key>GIDServerClientID</key>
+	<string>916827008446-1qs1ae9hbc2mm6q57iffapqk7hm0cfjc.apps.googleusercontent.com</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -30,6 +34,16 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>tablejo</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.tablejo.google-signin</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.916827008446-22dhtj3njvddgmnvr0qevf8p92pvgngt</string>
 			</array>
 		</dict>
 	</array>
