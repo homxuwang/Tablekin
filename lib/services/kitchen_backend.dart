@@ -450,6 +450,25 @@ abstract class KitchenBackend {
   });
   Future<Map<String, int>> fetchMyAnalyticsFunnel();
 
+  // ---------- Household Non-App Diners & Dietary Rules ----------
+  Future<List<KitchenHouseholdProfile>> fetchHouseholdProfiles(int kitchenId);
+  Future<KitchenHouseholdProfile> saveHouseholdProfile(
+    int kitchenId, {
+    int? memberId,
+    String? name,
+    String relationLabel = '',
+    List<String> foodRules = const [],
+    String note = '',
+  });
+  Future<KitchenHouseholdProfile> updateHouseholdProfile(
+    int profileId, {
+    String? name,
+    String? relationLabel,
+    List<String>? foodRules,
+    String? note,
+  });
+  Future<void> deleteHouseholdProfile(int profileId);
+
   /// Demo-only helper to simulate a friend placing an order to your kitchen.
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

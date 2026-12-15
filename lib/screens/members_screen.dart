@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/dietary_rules.dart';
 import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
@@ -23,6 +24,7 @@ class _MembersScreenState extends State<MembersScreen> {
   Kitchen? _kitchen;
   List<KitchenInviteLink> _invites = [];
   List<KitchenMember> _members = [];
+  List<KitchenHouseholdProfile> _householdProfiles = [];
   bool _loading = true;
   bool _inviteBusy = false;
   String? _error;
@@ -42,6 +44,10 @@ class _MembersScreenState extends State<MembersScreen> {
       final backend = AppStateScope.read(context).backend;
       final kitchen = await backend.fetchKitchen(widget.kitchenId);
       final members = await backend.fetchMembers(widget.kitchenId);
+      List<KitchenHouseholdProfile> profiles = [];
+      try {
+        profiles = await backend.fetchHouseholdProfiles(widget.kitchenId);
+      } catch (_) {}
       List<KitchenInviteLink> invites = [];
       if (kitchen != null && kitchen.isOwner) {
         invites = await backend.fetchKitchenInvites(widget.kitchenId);
@@ -50,6 +56,7 @@ class _MembersScreenState extends State<MembersScreen> {
       setState(() {
         _kitchen = kitchen;
         _members = members;
+        _householdProfiles = profiles;
         _invites = invites;
       });
     } catch (e) {
@@ -334,10 +341,103 @@ class _MembersScreenState extends State<MembersScreen> {
                       children: [
                         for (var i = 0; i < _members.length; i++) ...[
                           if (i > 0) const Divider(indent: 68),
-                          _buildMemberTile(_members[i], myUid, isOwner),
+                          _buildMemberTile(_members[i], myUid, isOwner, _kitchen?.canManage == true),
                         ],
                       ],
                     ),
+                  ),
+
+                  Builder(
+                    builder: (context) {
+                      final nonAppDiners = _householdProfiles.where((p) => p.isNonApp).toList();
+                      final canManage = _kitchen?.canManage == true;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SectionHeader(
+                            title: copyFor(
+                              context,
+                              'People without the app (${nonAppDiners.length})',
+                              '同桌家人 · 免装 App（${nonAppDiners.length}）',
+                            ),
+                            trailing: canManage
+                                ? CupertinoButton(
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: Size.zero,
+                                    onPressed: () => _openHouseholdProfileSheet(),
+                                    child: Text(
+                                      copyFor(context, '+ Add', '+ 添加家人'),
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.accent,
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          if (nonAppDiners.isEmpty)
+                            AppCard(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    copyFor(
+                                      context,
+                                      'Add elders, kids, or family members who don’t install apps so their food rules and allergies stay visible when ordering.',
+                                      '家里老人、小朋友或不装 App 的家人，也可以在这里记下长期忌口和过敏原，点菜和做饭时会自动轻提示。',
+                                    ),
+                                    style: const TextStyle(
+                                      fontSize: 13,
+                                      color: AppColors.textSecondary,
+                                      height: 1.45,
+                                    ),
+                                  ),
+                                  if (canManage) ...[
+                                    const SizedBox(height: 12),
+                                    GhostPillButton(
+                                      label: copyFor(
+                                        context,
+                                        'Add someone who won’t use the app',
+                                        '添加不装 App 的同桌家人',
+                                      ),
+                                      icon: CupertinoIcons.person_badge_plus,
+                                      onPressed: () => _openHouseholdProfileSheet(),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            )
+                          else
+                            AppCard(
+                              padding: EdgeInsets.zero,
+                              child: Column(
+                                children: [
+                                  for (var i = 0; i < nonAppDiners.length; i++) ...[
+                                    if (i > 0) const Divider(indent: 68),
+                                    _buildNonAppDinerTile(nonAppDiners[i], canManage: canManage),
+                                  ],
+                                  if (canManage) ...[
+                                    const Divider(indent: 14, endIndent: 14),
+                                    Padding(
+                                      padding: const EdgeInsets.all(12),
+                                      child: GhostPillButton(
+                                        label: copyFor(
+                                          context,
+                                          'Add someone who won’t use the app',
+                                          '添加不装 App 的同桌家人',
+                                        ),
+                                        icon: CupertinoIcons.person_badge_plus,
+                                        onPressed: () => _openHouseholdProfileSheet(),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
 
                   if (!isOwner && myRow != null) ...[
@@ -456,9 +556,13 @@ class _MembersScreenState extends State<MembersScreen> {
     );
   }
 
-  Widget _buildMemberTile(KitchenMember member, String? myUid, bool amOwner) {
+  Widget _buildMemberTile(KitchenMember member, String? myUid, bool amOwner, bool canManage) {
     final isMe = member.userId == myUid;
     final canManageMember = amOwner && !member.isOwner && !isMe;
+    final linkedProfile = _householdProfiles
+        .where((p) => !p.isNonApp && p.memberId == member.id)
+        .firstOrNull;
+    final canEditRules = isMe || canManage;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: Row(
@@ -495,9 +599,45 @@ class _MembersScreenState extends State<MembersScreen> {
                   ],
                 ),
                 const SizedBox(height: 3),
-                Text(
-                  '加入于 ${formatMonthDay(member.createdAt)}',
-                  style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: canEditRules
+                      ? () => _openHouseholdProfileSheet(
+                            existing: linkedProfile,
+                            linkedMember: member,
+                          )
+                      : null,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          linkedProfile != null && linkedProfile.foodRules.isNotEmpty
+                              ? copyFor(
+                                  context,
+                                  'Food rules: ${linkedProfile.rulesSummary}',
+                                  '忌口：${linkedProfile.rulesSummary}',
+                                )
+                              : copyFor(
+                                  context,
+                                  canEditRules ? 'No food rules · Tap to set' : 'No food rules',
+                                  canEditRules ? '暂无忌口 · 点击设置' : '暂无忌口',
+                                ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: linkedProfile != null && linkedProfile.foodRules.isNotEmpty
+                                ? AppColors.amber
+                                : (canEditRules ? AppColors.accent : AppColors.textMuted),
+                            fontWeight: linkedProfile != null && linkedProfile.foodRules.isNotEmpty
+                                ? FontWeight.w500
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -506,7 +646,7 @@ class _MembersScreenState extends State<MembersScreen> {
             CupertinoButton(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               onPressed: () => _renameMember(member),
-              child: Text(copyFor(context, 'Rename', '改称呼'), style: TextStyle(fontSize: 13.5)),
+              child: Text(copyFor(context, 'Rename', '改称呼'), style: const TextStyle(fontSize: 13.5)),
             )
           else if (canManageMember) ...[
             CupertinoButton(
@@ -520,10 +660,418 @@ class _MembersScreenState extends State<MembersScreen> {
             CupertinoButton(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               onPressed: () => _removeMember(member),
-              child: Text(copyFor(context, 'Remove', '移出'), style: TextStyle(fontSize: 13, color: AppColors.danger)),
+              child: Text(copyFor(context, 'Remove', '移出'), style: const TextStyle(fontSize: 13, color: AppColors.danger)),
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildNonAppDinerTile(KitchenHouseholdProfile profile, {required bool canManage}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          KitchenAvatar(initial: profile.initial, size: 42),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        profile.name,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (profile.relationLabel.isNotEmpty) ...[
+                      const SizedBox(width: 6),
+                      SmallTag(label: profile.relationLabel),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 5),
+                if (profile.foodRules.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: profile.foodRules
+                        .map(
+                          (r) => SmallTag(
+                            label: r,
+                            bg: AppColors.amberSoft,
+                            fg: AppColors.amber,
+                          ),
+                        )
+                        .toList(),
+                  )
+                else
+                  Text(
+                    copyFor(context, 'No food rules yet', '暂无忌口'),
+                    style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
+                  ),
+                if (profile.note.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    profile.note,
+                    style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (canManage)
+            CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              onPressed: () => _openHouseholdProfileSheet(existing: profile),
+              child: Text(copyFor(context, 'Edit', '编辑'), style: const TextStyle(fontSize: 13)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _openHouseholdProfileSheet({
+    KitchenHouseholdProfile? existing,
+    KitchenMember? linkedMember,
+  }) async {
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.skin.surfaceColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (_) => _HouseholdProfileSheet(
+        kitchenId: widget.kitchenId,
+        existing: existing,
+        linkedMember: linkedMember,
+      ),
+    );
+    if (saved == true && mounted) {
+      await _load();
+      if (mounted) showAppToast(context, copyFor(context, 'Saved', '已更新家人忌口档案'));
+    }
+  }
+}
+
+class _HouseholdProfileSheet extends StatefulWidget {
+  final int kitchenId;
+  final KitchenHouseholdProfile? existing;
+  final KitchenMember? linkedMember;
+
+  const _HouseholdProfileSheet({
+    required this.kitchenId,
+    this.existing,
+    this.linkedMember,
+  });
+
+  @override
+  State<_HouseholdProfileSheet> createState() => _HouseholdProfileSheetState();
+}
+
+class _HouseholdProfileSheetState extends State<_HouseholdProfileSheet> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _relCtrl;
+  late final TextEditingController _noteCtrl;
+  final TextEditingController _customRuleCtrl = TextEditingController();
+  late final Set<String> _selectedRules;
+  bool _saving = false;
+  String? _err;
+
+  bool get _isLinkedMember =>
+      widget.linkedMember != null || (widget.existing != null && !widget.existing!.isNonApp);
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(
+      text: widget.existing?.name ?? widget.linkedMember?.displayName ?? '',
+    );
+    _relCtrl = TextEditingController(text: widget.existing?.relationLabel ?? '');
+    _noteCtrl = TextEditingController(text: widget.existing?.note ?? '');
+    _selectedRules = <String>{...(widget.existing?.foodRules ?? const <String>[])};
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _relCtrl.dispose();
+    _noteCtrl.dispose();
+    _customRuleCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final zh = useChinese(context);
+    final presets = zh ? kPresetFoodRulesZh : kPresetFoodRulesEn;
+    final relationPresets = zh
+        ? const ['长辈', '小朋友', '伴侣', '家人', '常客']
+        : const ['Elder', 'Kid', 'Partner', 'Family', 'Guest'];
+    final existing = widget.existing;
+    final linkedMember = widget.linkedMember;
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          MediaQuery.of(context).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              _isLinkedMember
+                  ? copyFor(
+                      context,
+                      '${linkedMember?.displayName ?? existing?.name ?? ''} · Food rules',
+                      '设置「${linkedMember?.displayName ?? existing?.name ?? ''}」的忌口',
+                    )
+                  : (existing != null
+                      ? copyFor(context, 'Edit household diner', '编辑同桌家人')
+                      : copyFor(context, 'Add someone without the app', '添加不装 App 的同桌家人')),
+              style: const TextStyle(fontSize: 17.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 12),
+            if (_err != null) InfoBanner(message: _err!),
+            if (!_isLinkedMember) ...[
+              TextField(
+                controller: _nameCtrl,
+                maxLength: 20,
+                decoration: InputDecoration(
+                  labelText: copyFor(context, 'Name', '称呼（必填）'),
+                  hintText: copyFor(context, 'e.g. Grandma, Leo, Dad', '如：奶奶、小宝、老爸'),
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: relationPresets.map((r) {
+                  final on = _relCtrl.text.trim() == r;
+                  return GestureDetector(
+                    onTap: () => setState(() => _relCtrl.text = on ? '' : r),
+                    child: SmallTag(
+                      label: r,
+                      bg: on ? context.skin.inkColor : context.skin.surfaceSoftColor,
+                      fg: on ? Colors.white : context.skin.secondaryInkColor,
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: 14),
+            ],
+            Text(
+              copyFor(context, 'Dietary rules & allergens', '忌口与过敏原（点菜自动轻提醒）'),
+              style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 7,
+              runSpacing: 7,
+              children: [
+                ...presets.map((rule) {
+                  final on = _selectedRules.contains(rule);
+                  return GestureDetector(
+                    onTap: () => setState(() {
+                      if (on) {
+                        _selectedRules.remove(rule);
+                      } else {
+                        _selectedRules.add(rule);
+                      }
+                    }),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: on ? AppColors.amberSoft : context.skin.surfaceSoftColor,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: on ? AppColors.amber : context.skin.pillBorderColor,
+                          width: on ? 1.2 : 0.7,
+                        ),
+                      ),
+                      child: Text(
+                        rule,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                          color: on ? AppColors.amber : context.skin.inkColor,
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+                ..._selectedRules.where((r) => !presets.contains(r)).map(
+                      (custom) => GestureDetector(
+                        onTap: () => setState(() => _selectedRules.remove(custom)),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: AppColors.amberSoft,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: AppColors.amber, width: 1.2),
+                          ),
+                          child: Text(
+                            '$custom ×',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.amber,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _customRuleCtrl,
+                    maxLength: 20,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (v) {
+                      final t = v.trim();
+                      if (t.isNotEmpty) {
+                        setState(() {
+                          _selectedRules.add(t);
+                          _customRuleCtrl.clear();
+                        });
+                      }
+                    },
+                    decoration: InputDecoration(
+                      hintText: copyFor(context, 'Add custom rule (e.g. No mushrooms)', '自定义忌口（如：不吃蘑菇、少糖）'),
+                      isDense: true,
+                      counterText: '',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                CupertinoButton(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  color: context.skin.surfaceSoftColor,
+                  onPressed: () {
+                    final t = _customRuleCtrl.text.trim();
+                    if (t.isNotEmpty) {
+                      setState(() {
+                        _selectedRules.add(t);
+                        _customRuleCtrl.clear();
+                      });
+                    }
+                  },
+                  child: Text(
+                    copyFor(context, 'Add', '添加'),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.skin.inkColor),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteCtrl,
+              maxLength: 80,
+              decoration: InputDecoration(
+                labelText: copyFor(context, 'Cooking note (optional)', '口味补充（选填）'),
+                hintText: copyFor(context, 'e.g. Soft texture for elders', '如：炖菜软烂一点、微微辣可以'),
+                counterText: '',
+              ),
+            ),
+            const SizedBox(height: 16),
+            PrimaryPillButton(
+              label: copyFor(context, 'Save', '保存'),
+              loading: _saving,
+              onPressed: () async {
+                final trimmedName = _nameCtrl.text.trim();
+                if (!_isLinkedMember && trimmedName.isEmpty) {
+                  setState(() => _err = copyFor(context, 'Please enter a name', '请先填写称呼'));
+                  return;
+                }
+                setState(() {
+                  _saving = true;
+                  _err = null;
+                });
+                try {
+                  final backend = AppStateScope.read(context).backend;
+                  if (existing != null && !_isLinkedMember) {
+                    await backend.updateHouseholdProfile(
+                      existing.id,
+                      name: trimmedName,
+                      relationLabel: _relCtrl.text.trim(),
+                      foodRules: _selectedRules.toList(),
+                      note: _noteCtrl.text.trim(),
+                    );
+                  } else {
+                    await backend.saveHouseholdProfile(
+                      widget.kitchenId,
+                      memberId: linkedMember?.id ?? existing?.memberId,
+                      name: _isLinkedMember ? (linkedMember?.displayName ?? existing?.name) : trimmedName,
+                      relationLabel: _relCtrl.text.trim(),
+                      foodRules: _selectedRules.toList(),
+                      note: _noteCtrl.text.trim(),
+                    );
+                  }
+                  if (context.mounted) Navigator.pop(context, true);
+                } catch (e) {
+                  if (mounted) {
+                    setState(() {
+                      _saving = false;
+                      _err = friendlyError(e);
+                    });
+                  }
+                }
+              },
+            ),
+            if (existing != null && !_isLinkedMember) ...[
+              const SizedBox(height: 10),
+              GhostPillButton(
+                label: copyFor(context, 'Remove diner', '移除这位家人'),
+                danger: true,
+                onPressed: _saving
+                    ? null
+                    : () async {
+                        setState(() => _saving = true);
+                        try {
+                          await AppStateScope.read(context)
+                              .backend
+                              .deleteHouseholdProfile(existing.id);
+                          if (context.mounted) Navigator.pop(context, true);
+                        } catch (e) {
+                          if (mounted) {
+                            setState(() {
+                              _saving = false;
+                              _err = friendlyError(e);
+                            });
+                          }
+                        }
+                      },
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

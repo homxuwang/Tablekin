@@ -2850,6 +2850,60 @@ class EntitlementBundle {
   }
 }
 
+/// Household diner profile supporting both non-app family members (e.g. kids, elders)
+/// and persistent dietary / allergen rules linked to kitchen members.
+class KitchenHouseholdProfile {
+  final int id;
+  final int kitchenId;
+  final int? memberId;
+  final String name;
+  final String relationLabel;
+  final bool isNonApp;
+  final List<String> foodRules;
+  final String note;
+  final String createdBy;
+  final DateTime? createdAt;
+  final DateTime? updatedAt;
+
+  const KitchenHouseholdProfile({
+    required this.id,
+    required this.kitchenId,
+    this.memberId,
+    required this.name,
+    this.relationLabel = '',
+    this.isNonApp = true,
+    this.foodRules = const [],
+    this.note = '',
+    this.createdBy = '',
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  String get initial => name.trim().isEmpty ? '家' : name.trim().substring(0, 1);
+
+  String get rulesSummary => foodRules.isEmpty ? '' : foodRules.join(' · ');
+
+  factory KitchenHouseholdProfile.fromJson(Map<String, dynamic> json) {
+    final rawRules = json['food_rules'];
+    final rules = rawRules is List
+        ? rawRules.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    return KitchenHouseholdProfile(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      kitchenId: (json['kitchen_id'] as num?)?.toInt() ?? 0,
+      memberId: (json['member_id'] as num?)?.toInt(),
+      name: (json['name'] ?? '').toString(),
+      relationLabel: (json['relation_label'] ?? '').toString(),
+      isNonApp: json['is_non_app'] != false && json['is_non_app'] != 0,
+      foodRules: rules,
+      note: (json['note'] ?? '').toString(),
+      createdBy: (json['created_by'] ?? '').toString(),
+      createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'].toString()) : null,
+      updatedAt: json['updated_at'] != null ? DateTime.tryParse(json['updated_at'].toString()) : null,
+    );
+  }
+}
+
 String _formatNum(double value) {
   if (value == value.roundToDouble()) {
     return value.toInt().toString();

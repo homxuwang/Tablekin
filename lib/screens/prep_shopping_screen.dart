@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../utils/dietary_rules.dart';
 import '../utils/error_messages.dart';
+import '../utils/language.dart';
 import '../widgets/common_widgets.dart';
 
 class PrepShoppingScreen extends StatefulWidget {
@@ -29,10 +31,12 @@ class _PrepShoppingScreenState extends State<PrepShoppingScreen> {
   final _addNameCtrl = TextEditingController();
   final _addAmountCtrl = TextEditingController();
   final _addUnitCtrl = TextEditingController();
+  final _quickAddFocus = FocusNode();
 
   bool _loading = true;
   bool _generating = false;
   bool _adding = false;
+  bool _showQtyFields = false;
   String? _error;
 
   @override
@@ -47,6 +51,7 @@ class _PrepShoppingScreenState extends State<PrepShoppingScreen> {
     _addNameCtrl.dispose();
     _addAmountCtrl.dispose();
     _addUnitCtrl.dispose();
+    _quickAddFocus.dispose();
     super.dispose();
   }
 
@@ -190,26 +195,41 @@ class _PrepShoppingScreenState extends State<PrepShoppingScreen> {
     }
   }
 
-  Future<void> _addManualItem() async {
-    final name = _addNameCtrl.text.trim();
-    if (name.isEmpty) {
-      showAppToast(context, '请先输入要买的食材名称', isError: true);
+  Future<void> _addManualItem({bool keepFocus = false}) async {
+    final rawName = _addNameCtrl.text.trim();
+    if (rawName.isEmpty) {
+      showAppToast(context, copyFor(context, 'Enter an item to buy first', '请先输入要买的食材名称'), isError: true);
       return;
     }
-    final amount = double.tryParse(_addAmountCtrl.text.trim());
+    final explicitAmount = double.tryParse(_addAmountCtrl.text.trim());
+    final explicitUnit = _addUnitCtrl.text.trim();
+    final parsed = (explicitAmount == null && explicitUnit.isEmpty)
+        ? parseQuickShoppingInput(rawName)
+        : ParsedQuickShoppingInput(name: rawName, amount: explicitAmount, unit: explicitUnit);
+
+    final name = parsed.name.isNotEmpty ? parsed.name : rawName;
+    final amount = parsed.amount;
+    final unit = parsed.unit;
+
     setState(() => _adding = true);
     try {
       await AppStateScope.read(context).backend.addShoppingListItem(
             widget.kitchenId,
             name: name,
             amount: amount != null && amount > 0 ? amount : null,
-            unit: _addUnitCtrl.text.trim(),
+            unit: unit,
           );
       _addNameCtrl.clear();
       _addAmountCtrl.clear();
       _addUnitCtrl.clear();
       await _load();
-      if (mounted) showAppToast(context, '已添加「$name」');
+      if (mounted) {
+        final qtySuffix = amount != null && amount > 0
+            ? ' ${amount == amount.roundToDouble() ? amount.toInt() : amount}$unit'
+            : '';
+        showAppToast(context, copyFor(context, 'Added "$name$qtySuffix"', '已添加「$name$qtySuffix」'));
+        if (keepFocus) _quickAddFocus.requestFocus();
+      }
     } catch (e) {
       if (mounted) showAppToast(context, friendlyError(e), isError: true);
     } finally {
@@ -518,102 +538,183 @@ class _PrepShoppingScreenState extends State<PrepShoppingScreen> {
     final pending = _shopping.items.where((i) => !i.checked).toList();
     final done = _shopping.items.where((i) => i.checked).toList();
 
+    final skin = context.skin;
+    final syncing = _loading || _adding || _generating;
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 44),
       children: [
         if (_error != null) InfoBanner(message: _error!),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+
+        // Compact live sync indicator + active orders count
+        Padding(
+          padding: const EdgeInsets.fromLTRB(2, 2, 2, 10),
+          child: Row(
             children: [
-              Row(
-                children: [
-                  const Icon(CupertinoIcons.cart_fill, size: 18, color: AppColors.accent),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '当前有 ${_shopping.activeOrderCount} 笔进行中 / 预约订单',
-                      style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: syncing ? skin.accentColor : AppColors.olive,
+                  shape: BoxShape.circle,
+                ),
               ),
-              const SizedBox(height: 5),
-              const Text(
-                '同类且单位一致的食材会自动合并总量；无法可靠换算的不同单位（如「克」与「条」）会清晰分列，绝不强行合并。',
-                style: TextStyle(fontSize: 12, color: AppColors.textSecondary, height: 1.4),
+              const SizedBox(width: 6),
+              Text(
+                syncing
+                    ? copyFor(context, 'Syncing…', '同步中…')
+                    : copyFor(context, 'Synced', '已同步'),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: skin.secondaryInkColor,
+                ),
               ),
-              const SizedBox(height: 12),
-              PrimaryPillButton(
-                label: '从订单合并生成采购清单',
-                icon: CupertinoIcons.arrow_merge,
-                loading: _generating,
-                onPressed: _generateFromOrders,
+              const Spacer(),
+              Text(
+                copyFor(
+                  context,
+                  '${_shopping.activeOrderCount} active orders',
+                  '${_shopping.activeOrderCount} 笔进行中 / 预约单',
+                ),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: skin.mutedInkColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ],
           ),
         ),
 
-        const SectionHeader(title: '手动记一笔要买的菜'),
+        // Hero 1-line inline quick-add input bar (Enter to add immediately)
         AppCard(
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
           child: Column(
             children: [
               Row(
                 children: [
+                  Icon(CupertinoIcons.plus, size: 17, color: skin.mutedInkColor),
+                  const SizedBox(width: 8),
                   Expanded(
-                    flex: 3,
                     child: TextField(
                       controller: _addNameCtrl,
-                      decoration: const InputDecoration(
-                        hintText: '食材名（如：小葱、五花肉）',
+                      focusNode: _quickAddFocus,
+                      textInputAction: TextInputAction.done,
+                      onSubmitted: (_) {
+                        if (!_adding && _addNameCtrl.text.trim().isNotEmpty) {
+                          _addManualItem(keepFocus: true);
+                        }
+                      },
+                      decoration: InputDecoration(
+                        hintText: copyFor(
+                          context,
+                          'Add an item (e.g. Scallions 2 bunches)',
+                          '记一笔要买的菜（如：小葱 2把、五花肉 500g）',
+                        ),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        filled: false,
                         isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 1,
-                    child: TextField(
-                      controller: _addAmountCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(hintText: '数量', isDense: true),
+                  CupertinoButton(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    minimumSize: Size.zero,
+                    onPressed: () => setState(() => _showQtyFields = !_showQtyFields),
+                    child: Icon(
+                      _showQtyFields ? CupertinoIcons.chevron_up : CupertinoIcons.slider_horizontal_3,
+                      size: 15,
+                      color: _showQtyFields ? skin.accentColor : skin.mutedInkColor,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 1,
-                    child: TextField(
-                      controller: _addUnitCtrl,
-                      decoration: const InputDecoration(hintText: '单位', isDense: true),
+                  const SizedBox(width: 2),
+                  GestureDetector(
+                    onTap: _adding ? null : () => _addManualItem(),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: skin.inkColor,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: _adding
+                          ? const CupertinoActivityIndicator(color: Colors.white, radius: 7)
+                          : Text(
+                              copyFor(context, 'Add', '添加'),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _adding ? null : _addManualItem,
-                  icon: const Icon(CupertinoIcons.plus, size: 16),
-                  label: Text(_adding ? '添加中…' : '加入采购清单'),
+              if (_showQtyFields) ...[
+                const Divider(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _addAmountCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(
+                          hintText: copyFor(context, 'Amount (optional)', '数量（选填）'),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        controller: _addUnitCtrl,
+                        decoration: InputDecoration(
+                          hintText: copyFor(context, 'Unit (e.g. g, bag)', '单位（如：克、把）'),
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
+              ],
             ],
           ),
+        ),
+        const SizedBox(height: 10),
+        GhostPillButton(
+          label: '从订单合并生成采购清单',
+          icon: CupertinoIcons.arrow_merge,
+          onPressed: _generating ? null : _generateFromOrders,
         ),
 
         SectionHeader(
           title: '待采购 · ${pending.length} 项',
         ),
         if (pending.isEmpty)
-          const AppCard(
-            child: Center(
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Text(
-                  '采购清单空空的，家里备菜很齐全',
-                  style: TextStyle(fontSize: 13.5, color: AppColors.textMuted),
-                ),
+          AppCard(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+              child: Column(
+                children: [
+                  Text(
+                    copyFor(context, 'Your list is empty', '采购清单空空的'),
+                    style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: skin.inkColor),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    copyFor(
+                      context,
+                      'Type above to add anything, or merge missing ingredients from active orders.',
+                      '在顶部输入回车就能随手记一笔，或一键从进行中订单合并缺料。',
+                    ),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor, height: 1.45),
+                  ),
+                ],
               ),
             ),
           )

@@ -1894,5 +1894,56 @@ class CloudflareKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<List<KitchenHouseholdProfile>> fetchHouseholdProfiles(int kitchenId) async {
+    final data = await _request('GET', '/api/kitchens/$kitchenId/household-profiles');
+    final list = (data['profiles'] as List?) ?? const [];
+    return list
+        .whereType<Map>()
+        .map((e) => KitchenHouseholdProfile.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  @override
+  Future<KitchenHouseholdProfile> saveHouseholdProfile(
+    int kitchenId, {
+    int? memberId,
+    String? name,
+    String relationLabel = '',
+    List<String> foodRules = const [],
+    String note = '',
+  }) async {
+    final data = await _request('POST', '/api/kitchens/$kitchenId/household-profiles', body: {
+      'memberId': ?memberId,
+      'name': ?name,
+      'relationLabel': relationLabel,
+      'foodRules': foodRules,
+      'note': note,
+    });
+    return KitchenHouseholdProfile.fromJson(Map<String, dynamic>.from(data['profile'] as Map));
+  }
+
+  @override
+  Future<KitchenHouseholdProfile> updateHouseholdProfile(
+    int profileId, {
+    String? name,
+    String? relationLabel,
+    List<String>? foodRules,
+    String? note,
+  }) async {
+    final data = await _request('PATCH', '/api/household-profiles/$profileId', body: {
+      'name': ?name,
+      'relationLabel': ?relationLabel,
+      'foodRules': ?foodRules,
+      'note': ?note,
+    });
+    return KitchenHouseholdProfile.fromJson(Map<String, dynamic>.from(data['profile'] as Map));
+  }
+
+  @override
+  Future<void> deleteHouseholdProfile(int profileId) async {
+    await _request('DELETE', '/api/household-profiles/$profileId');
+  }
+
+  @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

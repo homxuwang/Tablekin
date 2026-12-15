@@ -50,6 +50,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   final Map<int, List<MealMenuItem>> _mealMenuItems = {};
   final Map<int, List<MealTask>> _mealTasks = {};
   final List<MealMemory> _memories = [];
+  final List<KitchenHouseholdProfile> _householdProfiles = [];
   UserEntitlement _entitlement = const UserEntitlement();
   final Map<String, int> _analyticsFunnel = {};
   int _aiUsedToday = 0;
@@ -138,6 +139,21 @@ class LocalDemoKitchenBackend implements KitchenBackend {
 
   void _seed() {
     final now = DateTime.now();
+
+    _householdProfiles.add(
+      KitchenHouseholdProfile(
+        id: 7001,
+        kitchenId: 1,
+        name: '奶奶',
+        relationLabel: '长辈',
+        isNonApp: true,
+        foodRules: const ['不吃辣', '少盐少油'],
+        note: '炖菜软烂一点',
+        createdBy: _meId,
+        createdAt: now.subtract(const Duration(days: 5)),
+        updatedAt: now.subtract(const Duration(days: 5)),
+      ),
+    );
 
     // 1. My own kitchen
     _kitchens.addAll([
@@ -4532,4 +4548,141 @@ class LocalDemoKitchenBackend implements KitchenBackend {
 
   @override
   Future<Map<String, int>> fetchMyAnalyticsFunnel() async => Map<String, int>.from(_analyticsFunnel);
+
+  List<String> _cleanRules(List<String> rules) {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final raw in rules) {
+      final clean = raw.trim();
+      if (clean.isEmpty) continue;
+      if (seen.add(clean.toLowerCase())) {
+        out.add(clean.length > 24 ? clean.substring(0, 24) : clean);
+      }
+      if (out.length >= 12) break;
+    }
+    return out;
+  }
+
+  @override
+  Future<List<KitchenHouseholdProfile>> fetchHouseholdProfiles(int kitchenId) async {
+    return _householdProfiles.where((p) => p.kitchenId == kitchenId).toList()
+      ..sort((a, b) {
+        if (a.isNonApp != b.isNonApp) return a.isNonApp ? 1 : -1;
+        return a.id.compareTo(b.id);
+      });
+  }
+
+  @override
+  Future<KitchenHouseholdProfile> saveHouseholdProfile(
+    int kitchenId, {
+    int? memberId,
+    String? name,
+    String relationLabel = '',
+    List<String> foodRules = const [],
+    String note = '',
+  }) async {
+    final now = DateTime.now();
+    final cleanedRules = _cleanRules(foodRules);
+    final cleanRel = relationLabel.trim();
+    final cleanNote = note.trim();
+
+    if (memberId != null) {
+      final member = _members.where((m) => m.id == memberId && m.kitchenId == kitchenId).firstOrNull;
+      if (member == null) throw Exception('成员不存在');
+      final cleanName = (name ?? member.displayName).trim();
+      final idx = _householdProfiles.indexWhere(
+        (p) => p.kitchenId == kitchenId && p.memberId == memberId,
+      );
+      if (idx >= 0) {
+        final prev = _householdProfiles[idx];
+        final updated = KitchenHouseholdProfile(
+          id: prev.id,
+          kitchenId: kitchenId,
+          memberId: memberId,
+          name: cleanName.isNotEmpty ? cleanName : prev.name,
+          relationLabel: cleanRel,
+          isNonApp: false,
+          foodRules: cleanedRules,
+          note: cleanNote,
+          createdBy: prev.createdBy,
+          createdAt: prev.createdAt,
+          updatedAt: now,
+        );
+        _householdProfiles[idx] = updated;
+        _notify();
+        return updated;
+      }
+      final created = KitchenHouseholdProfile(
+        id: _nextId(),
+        kitchenId: kitchenId,
+        memberId: memberId,
+        name: cleanName.isNotEmpty ? cleanName : member.displayName,
+        relationLabel: cleanRel,
+        isNonApp: false,
+        foodRules: cleanedRules,
+        note: cleanNote,
+        createdBy: _meId,
+        createdAt: now,
+        updatedAt: now,
+      );
+      _householdProfiles.add(created);
+      _notify();
+      return created;
+    }
+
+    final cleanName = (name ?? '').trim();
+    if (cleanName.isEmpty) throw Exception('请填写称呼');
+    final created = KitchenHouseholdProfile(
+      id: _nextId(),
+      kitchenId: kitchenId,
+      name: cleanName,
+      relationLabel: cleanRel,
+      isNonApp: true,
+      foodRules: cleanedRules,
+      note: cleanNote,
+      createdBy: _meId,
+      createdAt: now,
+      updatedAt: now,
+    );
+    _householdProfiles.add(created);
+    _notify();
+    return created;
+  }
+
+  @override
+  Future<KitchenHouseholdProfile> updateHouseholdProfile(
+    int profileId, {
+    String? name,
+    String? relationLabel,
+    List<String>? foodRules,
+    String? note,
+  }) async {
+    final idx = _householdProfiles.indexWhere((p) => p.id == profileId);
+    if (idx < 0) throw Exception('档案不存在');
+    final prev = _householdProfiles[idx];
+    final nextName = name != null ? name.trim() : prev.name;
+    if (nextName.isEmpty) throw Exception('请填写称呼');
+    final updated = KitchenHouseholdProfile(
+      id: prev.id,
+      kitchenId: prev.kitchenId,
+      memberId: prev.memberId,
+      name: nextName,
+      relationLabel: relationLabel != null ? relationLabel.trim() : prev.relationLabel,
+      isNonApp: prev.isNonApp,
+      foodRules: foodRules != null ? _cleanRules(foodRules) : prev.foodRules,
+      note: note != null ? note.trim() : prev.note,
+      createdBy: prev.createdBy,
+      createdAt: prev.createdAt,
+      updatedAt: DateTime.now(),
+    );
+    _householdProfiles[idx] = updated;
+    _notify();
+    return updated;
+  }
+
+  @override
+  Future<void> deleteHouseholdProfile(int profileId) async {
+    _householdProfiles.removeWhere((p) => p.id == profileId);
+    _notify();
+  }
 }

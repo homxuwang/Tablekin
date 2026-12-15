@@ -1668,5 +1668,34 @@ class SupabaseKitchenBackend implements KitchenBackend {
   Future<Map<String, int>> fetchMyAnalyticsFunnel() async => const {};
 
   @override
+  Future<List<KitchenHouseholdProfile>> fetchHouseholdProfiles(int kitchenId) async => const [];
+
+  @override
+  Future<KitchenHouseholdProfile> saveHouseholdProfile(
+    int kitchenId, {
+    int? memberId,
+    String? name,
+    String relationLabel = '',
+    List<String> foodRules = const [],
+    String note = '',
+  }) async {
+    throw Exception('同桌家人与忌口档案需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<KitchenHouseholdProfile> updateHouseholdProfile(
+    int profileId, {
+    String? name,
+    String? relationLabel,
+    List<String>? foodRules,
+    String? note,
+  }) async {
+    throw Exception('同桌家人与忌口档案需要连接 Cloudflare 统一后端');
+  }
+
+  @override
+  Future<void> deleteHouseholdProfile(int profileId) async {}
+
+  @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

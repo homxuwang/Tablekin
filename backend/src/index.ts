@@ -2280,6 +2280,228 @@ app.delete('/api/members/:id', async (c) => {
   return c.json({ ok: true });
 });
 
+// ---------- Household Diner Profiles & Dietary Rules ----------
+
+function sanitizeFoodRules(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    const clean = String(item ?? '').trim().slice(0, 24);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+function mapHouseholdProfileRow(row: Record<string, unknown>) {
+  return {
+    id: Number(row.id),
+    kitchen_id: Number(row.kitchen_id),
+    member_id: row.member_id != null ? Number(row.member_id) : null,
+    name: String(row.name ?? ''),
+    relation_label: String(row.relation_label ?? ''),
+    is_non_app: Number(row.is_non_app ?? 1) !== 0,
+    food_rules: parseJsonArray(row.food_rules_json),
+    note: String(row.note ?? ''),
+    created_by: String(row.created_by ?? ''),
+    created_at: String(row.created_at ?? ''),
+    updated_at: String(row.updated_at ?? ''),
+  };
+}
+
+app.get('/api/kitchens/:id/household-profiles', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const membership = await getMembership(c.env.DB, id, uid);
+  if (!membership) return c.json({ error: 'forbidden' }, 403);
+
+  const rows = await c.env.DB.prepare(
+    `SELECT * FROM kitchen_household_profiles
+     WHERE kitchen_id = ?
+     ORDER BY is_non_app ASC, id ASC`,
+  )
+    .bind(id)
+    .all<Record<string, unknown>>();
+  return c.json({ profiles: rows.results.map(mapHouseholdProfileRow) });
+});
+
+app.post('/api/kitchens/:id/household-profiles', async (c) => {
+  const uid = c.get('userId');
+  const kitchenId = Number(c.req.param('id'));
+  const membership = await getMembership(c.env.DB, kitchenId, uid);
+  if (!membership) return c.json({ error: 'forbidden' }, 403);
+
+  const body = await c.req.json<{
+    memberId?: number | null;
+    name?: string;
+    relationLabel?: string;
+    foodRules?: unknown;
+    note?: string;
+  }>();
+
+  const foodRules = sanitizeFoodRules(body.foodRules);
+  const note = String(body.note ?? '').trim().slice(0, 120);
+  const relationLabel = String(body.relationLabel ?? '').trim().slice(0, 20);
+  const now = nowIso();
+
+  if (body.memberId != null) {
+    const memberId = Number(body.memberId);
+    const targetMember = await c.env.DB.prepare(
+      'SELECT id, user_id, nickname FROM kitchen_members WHERE id = ? AND kitchen_id = ?',
+    )
+      .bind(memberId, kitchenId)
+      .first<{ id: number; user_id: string; nickname: string }>();
+    if (!targetMember) return c.json({ error: 'member_not_found' }, 404);
+    const isSelf = targetMember.user_id === uid;
+    if (!isSelf && !membership.canManage) {
+      return c.json({ error: 'forbidden' }, 403);
+    }
+
+    const name = String(body.name ?? targetMember.nickname ?? '').trim().slice(0, 24) || '成员';
+    const existing = await c.env.DB.prepare(
+      'SELECT id FROM kitchen_household_profiles WHERE kitchen_id = ? AND member_id = ?',
+    )
+      .bind(kitchenId, memberId)
+      .first<{ id: number }>();
+
+    if (existing) {
+      await c.env.DB.prepare(
+        `UPDATE kitchen_household_profiles
+         SET name = ?, relation_label = ?, food_rules_json = ?, note = ?, updated_at = ?
+         WHERE id = ?`,
+      )
+        .bind(name, relationLabel, JSON.stringify(foodRules), note, now, existing.id)
+        .run();
+      const updated = await c.env.DB.prepare(
+        'SELECT * FROM kitchen_household_profiles WHERE id = ?',
+      )
+        .bind(existing.id)
+        .first<Record<string, unknown>>();
+      return c.json({ profile: mapHouseholdProfileRow(updated!) });
+    }
+
+    const inserted = await c.env.DB.prepare(
+      `INSERT INTO kitchen_household_profiles
+       (kitchen_id, member_id, name, relation_label, is_non_app, food_rules_json, note, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
+    )
+      .bind(kitchenId, memberId, name, relationLabel, JSON.stringify(foodRules), note, uid, now, now)
+      .run();
+    const row = await c.env.DB.prepare('SELECT * FROM kitchen_household_profiles WHERE id = ?')
+      .bind(inserted.meta.last_row_id)
+      .first<Record<string, unknown>>();
+    return c.json({ profile: mapHouseholdProfileRow(row!) }, 201);
+  }
+
+  // Creating a non-app household diner (kids, elders, partner who won't install the app)
+  if (!membership.canManage) return c.json({ error: 'forbidden' }, 403);
+  const name = String(body.name ?? '').trim().slice(0, 24);
+  if (!name) return c.json({ error: 'name_required' }, 400);
+
+  const inserted = await c.env.DB.prepare(
+    `INSERT INTO kitchen_household_profiles
+     (kitchen_id, member_id, name, relation_label, is_non_app, food_rules_json, note, created_by, created_at, updated_at)
+     VALUES (?, NULL, ?, ?, 1, ?, ?, ?, ?, ?)`,
+  )
+    .bind(kitchenId, name, relationLabel, JSON.stringify(foodRules), note, uid, now, now)
+    .run();
+  const row = await c.env.DB.prepare('SELECT * FROM kitchen_household_profiles WHERE id = ?')
+    .bind(inserted.meta.last_row_id)
+    .first<Record<string, unknown>>();
+  return c.json({ profile: mapHouseholdProfileRow(row!) }, 201);
+});
+
+app.patch('/api/household-profiles/:id', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const existing = await c.env.DB.prepare('SELECT * FROM kitchen_household_profiles WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown>>();
+  if (!existing) return c.json({ error: 'profile_not_found' }, 404);
+
+  const kitchenId = Number(existing.kitchen_id);
+  const membership = await getMembership(c.env.DB, kitchenId, uid);
+  if (!membership) return c.json({ error: 'forbidden' }, 403);
+
+  let isOwnMemberProfile = false;
+  if (existing.member_id != null) {
+    const memberRow = await c.env.DB.prepare('SELECT user_id FROM kitchen_members WHERE id = ?')
+      .bind(Number(existing.member_id))
+      .first<{ user_id: string }>();
+    isOwnMemberProfile = memberRow?.user_id === uid;
+  }
+  if (!membership.canManage && !isOwnMemberProfile) {
+    return c.json({ error: 'forbidden' }, 403);
+  }
+
+  const body = await c.req.json<{
+    name?: string;
+    relationLabel?: string;
+    foodRules?: unknown;
+    note?: string;
+  }>();
+  const nextName =
+    body.name !== undefined ? String(body.name).trim().slice(0, 24) : String(existing.name ?? '');
+  if (!nextName) return c.json({ error: 'name_required' }, 400);
+  const nextRel =
+    body.relationLabel !== undefined
+      ? String(body.relationLabel).trim().slice(0, 20)
+      : String(existing.relation_label ?? '');
+  const nextRules =
+    body.foodRules !== undefined
+      ? JSON.stringify(sanitizeFoodRules(body.foodRules))
+      : String(existing.food_rules_json ?? '[]');
+  const nextNote =
+    body.note !== undefined
+      ? String(body.note).trim().slice(0, 120)
+      : String(existing.note ?? '');
+
+  await c.env.DB.prepare(
+    `UPDATE kitchen_household_profiles
+     SET name = ?, relation_label = ?, food_rules_json = ?, note = ?, updated_at = ?
+     WHERE id = ?`,
+  )
+    .bind(nextName, nextRel, nextRules, nextNote, nowIso(), id)
+    .run();
+
+  const updated = await c.env.DB.prepare('SELECT * FROM kitchen_household_profiles WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown>>();
+  return c.json({ profile: mapHouseholdProfileRow(updated!) });
+});
+
+app.delete('/api/household-profiles/:id', async (c) => {
+  const uid = c.get('userId');
+  const id = Number(c.req.param('id'));
+  const existing = await c.env.DB.prepare('SELECT * FROM kitchen_household_profiles WHERE id = ?')
+    .bind(id)
+    .first<Record<string, unknown>>();
+  if (!existing) return c.json({ error: 'profile_not_found' }, 404);
+
+  const kitchenId = Number(existing.kitchen_id);
+  const membership = await getMembership(c.env.DB, kitchenId, uid);
+  if (!membership) return c.json({ error: 'forbidden' }, 403);
+
+  let isOwnMemberProfile = false;
+  if (existing.member_id != null) {
+    const memberRow = await c.env.DB.prepare('SELECT user_id FROM kitchen_members WHERE id = ?')
+      .bind(Number(existing.member_id))
+      .first<{ user_id: string }>();
+    isOwnMemberProfile = memberRow?.user_id === uid;
+  }
+  if (!membership.canManage && !isOwnMemberProfile) {
+    return c.json({ error: 'forbidden' }, 403);
+  }
+
+  await c.env.DB.prepare('DELETE FROM kitchen_household_profiles WHERE id = ?').bind(id).run();
+  return c.json({ ok: true });
+});
+
 // ---------- Categories ----------
 
 app.get('/api/kitchens/:id/categories', async (c) => {

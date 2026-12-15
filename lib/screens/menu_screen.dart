@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/availability.dart';
+import '../utils/dietary_rules.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/share_card_sheet.dart';
@@ -31,6 +32,7 @@ class _MenuScreenState extends State<MenuScreen> {
   List<Ingredient> _ingredients = [];
   List<DishIngredient> _recipes = [];
   List<TagCount> _allTags = [];
+  List<KitchenHouseholdProfile> _householdProfiles = [];
   Map<String, String> _signedUrls = {};
   Map<int, DishAvailability> _availability = {};
 
@@ -81,6 +83,10 @@ class _MenuScreenState extends State<MenuScreen> {
         avail = await backend.fetchKitchenAvailability(widget.kitchenId);
       }
       final tags = await backend.listKitchenTags(kitchenId: widget.kitchenId);
+      List<KitchenHouseholdProfile> householdProfiles = const [];
+      try {
+        householdProfiles = await backend.fetchHouseholdProfiles(widget.kitchenId);
+      } catch (_) {}
       KitchenInviteLink? activeGuestInvite;
       if (kitchen?.isOwner == true) {
         try {
@@ -107,6 +113,7 @@ class _MenuScreenState extends State<MenuScreen> {
         _ingredients = ings;
         _recipes = recipes;
         _allTags = tags;
+        _householdProfiles = householdProfiles;
         _signedUrls = signed;
         _availability = avail;
       });
@@ -127,6 +134,20 @@ class _MenuScreenState extends State<MenuScreen> {
   void _flushSeenDishes() {
     if (_viewedDishIds.isEmpty || !mounted) return;
     AppStateScope.read(context).markDishesSeen(_viewedDishIds);
+  }
+
+  List<DietaryConflict> _dishDietaryConflicts(Dish dish) {
+    if (_householdProfiles.isEmpty) return const [];
+    final ingById = {for (final ing in _ingredients) ing.id: ing.name};
+    final recipeIngNames = _recipes
+        .where((r) => r.dishId == dish.id)
+        .map((r) => ingById[r.ingredientId])
+        .whereType<String>();
+    return matchDishDietaryConflicts(
+      dish,
+      _householdProfiles,
+      ingredientNames: recipeIngNames,
+    );
   }
 
   List<Dish> get _filteredDishes {
@@ -965,6 +986,7 @@ class _MenuScreenState extends State<MenuScreen> {
             : '缺料';
     final count = state.dishCartCount(widget.kitchenId, dish.id);
     final imageUrl = dish.coverImage != null ? _signedUrls[dish.coverImage!] : null;
+    final conflicts = _dishDietaryConflicts(dish);
 
     return AppCard(
       padding: EdgeInsets.zero,
@@ -1020,6 +1042,23 @@ class _MenuScreenState extends State<MenuScreen> {
                     style: const TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
                   ),
                 ],
+                if (conflicts.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const Icon(CupertinoIcons.exclamationmark_triangle_fill, size: 12, color: AppColors.amber),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          '忌口提醒：${conflicts.take(2).map((c) => c.shortLabel).join('、')}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11.5, color: AppColors.amber, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Row(
                   children: [
@@ -1067,8 +1106,10 @@ class _MenuScreenState extends State<MenuScreen> {
     final count = state.dishCartCount(widget.kitchenId, dish.id);
     final imageUrl = dish.coverImage != null ? _signedUrls[dish.coverImage!] : null;
     final isNew = state.isDishUnseen(dish, isOwnKitchen: _kitchen?.canManage == true);
+    final conflicts = _dishDietaryConflicts(dish);
 
     final metaParts = <String>[
+      if (conflicts.isNotEmpty) '⚠ ${conflicts.first.shortLabel}',
       if (!dish.isAvailable)
         '暂不做'
       else if (avail != null && avail.text.isNotEmpty)

@@ -5,6 +5,7 @@ import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/availability.dart';
+import '../utils/dietary_rules.dart';
 import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
@@ -43,6 +44,7 @@ class _CartScreenState extends State<CartScreen> {
   String _timeStart = '18:30';
   String _timeEnd = '';
   bool _submitting = false;
+  List<KitchenHouseholdProfile> _householdProfiles = const [];
   String? _error;
 
   @override
@@ -54,7 +56,17 @@ class _CartScreenState extends State<CartScreen> {
       _nameCtrl.text = state.dinerName.isNotEmpty
           ? state.dinerName
           : (state.currentUser?.displayName ?? '');
+      _loadHouseholdProfiles();
     });
+  }
+
+  Future<void> _loadHouseholdProfiles() async {
+    try {
+      final profiles = await AppStateScope.read(context)
+          .backend
+          .fetchHouseholdProfiles(widget.kitchenId);
+      if (mounted) setState(() => _householdProfiles = profiles);
+    } catch (_) {}
   }
 
   @override
@@ -377,6 +389,106 @@ class _CartScreenState extends State<CartScreen> {
                           ),
                         ),
                       ],
+
+                      Builder(
+                        builder: (context) {
+                          if (_householdProfiles.isEmpty) return const SizedBox.shrink();
+                          final ingById = {for (final ing in widget.ingredients) ing.id: ing.name};
+                          final lines = <String>[];
+                          final noteHints = <String>{};
+                          for (final entry in entries) {
+                            final recipeIngNames = widget.recipes
+                                .where((r) => r.dishId == entry.dish.id)
+                                .map((r) => ingById[r.ingredientId])
+                                .whereType<String>();
+                            final hits = matchDishDietaryConflicts(
+                              entry.dish,
+                              _householdProfiles,
+                              ingredientNames: recipeIngNames,
+                            );
+                            if (hits.isNotEmpty) {
+                              lines.add(
+                                '${entry.dish.name}：${hits.map((h) => h.shortLabel).join('、')}',
+                              );
+                              for (final h in hits) {
+                                noteHints.add('${h.personName}(${h.rule})');
+                              }
+                            }
+                          }
+                          if (lines.isEmpty) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: AppCard(
+                              color: AppColors.amberSoft,
+                              border: Border.all(color: AppColors.amberBorder),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      const Icon(
+                                        CupertinoIcons.exclamationmark_triangle_fill,
+                                        size: 15,
+                                        color: AppColors.amber,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      const Expanded(
+                                        child: Text(
+                                          '家人忌口提醒',
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: AppColors.amber,
+                                          ),
+                                        ),
+                                      ),
+                                      GestureDetector(
+                                        onTap: () {
+                                          final hint = '注意忌口：${noteHints.join('、')}';
+                                          final cur = _noteCtrl.text.trim();
+                                          if (!cur.contains(hint)) {
+                                            _noteCtrl.text = cur.isEmpty ? hint : '$cur；$hint';
+                                          }
+                                          showAppToast(context, '已填入备注');
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                          decoration: BoxDecoration(
+                                            color: Colors.white.withValues(alpha: 0.85),
+                                            borderRadius: BorderRadius.circular(999),
+                                          ),
+                                          child: const Text(
+                                            '填入备注',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: AppColors.amber,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  ...lines.map(
+                                    (line) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 2),
+                                      child: Text(
+                                        '• $line',
+                                        style: const TextStyle(
+                                          fontSize: 12.5,
+                                          color: AppColors.textPrimary,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
 
                       const SectionHeader(title: '什么时候吃'),
                       AppCard(
