@@ -15,7 +15,13 @@ abstract class KitchenBackend {
 
   Future<AppUser?> restoreSession();
   Future<AppUser> signInWithPassword(String email, String password);
-  Future<AppUser> signUpWithPassword(String email, String password, {String? displayName});
+  Future<void> sendSignupVerificationCode(String email);
+  Future<AppUser> signUpWithPassword(
+    String email,
+    String password, {
+    String? displayName,
+    String? verificationCode,
+  });
   Future<AppUser> signInWithApple({
     required String identityToken,
     String? displayName,

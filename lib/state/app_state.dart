@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
 import '../models/models.dart';
+import '../models/notification_prefs.dart';
+import '../services/app_logger.dart';
 import '../services/cloudflare_backend.dart';
 import '../services/kitchen_backend.dart';
 import '../services/local_demo_backend.dart';
@@ -19,6 +22,8 @@ class AppState extends ChangeNotifier {
   static const _kAppSkin = 'tablejo_app_skin';
   static const _kOnboardingDismissed = 'tablejo_onboarding_dismissed';
   static const _kAnalyticsOptIn = 'tablejo_analytics_opt_in';
+  static const _kCacheEnabled = 'tablejo_cache_enabled';
+  static const _kNotificationPrefs = 'tablejo_notification_prefs_v1';
 
   final LocalDemoKitchenBackend _demoBackend = LocalDemoKitchenBackend();
   KitchenBackend _backend;
@@ -35,7 +40,8 @@ class AppState extends ChangeNotifier {
 
   String dinerName = '';
   int? lastKitchenId;
-  bool showMenuUpdateBadges = true;
+  bool cacheEnabled = true;
+  NotificationPreferences notificationPrefs = const NotificationPreferences();
   ThemeMode themeMode = ThemeMode.light;
   AppSkinId skinId = AppSkinId.brightMinimal;
   bool onboardingDismissed = false;
@@ -61,14 +67,43 @@ class AppState extends ChangeNotifier {
   bool get isGuestMode => hasCloudEndpoint && !isCloud;
   bool get isCloudSignedIn => isCloud && _backend.currentUser != null;
   bool get isSignedIn => _backend.currentUser != null;
+  bool get showMenuUpdateBadges => notificationPrefs.effectiveMenuUpdates;
 
-  int get totalOrdersBadge => pendingOrdersCount + unreadNotificationsCount;
+  int get cachedEntriesCount =>
+      _backend is CloudflareKitchenBackend ? (_backend as CloudflareKitchenBackend).cachedEntriesCount : 0;
+
+  int get cachedApproxBytes =>
+      _backend is CloudflareKitchenBackend ? (_backend as CloudflareKitchenBackend).cachedApproxBytes : 0;
+
+  int get totalOrdersBadge {
+    if (!notificationPrefs.masterEnabled) return 0;
+    final pending = notificationPrefs.effectiveOrderUpdates ? pendingOrdersCount : 0;
+    return pending + unreadNotificationsCount;
+  }
 
   Future<void> init() async {
+    await AppLogger.instance.init();
     final prefs = await SharedPreferences.getInstance();
     dinerName = prefs.getString(_kDinerName) ?? '';
     lastKitchenId = prefs.getInt(_kLastKitchenId);
-    showMenuUpdateBadges = prefs.getBool(_kShowUpdateBadges) ?? true;
+    cacheEnabled = prefs.getBool(_kCacheEnabled) ?? true;
+    final legacyMenuBadges = prefs.getBool(_kShowUpdateBadges) ?? true;
+    final rawNotif = prefs.getString(_kNotificationPrefs);
+    if (rawNotif != null && rawNotif.isNotEmpty) {
+      try {
+        final parsed = jsonDecode(rawNotif);
+        if (parsed is Map) {
+          notificationPrefs = NotificationPreferences.fromJson(
+            Map<String, dynamic>.from(parsed),
+            legacyMenuUpdatesFallback: legacyMenuBadges,
+          );
+        }
+      } catch (_) {
+        notificationPrefs = NotificationPreferences(menuUpdates: legacyMenuBadges);
+      }
+    } else {
+      notificationPrefs = NotificationPreferences(menuUpdates: legacyMenuBadges);
+    }
     onboardingDismissed = prefs.getBool(_kOnboardingDismissed) ?? false;
     analyticsOptIn = prefs.getBool(_kAnalyticsOptIn) ?? true;
     final rawTheme = prefs.getString(_kThemeMode) ?? 'light';
@@ -100,8 +135,46 @@ class AppState extends ChangeNotifier {
     }
 
     initialized = true;
+    if (apiBaseUrl.isNotEmpty) {
+      AppLogger.instance.configureRemoteUpload(
+        baseUrl: apiBaseUrl,
+        modeResolver: () => isCloudSignedIn ? 'cloud' : (isGuestMode ? 'guest' : 'demo'),
+      );
+    }
+    AppLogger.instance.info(
+      'app',
+      '应用启动完成',
+      detail: isCloudSignedIn
+          ? '云端已登录 · 缓存${cacheEnabled ? '开' : '关'}'
+          : (isGuestMode ? '游客体验模式' : '本地演示模式'),
+    );
     notifyListeners();
     await refreshBadges();
+    if (isCloudSignedIn && cacheEnabled) {
+      unawaited(_refreshAfterColdStart());
+    }
+  }
+
+  /// Next-launch auto-refresh: lets UI paint instantly from persisted disk cache,
+  /// then quietly fetches fresh cloud data so the user always lands on up-to-date state.
+  Future<void> _refreshAfterColdStart() async {
+    final source = _backend;
+    if (source is! CloudflareKitchenBackend || !isCloudSignedIn) return;
+    await Future<void>.delayed(const Duration(milliseconds: 450));
+    if (source != _backend || !isCloudSignedIn) return;
+    source.markCacheForBackgroundRefresh();
+    try {
+      await Future.wait<void>([
+        source.fetchVisitKitchens().then((_) {}).catchError((_) {}),
+        source.fetchMyKitchens().then((_) {}).catchError((_) {}),
+      ]);
+    } finally {
+      source.finishBackgroundRefreshWindow();
+    }
+    if (source == _backend && isCloudSignedIn) {
+      bumpDataVersion();
+      await refreshBadges();
+    }
   }
 
   void _activateDemo() {
@@ -113,7 +186,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _activateCloudflare(String url) async {
     _backend.unsubscribeLiveUpdates();
-    _backend = CloudflareKitchenBackend(url);
+    _backend = CloudflareKitchenBackend(url, cacheEnabled: cacheEnabled);
     sessionUnavailable = false;
     try {
       await _backend.restoreSession();
@@ -169,7 +242,7 @@ class AppState extends ChangeNotifier {
     Future<void> Function(KitchenBackend target) action,
   ) async {
     if (!isCloud && hasCloudEndpoint) {
-      final cloud = CloudflareKitchenBackend(apiBaseUrl);
+      final cloud = CloudflareKitchenBackend(apiBaseUrl, cacheEnabled: cacheEnabled);
       await action(cloud);
       _backend.unsubscribeLiveUpdates();
       _backend = cloud;
@@ -189,9 +262,28 @@ class AppState extends ChangeNotifier {
     await _authenticateWithCloud((b) => b.signInWithPassword(email, password));
   }
 
-  Future<void> signUp(String email, String password, {String? displayName}) async {
+  Future<void> sendSignupCode(String email) async {
+    if (!isCloud && hasCloudEndpoint) {
+      final cloud = CloudflareKitchenBackend(apiBaseUrl, cacheEnabled: cacheEnabled);
+      await cloud.sendSignupVerificationCode(email);
+      return;
+    }
+    await _backend.sendSignupVerificationCode(email);
+  }
+
+  Future<void> signUp(
+    String email,
+    String password, {
+    String? displayName,
+    String? verificationCode,
+  }) async {
     await _authenticateWithCloud(
-      (b) => b.signUpWithPassword(email, password, displayName: displayName),
+      (b) => b.signUpWithPassword(
+        email,
+        password,
+        displayName: displayName,
+        verificationCode: verificationCode,
+      ),
     );
   }
 
@@ -232,6 +324,7 @@ class AppState extends ChangeNotifier {
     if (hasCloudEndpoint) {
       _activateDemo();
     }
+    await AppLogger.instance.clear();
     bumpDataVersion();
     await refreshBadges();
   }
@@ -249,6 +342,7 @@ class AppState extends ChangeNotifier {
     if (hasCloudEndpoint) {
       _activateDemo();
     }
+    await AppLogger.instance.clear();
     bumpDataVersion();
     await refreshBadges();
   }
@@ -274,10 +368,61 @@ class AppState extends ChangeNotifier {
 
   void _scheduleLiveRefresh() {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 250), () {
-      bumpDataVersion();
-      refreshBadges();
+    _debounce = Timer(const Duration(milliseconds: 250), () async {
+      final prevPending = pendingOrdersCount;
+      final prevUnread = unreadNotificationsCount;
+      await refreshBadges();
+      final changed = pendingOrdersCount != prevPending || unreadNotificationsCount != prevUnread;
+      // In demo mode, local mutations fire live refresh directly; in cloud mode, only
+      // bust cache & reload screens when remote badges actually changed (or cache is off).
+      if (!isCloud || !cacheEnabled || changed) {
+        if (changed && _backend is CloudflareKitchenBackend) {
+          (_backend as CloudflareKitchenBackend).markCacheForBackgroundRefresh();
+        }
+        bumpDataVersion();
+        if (changed && _backend is CloudflareKitchenBackend) {
+          Future<void>.delayed(const Duration(milliseconds: 800), () {
+            if (_backend is CloudflareKitchenBackend) {
+              (_backend as CloudflareKitchenBackend).finishBackgroundRefreshWindow();
+            }
+          });
+        }
+      }
     });
+  }
+
+  /// Force-fetches latest cloud data (used by pull-to-refresh and "Sync now").
+  Future<void> forceRefresh() async {
+    AppLogger.instance.info('cache', '触发手动/下拉强制刷新');
+    if (_backend is CloudflareKitchenBackend) {
+      final cf = _backend as CloudflareKitchenBackend;
+      cf.resetConnections();
+      await cf.clearCache(removeDisk: false);
+    }
+    bumpDataVersion();
+    await refreshBadges();
+  }
+
+  Future<void> setCacheEnabled(bool enabled) async {
+    if (cacheEnabled == enabled) return;
+    cacheEnabled = enabled;
+    if (_backend is CloudflareKitchenBackend) {
+      final cf = _backend as CloudflareKitchenBackend;
+      cf.cacheEnabled = enabled;
+      if (!enabled) {
+        await cf.clearCache();
+      }
+    }
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kCacheEnabled, enabled);
+  }
+
+  Future<void> clearLocalCache() async {
+    if (_backend is CloudflareKitchenBackend) {
+      await (_backend as CloudflareKitchenBackend).clearCache();
+    }
+    notifyListeners();
   }
 
   int _badgeVersion = 0;
@@ -287,9 +432,18 @@ class AppState extends ChangeNotifier {
     _debounce?.cancel();
     _backend.unsubscribeLiveUpdates();
     if (visible && isSignedIn) {
+      AppLogger.instance.info('app', 'App 切回前台，重置连接并同步');
+      if (_backend is CloudflareKitchenBackend) {
+        (_backend as CloudflareKitchenBackend).resetConnections();
+      }
       _backend.subscribeLiveUpdates(_scheduleLiveRefresh);
-      bumpDataVersion();
-      refreshBadges();
+      if (cacheEnabled) {
+        // Keep current cached view smooth while quietly refreshing badges & stale server state.
+        unawaited(_refreshAfterColdStart());
+      } else {
+        bumpDataVersion();
+        refreshBadges();
+      }
     }
   }
 
@@ -299,17 +453,32 @@ class AppState extends ChangeNotifier {
     final user = source.currentUser?.id;
     int pending = 0;
     int unread = 0;
+    if (!notificationPrefs.masterEnabled) {
+      if (pendingOrdersCount != 0 || unreadNotificationsCount != 0) {
+        pendingOrdersCount = 0;
+        unreadNotificationsCount = 0;
+        notifyListeners();
+      }
+      return;
+    }
+    final allCategoriesEnabled = notificationPrefs.enabledCategoryCount == 5;
     try {
       if (user != null && source is CloudflareKitchenBackend) {
         final summary = await source.fetchBadgeSummary();
         pending = summary.pending;
-        unread = summary.unread;
+        if (allCategoriesEnabled) {
+          unread = summary.unread;
+        } else if (summary.unread > 0) {
+          final notices = await source.fetchUnreadNotifications();
+          unread = notices.where(notificationPrefs.allowsNotification).length;
+        }
       } else if (user != null) {
         final kitchens = await source.fetchMyKitchens();
         final ids = kitchens.where((k) => k.canManage).map((k) => k.id).toList();
         final badges = await source.fetchKitchenBadges(ids);
         pending = badges.values.fold<int>(0, (s, b) => s + b.pending);
-        unread = (await source.fetchUnreadNotifications()).length;
+        final notices = await source.fetchUnreadNotifications();
+        unread = notices.where(notificationPrefs.allowsNotification).length;
       }
     } catch (_) {
       if (version == _badgeVersion && source == _backend && !isSignedIn) notifyListeners();
@@ -363,11 +532,16 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> setShowMenuUpdateBadges(bool enabled) async {
-    if (showMenuUpdateBadges == enabled) return;
-    showMenuUpdateBadges = enabled;
+    await setNotificationPrefs(notificationPrefs.copyWith(menuUpdates: enabled));
+  }
+
+  Future<void> setNotificationPrefs(NotificationPreferences next) async {
+    notificationPrefs = next;
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kShowUpdateBadges, enabled);
+    await prefs.setString(_kNotificationPrefs, jsonEncode(next.toJson()));
+    await prefs.setBool(_kShowUpdateBadges, next.menuUpdates);
+    await refreshBadges();
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {

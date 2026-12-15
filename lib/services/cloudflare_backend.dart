@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
+import 'api_cache.dart';
+import 'app_logger.dart';
 import 'kitchen_backend.dart';
 
 /// Cloudflare Workers + D1 + R2 backend implementation for Tablejo.
@@ -12,15 +14,38 @@ class CloudflareKitchenBackend implements KitchenBackend {
   static const _kTokenKey = 'tablejo_cf_jwt_token_v1';
 
   final String baseUrl;
-  final http.Client _http;
+  final bool _ownsClient;
+  final ApiResponseCache _cache;
+  http.Client _http;
+  bool _bypassDiskSeed = false;
 
   String? _token;
   AppUser? _user;
   Timer? _pollTimer;
   bool _activeOrders = true;
 
+  bool get cacheEnabled => _cache.enabled;
+  set cacheEnabled(bool value) {
+    _cache.enabled = value;
+  }
+
+  int get cachedEntriesCount => _cache.entryCount;
+  int get cachedApproxBytes => _cache.approxBytes;
+
+  Future<void> clearCache({bool removeDisk = true}) =>
+      _cache.clearAll(removeDisk: removeDisk);
+
+  void markCacheForBackgroundRefresh() {
+    _cache.markAllForBackgroundRefresh();
+    _bypassDiskSeed = true;
+  }
+
+  void finishBackgroundRefreshWindow() {
+    _bypassDiskSeed = false;
+  }
+
   Future<({int pending, int unread})> fetchBadgeSummary() async {
-    final data = await _request('GET', '/api/badges');
+    final data = await _request('GET', '/api/badges', forceNetwork: true);
     final active = data['active'] == 1;
     if (_activeOrders != active) {
       _activeOrders = active;
@@ -32,9 +57,23 @@ class CloudflareKitchenBackend implements KitchenBackend {
 
   void Function()? _onChanged;
 
-  CloudflareKitchenBackend(String rawBaseUrl, {http.Client? client})
-      : baseUrl = rawBaseUrl.trim().replaceAll(RegExp(r'/+$'), ''),
+  CloudflareKitchenBackend(
+    String rawBaseUrl, {
+    http.Client? client,
+    bool cacheEnabled = true,
+  })  : baseUrl = rawBaseUrl.trim().replaceAll(RegExp(r'/+$'), ''),
+        _ownsClient = client == null,
+        _cache = ApiResponseCache(enabled: cacheEnabled),
         _http = client ?? http.Client();
+
+  /// Drops stale keep-alive sockets after iOS background suspension or network switches.
+  void resetConnections() {
+    if (!_ownsClient) return;
+    try {
+      _http.close();
+    } catch (_) {}
+    _http = http.Client();
+  }
 
   @override
   String get backendName => 'Cloudflare 云端同步';
@@ -61,30 +100,70 @@ class CloudflareKitchenBackend implements KitchenBackend {
     return h;
   }
 
+  Future<http.Response> _sendOnce(
+    String method,
+    Uri uri,
+    Map<String, String> headers,
+    String? encoded,
+    Duration timeout,
+  ) {
+    switch (method) {
+      case 'GET':
+        return _http.get(uri, headers: headers).timeout(timeout);
+      case 'POST':
+        return _http.post(uri, headers: headers, body: encoded).timeout(timeout);
+      case 'PATCH':
+        return _http.patch(uri, headers: headers, body: encoded).timeout(timeout);
+      case 'PUT':
+        return _http.put(uri, headers: headers, body: encoded).timeout(timeout);
+      case 'DELETE':
+        return _http.delete(uri, headers: headers, body: encoded).timeout(timeout);
+      default:
+        throw Exception('unsupported_method');
+    }
+  }
+
   Future<Map<String, dynamic>> _request(
     String method,
     String path, {
     Map<String, String>? query,
     Object? body,
+    bool forceNetwork = false,
   }) async {
+    final canCache = method == 'GET' && ApiResponseCache.isCacheablePath(path);
+    final cacheKey = canCache ? ApiResponseCache.buildKey(path, query) : '';
+    if (canCache && !forceNetwork) {
+      final cached = _cache.get(cacheKey, bypassDiskSeed: _bypassDiskSeed);
+      if (cached != null) return cached;
+    }
+
     final uri = _uri(path, query);
     late http.Response res;
     final headers = _headers(jsonBody: body != null);
     final encoded = body != null ? jsonEncode(body) : null;
+    final timeout = method == 'GET' ? const Duration(seconds: 10) : const Duration(seconds: 15);
 
-    switch (method) {
-      case 'GET':
-        res = await _http.get(uri, headers: headers).timeout(const Duration(seconds: 15));
-      case 'POST':
-        res = await _http.post(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 15));
-      case 'PATCH':
-        res = await _http.patch(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 15));
-      case 'PUT':
-        res = await _http.put(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 15));
-      case 'DELETE':
-        res = await _http.delete(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 15));
-      default:
-        throw Exception('unsupported_method');
+    try {
+      res = await _sendOnce(method, uri, headers, encoded, timeout);
+    } catch (e) {
+      final retryable = method == 'GET' &&
+          (e is TimeoutException ||
+              e is http.ClientException ||
+              e.toString().contains('SocketException') ||
+              e.toString().contains('Connection closed'));
+      if (!retryable) {
+        AppLogger.instance.error('network', '$method $path 请求失败', error: e);
+        rethrow;
+      }
+      // Stale TCP keep-alive socket after iOS background/5G switch: recreate client & retry once.
+      AppLogger.instance.warn('network', '$method $path 超时或断连，重置连接后自动重试', detail: e.toString().split('\n').first);
+      resetConnections();
+      try {
+        res = await _sendOnce(method, uri, headers, encoded, timeout);
+      } catch (retryErr) {
+        AppLogger.instance.error('network', '$method $path 重试后仍失败', error: retryErr);
+        rethrow;
+      }
     }
 
     Map<String, dynamic> decoded = {};
@@ -103,7 +182,14 @@ class CloudflareKitchenBackend implements KitchenBackend {
       throw Exception(err);
     }
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception(decoded['error']?.toString() ?? 'http_${res.statusCode}');
+      final errMsg = decoded['error']?.toString() ?? 'http_${res.statusCode}';
+      AppLogger.instance.warn('network', '$method $path 返回 ${res.statusCode}', detail: errMsg);
+      throw Exception(errMsg);
+    }
+    if (canCache) {
+      _cache.put(cacheKey, decoded);
+    } else if (method != 'GET') {
+      _cache.invalidateForMutation(path);
     }
     return decoded;
   }
@@ -159,10 +245,11 @@ class CloudflareKitchenBackend implements KitchenBackend {
       return null;
     }
     try {
-      final data = await _request('GET', '/api/auth/me');
+      final data = await _request('GET', '/api/auth/me', forceNetwork: true);
       final rawUser = data['user'];
       if (rawUser is Map) {
         _user = _parseUser(Map<String, dynamic>.from(rawUser));
+        await _cache.setNamespaceAndLoad(_user!.id);
         return _user;
       }
     } catch (_) {
@@ -181,7 +268,15 @@ class CloudflareKitchenBackend implements KitchenBackend {
     });
     await _saveToken((data['token'] ?? '').toString());
     _user = _parseUser(Map<String, dynamic>.from(data['user'] as Map));
+    await _cache.setNamespaceAndLoad(_user!.id);
     return _user!;
+  }
+
+  @override
+  Future<void> sendSignupVerificationCode(String email) async {
+    await _request('POST', '/auth/signup/code', body: {
+      'email': email.trim(),
+    });
   }
 
   @override
@@ -189,15 +284,19 @@ class CloudflareKitchenBackend implements KitchenBackend {
     String email,
     String password, {
     String? displayName,
+    String? verificationCode,
   }) async {
     final data = await _request('POST', '/auth/signup', body: {
       'email': email.trim(),
       'password': password,
       if (displayName != null && displayName.trim().isNotEmpty)
         'displayName': displayName.trim(),
+      if (verificationCode != null && verificationCode.trim().isNotEmpty)
+        'verificationCode': verificationCode.trim(),
     });
     await _saveToken((data['token'] ?? '').toString());
     _user = _parseUser(Map<String, dynamic>.from(data['user'] as Map));
+    await _cache.setNamespaceAndLoad(_user!.id);
     return _user!;
   }
 
@@ -215,6 +314,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
     });
     await _saveToken((data['token'] ?? '').toString());
     _user = _parseUser(Map<String, dynamic>.from(data['user'] as Map));
+    await _cache.setNamespaceAndLoad(_user!.id);
     return _user!;
   }
 
@@ -232,12 +332,14 @@ class CloudflareKitchenBackend implements KitchenBackend {
     });
     await _saveToken((data['token'] ?? '').toString());
     _user = _parseUser(Map<String, dynamic>.from(data['user'] as Map));
+    await _cache.setNamespaceAndLoad(_user!.id);
     return _user!;
   }
 
   @override
   Future<void> signOut() async {
     unsubscribeLiveUpdates();
+    await _cache.clearAll();
     await _clearToken();
     _user = null;
   }

@@ -1028,12 +1028,14 @@ class InfoBanner extends StatelessWidget {
   final String message;
   final bool isError;
   final VoidCallback? onTap;
+  final String? actionLabel;
 
   const InfoBanner({
     super.key,
     required this.message,
     this.isError = true,
     this.onTap,
+    this.actionLabel,
   });
 
   @override
@@ -1074,6 +1076,24 @@ class InfoBanner extends StatelessWidget {
                 ),
               ),
             ),
+            if (onTap != null && actionLabel != null) ...[
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: isError ? errorFg.withValues(alpha: 0.14) : skin.surfaceColor,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  actionLabel!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: isError ? errorFg : skin.inkColor,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

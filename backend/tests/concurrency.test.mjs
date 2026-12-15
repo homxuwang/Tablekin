@@ -52,6 +52,7 @@ test.before(async () => {
     persistTo: persistDir,
     vars: {
       JWT_SECRET: 'test-jwt-secret-for-concurrency-regression-suite',
+      REQUIRE_EMAIL_VERIFICATION: 'false',
       ENABLE_PUBLIC_KITCHENS: 'false',
     },
   });

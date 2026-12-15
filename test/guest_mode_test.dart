@@ -1,11 +1,16 @@
+import 'dart:async';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tablejo/main.dart';
 import 'package:tablejo/screens/members_screen.dart';
 import 'package:tablejo/screens/settings_screen.dart';
+import 'package:tablejo/services/cloudflare_backend.dart';
 import 'package:tablejo/state/app_state.dart';
 import 'package:tablejo/theme/app_theme.dart';
+import 'package:tablejo/utils/error_messages.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -127,5 +132,37 @@ void main() {
     expect(darkSticker.switchActiveColor, equals(darkSticker.accentColor));
     expect(darkSticker.primaryButtonBg, equals(darkSticker.accentColor));
     expect(darkSticker.primaryButtonFg, equals(Colors.white));
+  });
+
+  test('friendlyError maps ParallelWaitError and network exceptions to clean Chinese', () async {
+    Object? parallelErr;
+    try {
+      await (
+        Future<void>.error(TimeoutException('Future not completed', const Duration(seconds: 15))),
+        Future<void>.value(),
+      ).wait;
+    } catch (e) {
+      parallelErr = e;
+    }
+    expect(parallelErr, isNotNull);
+    expect(friendlyError(parallelErr!), '网络请求超时，请检查连接后重试');
+    expect(friendlyError(http.ClientException('Connection closed before full header was received')), '网络连接不太稳定，请稍后重试');
+  });
+
+  test('CloudflareKitchenBackend retries transient GET timeout once cleanly', () async {
+    var attempts = 0;
+    final backend = CloudflareKitchenBackend(
+      'https://example.test',
+      client: MockClient((request) async {
+        attempts++;
+        if (attempts == 1) {
+          throw TimeoutException('stale socket');
+        }
+        return http.Response('{"kitchens":[]}', 200);
+      }),
+    );
+    final kitchens = await backend.fetchMyKitchens();
+    expect(attempts, 2);
+    expect(kitchens, isEmpty);
   });
 }

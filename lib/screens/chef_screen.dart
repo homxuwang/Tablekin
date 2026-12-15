@@ -225,8 +225,8 @@ class _ChefScreenState extends State<ChefScreen> {
           child: RefreshIndicator(
             color: context.skin.inkColor,
             onRefresh: () async {
+              await state.forceRefresh();
               await _load();
-              await state.refreshBadges();
             },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 110),
@@ -302,48 +302,59 @@ class _ChefScreenState extends State<ChefScreen> {
 
               if (_error != null) ...[
                 const SizedBox(height: 14),
-                InfoBanner(message: _error!),
+                InfoBanner(
+                  message: _error!,
+                  actionLabel: copyFor(context, 'Retry', '重试'),
+                  onTap: _load,
+                ),
               ],
 
               if (todoKitchens.isNotEmpty) ...[
-                const SizedBox(height: 14),
                 Builder(
                   builder: (_) {
                     final skin = context.skin;
-                    final totalPending = todoKitchens.fold<int>(0, (s, k) => s + (_badges[k.id]?.pending ?? 0));
-                    final totalAlerts = todoKitchens.fold<int>(0, (s, k) => s + (_badges[k.id]?.alerts ?? 0));
+                    final totalPending = state.notificationPrefs.effectiveOrderUpdates
+                        ? todoKitchens.fold<int>(0, (s, k) => s + (_badges[k.id]?.pending ?? 0))
+                        : 0;
+                    final totalAlerts = state.notificationPrefs.effectiveInventoryAlerts
+                        ? todoKitchens.fold<int>(0, (s, k) => s + (_badges[k.id]?.alerts ?? 0))
+                        : 0;
                     final parts = <String>[
                       if (totalPending > 0) '$totalPending 单待回复',
                       if (totalAlerts > 0) '$totalAlerts 条缺食材',
                     ];
-                    return AppCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                      radius: 14,
-                      onTap: state.openReceivedOrders,
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(color: skin.accentColor, shape: BoxShape.circle),
-                          ),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Text(
-                              '待处理 · ${parts.join(' · ')}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                                color: skin.inkColor,
+                    if (parts.isEmpty) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: AppCard(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        radius: 14,
+                        onTap: state.openReceivedOrders,
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(color: skin.accentColor, shape: BoxShape.circle),
+                            ),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                '待处理 · ${parts.join(' · ')}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: skin.inkColor,
+                                ),
                               ),
                             ),
-                          ),
-                          Text(copyFor(context, 'View', '去查看'), style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor)),
-                          const SizedBox(width: 2),
-                          Icon(CupertinoIcons.chevron_right, size: 14, color: skin.mutedInkColor),
-                        ],
+                            Text(copyFor(context, 'View', '去查看'), style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor)),
+                            const SizedBox(width: 2),
+                            Icon(CupertinoIcons.chevron_right, size: 14, color: skin.mutedInkColor),
+                          ],
+                        ),
                       ),
                     );
                   },

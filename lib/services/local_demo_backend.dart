@@ -872,7 +872,15 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }
 
   @override
-  Future<AppUser> signUpWithPassword(String email, String password, {String? displayName}) async {
+  Future<void> sendSignupVerificationCode(String email) async {}
+
+  @override
+  Future<AppUser> signUpWithPassword(
+    String email,
+    String password, {
+    String? displayName,
+    String? verificationCode,
+  }) async {
     _user = AppUser(
       id: _meId,
       email: email,

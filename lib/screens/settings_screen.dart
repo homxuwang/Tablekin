@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../config/app_config.dart';
+import '../services/app_logger.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/auth_gate.dart';
@@ -10,8 +11,10 @@ import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/sticker_art.dart';
 import 'auth_screen.dart';
+import 'diagnostic_logs_screen.dart';
 import 'food_memories_screen.dart';
 import 'friends_social_screen.dart';
+import 'notification_settings_screen.dart';
 import 'stats_screen.dart';
 import 'theme_plus_screen.dart';
 
@@ -368,31 +371,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('菜单上新红点提示', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
-                          SizedBox(height: 2),
-                          Text(
-                            '亲友厨房上新时显示小红点',
-                            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    CupertinoSwitch(
-                      value: state.showMenuUpdateBadges,
-                      activeTrackColor: context.skin.switchActiveColor,
-                      inactiveTrackColor: context.skin.switchInactiveColor,
-                      onChanged: (v) => state.setShowMenuUpdateBadges(v),
-                    ),
-                  ],
-                ),
-                const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
                           Text('匿名体验改进统计', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
                           SizedBox(height: 2),
                           Text(
@@ -433,11 +411,173 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
 
+          const SectionHeader(title: '通知与缓存'),
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => pushCupertino(context, const NotificationSettingsScreen()),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: context.skin.surfaceSoftColor,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(CupertinoIcons.bell, size: 17, color: context.skin.inkColor),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('通知与提醒事项', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 2),
+                              Text(
+                                state.notificationPrefs.masterEnabled
+                                    ? '按功能区分 · 已开启 ${state.notificationPrefs.enabledCategoryCount}/5 项提醒'
+                                    : '已静音全部站内通知与角标',
+                                style: TextStyle(fontSize: 12, color: context.skin.secondaryInkColor),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(CupertinoIcons.chevron_right, size: 15, color: context.skin.mutedInkColor),
+                      ],
+                    ),
+                  ),
+                ),
+                const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
+                Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: context.skin.surfaceSoftColor,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(CupertinoIcons.arrow_2_circlepath, size: 17, color: context.skin.inkColor),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('界面智能缓存', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 2),
+                          Text(
+                            state.cacheEnabled
+                                ? '切换页面优先读缓存，操作变更及下次打开自动刷新'
+                                : '已关闭缓存，每次切换页面均实时请求云端',
+                            style: TextStyle(fontSize: 12, color: context.skin.secondaryInkColor),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    CupertinoSwitch(
+                      value: state.cacheEnabled,
+                      activeTrackColor: context.skin.switchActiveColor,
+                      inactiveTrackColor: context.skin.switchInactiveColor,
+                      onChanged: (v) async {
+                        await state.setCacheEnabled(v);
+                        if (context.mounted) {
+                          showAppToast(context, v ? '已开启界面智能缓存' : '已关闭界面缓存，将始终实时加载');
+                        }
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        state.isCloud
+                            ? (state.cachedEntriesCount > 0
+                                ? '已缓存 ${state.cachedEntriesCount} 项页面数据（${(state.cachedApproxBytes / 1024).toStringAsFixed(1)} KB）'
+                                : '暂无云端缓存记录')
+                            : '当前为本地游客体验数据',
+                        style: TextStyle(fontSize: 12, color: context.skin.mutedInkColor),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      minimumSize: const Size(0, 28),
+                      color: context.skin.surfaceSoftColor,
+                      borderRadius: BorderRadius.circular(999),
+                      onPressed: () async {
+                        await state.forceRefresh();
+                        if (context.mounted) showAppToast(context, '已触发云端同步刷新');
+                      },
+                      child: Text(
+                        '立即同步',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: context.skin.inkColor,
+                        ),
+                      ),
+                    ),
+                    if (state.isCloud) ...[
+                      const SizedBox(width: 6),
+                      CupertinoButton(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        minimumSize: const Size(0, 28),
+                        color: context.skin.surfaceSoftColor,
+                        borderRadius: BorderRadius.circular(999),
+                        onPressed: () async {
+                          await state.clearLocalCache();
+                          if (context.mounted) showAppToast(context, '已清理本地页面缓存');
+                        },
+                        child: Text(
+                          '清理缓存',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: context.skin.secondaryInkColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+
           const SectionHeader(title: '关于与隐私'),
           AppCard(
             padding: EdgeInsets.zero,
             child: Column(
               children: [
+                AnimatedBuilder(
+                  animation: AppLogger.instance,
+                  builder: (context, _) {
+                    final logCount = AppLogger.instance.count;
+                    return ListTile(
+                      title: const Text('本地诊断日志', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                      subtitle: Text(
+                        AppLogger.instance.enabled
+                            ? '本机已存 $logCount 条 · 匿名报错上报${AppLogger.instance.autoReportErrors ? '已开启' : '已关闭'}'
+                            : '已关闭诊断日志记录',
+                        style: TextStyle(fontSize: 12, color: context.skin.secondaryInkColor),
+                      ),
+                      trailing: const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
+                      onTap: () => pushCupertino(context, const DiagnosticLogsScreen()),
+                    );
+                  },
+                ),
+                const Divider(indent: 16),
                 ListTile(
                   title: const Text('隐私政策', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
                   trailing: const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),

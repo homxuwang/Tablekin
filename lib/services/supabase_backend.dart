@@ -46,10 +46,14 @@ class SupabaseKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<void> sendSignupVerificationCode(String email) async {}
+
+  @override
   Future<AppUser> signUpWithPassword(
     String email,
     String password, {
     String? displayName,
+    String? verificationCode,
   }) async {
     final res = await client.auth.signUp(
       email: email.trim(),

@@ -311,67 +311,86 @@ class _OrdersScreenState extends State<OrdersScreen> {
               child: RefreshIndicator(
                 color: skin.accentColor,
                 onRefresh: () async {
+                  await state.forceRefresh();
                   await _load();
-                  await state.refreshBadges();
                 },
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 6, 20, 110),
                   children: [
-                    if (_error != null) InfoBanner(message: _error!),
-
-                    // Single-line compact unread notification strip (avoids duplicating order card below)
-                    if (_notices.isNotEmpty) ...[
-                      AppCard(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                        radius: 14,
-                        onTap: () async {
-                          final first = _notices.first;
-                          await state.backend.markNotificationsRead(ids: [first.id]);
-                          await state.refreshBadges();
-                          if (first.orderId != null && context.mounted) {
-                            await pushCupertino(context, OrderDetailScreen(orderId: first.orderId!));
-                          }
-                          _load();
-                        },
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 6,
-                              height: 6,
-                              decoration: BoxDecoration(color: skin.accentColor, shape: BoxShape.circle),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                _notices.length > 1
-                                    ? '${_notices.first.title} 等 ${_notices.length} 条新消息'
-                                    : _notices.first.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: skin.inkColor),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            TactilePress(
-                              semanticLabel: '全部已读',
-                              onTap: () async {
-                                await state.backend.markNotificationsRead();
-                                await state.refreshBadges();
-                                await _load();
-                              },
-                              child: Text(
-                                '全部已读',
-                                style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor),
-                              ),
-                            ),
-                          ],
-                        ),
+                    if (_error != null)
+                      InfoBanner(
+                        message: _error!,
+                        actionLabel: copyFor(context, 'Retry', '重试'),
+                        onTap: _load,
                       ),
-                      const SizedBox(height: 12),
-                    ],
+
+                    // Single-line compact unread notification strip (filtered by reminder preferences)
+                    Builder(
+                      builder: (_) {
+                        final visibleNotices = _notices
+                            .where(state.notificationPrefs.allowsNotification)
+                            .toList();
+                        if (visibleNotices.isEmpty) return const SizedBox.shrink();
+                        return Column(
+                          children: [
+                            AppCard(
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                              radius: 14,
+                              onTap: () async {
+                                final first = visibleNotices.first;
+                                await state.backend.markNotificationsRead(ids: [first.id]);
+                                await state.refreshBadges();
+                                if (first.orderId != null && context.mounted) {
+                                  await pushCupertino(context, OrderDetailScreen(orderId: first.orderId!));
+                                }
+                                _load();
+                              },
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(color: skin.accentColor, shape: BoxShape.circle),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      visibleNotices.length > 1
+                                          ? '${visibleNotices.first.title} 等 ${visibleNotices.length} 条新消息'
+                                          : visibleNotices.first.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: skin.inkColor),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  TactilePress(
+                                    semanticLabel: '全部已读',
+                                    onTap: () async {
+                                      await state.backend.markNotificationsRead(
+                                        ids: visibleNotices.map((n) => n.id).toList(),
+                                      );
+                                      await state.refreshBadges();
+                                      await _load();
+                                    },
+                                    child: Text(
+                                      '全部已读',
+                                      style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                        );
+                      },
+                    ),
 
                     // Restrained shortage alerts card
-                    if (_segment == 'received' && _alerts.isNotEmpty) ...[
+                    if (_segment == 'received' &&
+                        _alerts.isNotEmpty &&
+                        state.notificationPrefs.effectiveInventoryAlerts) ...[
                       AppCard(
                         color: AppColors.accentSoft,
                         border: Border.all(color: AppColors.accentBorder, width: 0.8),

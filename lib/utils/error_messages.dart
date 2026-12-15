@@ -55,6 +55,12 @@ const Map<String, String> _rpcErrors = {
   'link_code_invalid': '账号绑定码无效或已过期',
   'provider_already_bound': '目标账号已绑定过同类登录方式',
   'email_invalid': '请输入有效的邮箱地址',
+  'email_code_required': '请先获取并输入 6 位邮箱验证码',
+  'email_code_invalid': '验证码不正确，请核对后重试',
+  'email_code_expired': '验证码已过期，请重新获取',
+  'email_code_cooldown': '发送过于频繁，请 60 秒后再试',
+  'email_code_too_many_attempts': '验证码错误次数过多，请重新获取',
+  'email_send_failed': '验证码邮件发送失败，请检查邮箱地址后重试',
   'password_too_short': '密码长度至少为 6 位',
   'email_already_registered': '该邮箱已注册，请直接登录',
   'invalid_credentials': '邮箱或密码不正确',
@@ -115,6 +121,21 @@ String friendlyError(Object error) {
   if (error is TimeoutException) return '网络请求超时，请检查连接后重试';
   final raw = error.toString().replaceFirst(RegExp(r'^Exception:\s*'), '').trim();
   final firstLine = raw.split('\n').first.trim();
+
+  if (error is ParallelWaitError ||
+      raw.contains('TimeoutException') ||
+      firstLine.contains('TimeoutException')) {
+    return '网络请求超时，请检查连接后重试';
+  }
+  if (raw.contains('SocketException') ||
+      raw.contains('Failed host lookup') ||
+      raw.contains('HandshakeException') ||
+      raw.contains('ClientException') ||
+      raw.contains('Connection closed') ||
+      raw.contains('Connection reset')) {
+    return '网络连接不太稳定，请稍后重试';
+  }
+
   final parts = firstLine.split(':');
   final head = parts.first.trim();
 
@@ -135,9 +156,6 @@ String friendlyError(Object error) {
     if (firstLine.contains(entry.key)) {
       return entry.value;
     }
-  }
-  if (firstLine.contains('SocketException') || firstLine.contains('Failed host lookup')) {
-    return '网络连接不可用，请检查网络后重试';
   }
   return firstLine.isEmpty ? '操作失败，请稍后重试' : firstLine;
 }

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui';
 import 'package:app_links/app_links.dart';
 import 'screens/auth_screen.dart';
 import 'screens/join_kitchen_screen.dart';
+import 'services/app_logger.dart';
 import 'utils/invite_links.dart';
 import 'package:material_ui/material_ui.dart';
 import 'screens/root_shell.dart';
@@ -11,6 +13,19 @@ import 'widgets/launch_ritual_overlay.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (details) {
+    AppLogger.instance.error(
+      'ui',
+      'Flutter 未捕获界面异常',
+      error: details.exception,
+      detail: details.context?.toDescription(),
+    );
+    FlutterError.presentError(details);
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    AppLogger.instance.error('runtime', '全局异步异常', error: error);
+    return false;
+  };
   runApp(TablejoApp(invites: AppLinks().uriLinkStream));
 }
 

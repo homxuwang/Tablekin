@@ -51,6 +51,7 @@ test.before(async () => {
     local: true,
     vars: {
       JWT_SECRET: 'test-only-secret-at-least-32-characters-long',
+      REQUIRE_EMAIL_VERIFICATION: 'false',
       ENABLE_PUBLIC_KITCHENS: 'false',
       APPLE_BUNDLE_ID: 'com.tablekin.tablekin',
       GOOGLE_CLIENT_IDS: '',

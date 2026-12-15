@@ -31,6 +31,9 @@
     "WECHAT_APP_ID": "",
     // H5 点餐与邀请链接正式自定义域名
     "PUBLIC_WEB_ORIGIN": "https://tablejo.com",
+    // 自主邮箱注册验证码发件地址与强制校验开关（使用 Cloudflare 原生 Email Sending）
+    "EMAIL_FROM": "noreply@tablejo.com",
+    "REQUIRE_EMAIL_VERIFICATION": "true",
     // 是否已完成 APNs 系统推送配置（未配置时诚实降级为站内通知）
     "APNS_ENABLED": "false",
     // Phase 3 AI 服务配置（AI_API_KEY 必须通过 wrangler secret put AI_API_KEY 托管，严禁写入配置文件）
@@ -52,6 +55,11 @@
     {
       "binding": "IMAGES",
       "bucket_name": "tablekin-images"
+    }
+  ],
+  "send_email": [
+    {
+      "name": "EMAIL"
     }
   ]
 }

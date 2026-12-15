@@ -43,6 +43,7 @@ test.before(async () => {
     persistTo: persistDir,
     vars: {
       JWT_SECRET: 'test-jwt-secret-for-phase8-themes-entitlements',
+      REQUIRE_EMAIL_VERIFICATION: 'false',
       ENABLE_PUBLIC_KITCHENS: 'false',
       AI_DAILY_QUOTA: '50',
       ALLOW_SANDBOX_BILLING: 'true',

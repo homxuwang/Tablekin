@@ -603,6 +603,7 @@ app.get('/config', (c) =>
     enablePublicKitchens: isPublicEnabled(c.env),
     apnsEnabled: isApnsEnabled(c.env),
     wechatAuthEnabled: Boolean(c.env.WECHAT_APP_ID && c.env.WECHAT_APP_SECRET),
+    requireEmailVerification: String(c.env.REQUIRE_EMAIL_VERIFICATION ?? 'false') === 'true',
     notificationMode: isApnsEnabled(c.env) ? 'apns_and_in_app' : 'in_app_polling_fallback',
   }),
 );
@@ -636,6 +637,106 @@ app.get('/.well-known/apple-app-site-association', (c) => {
       'cache-control': 'public, max-age=3600',
     },
   );
+});
+
+const ALLOWED_DIAG_LEVELS = new Set(['error', 'warn']);
+const ALLOWED_DIAG_CATEGORIES = new Set(['ui', 'runtime', 'network', 'cache', 'auth', 'app']);
+const ALLOWED_DIAG_PLATFORMS = new Set(['ios', 'android', 'macos', 'web', 'unknown']);
+const ALLOWED_DIAG_MODES = new Set(['cloud', 'guest', 'demo', 'unknown']);
+
+function sanitizeDiagnosticText(raw: unknown, maxLen: number): string {
+  let out = String(raw ?? '').trim();
+  if (!out) return '';
+  out = out
+    .replace(/Bearer\s+[A-Za-z0-9\-_.=]+/gi, 'Bearer [REDACTED]')
+    .replace(/eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/g, '[JWT_REDACTED]')
+    .replace(/("(?:password|token|idToken|identityToken|secret|authorization)"\s*:\s*")([^"]*)(")/gi, '$1[REDACTED]$3')
+    .replace(/([?&](?:token|sig|signature|key)=)([^&\s]+)/gi, '$1[REDACTED]')
+    .replace(/\b([A-Za-z0-9._%+-]{1,64})@([A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/g, (_m, local: string) => {
+      const prefix = local ? local.slice(0, 1) : '*';
+      return `${prefix}***@***`;
+    });
+  return out.length > maxLen ? `${out.slice(0, maxLen)}…` : out;
+}
+
+// Anonymous, privacy-redacted client crash & error reporting (unlinked to user identity, 30-day retention)
+app.post('/diagnostics/errors', async (c) => {
+  const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+  const allowed = await checkRateLimit(c.env.DB, `diag:${ip}`, 25, 600);
+  if (!allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const body = await c.req.json<{
+    level?: string;
+    category?: string;
+    message?: string;
+    detail?: string;
+    platform?: string;
+    appVersion?: string;
+    mode?: string;
+    entries?: {
+      level?: string;
+      category?: string;
+      message?: string;
+      detail?: string;
+      platform?: string;
+      appVersion?: string;
+      mode?: string;
+    }[];
+  }>().catch(() => null);
+
+  if (!body || typeof body !== 'object') {
+    return c.json({ error: 'invalid_payload' }, 400);
+  }
+
+  const rawList = Array.isArray(body.entries) && body.entries.length > 0
+    ? body.entries.slice(0, 10)
+    : [body];
+
+  const now = nowIso();
+  const cutoff = new Date(Date.now() - 30 * 86400 * 1000).toISOString();
+  const stmts: D1PreparedStatement[] = [];
+  let accepted = 0;
+
+  for (const item of rawList) {
+    const level = String(item.level ?? '').trim().toLowerCase();
+    if (!ALLOWED_DIAG_LEVELS.has(level)) {
+      if (rawList.length === 1) {
+        return c.json({ error: 'invalid_diagnostic_level' }, 400);
+      }
+      continue;
+    }
+    const rawCat = String(item.category ?? 'app').trim().toLowerCase();
+    const category = ALLOWED_DIAG_CATEGORIES.has(rawCat) ? rawCat : 'app';
+    const message = sanitizeDiagnosticText(item.message, 280);
+    if (!message) {
+      if (rawList.length === 1) {
+        return c.json({ error: 'diagnostic_message_required' }, 400);
+      }
+      continue;
+    }
+    const detail = sanitizeDiagnosticText(item.detail, 380);
+    const rawPlat = String(item.platform ?? body.platform ?? 'unknown').trim().toLowerCase();
+    const platform = ALLOWED_DIAG_PLATFORMS.has(rawPlat) ? rawPlat : 'unknown';
+    const appVersion = String(item.appVersion ?? body.appVersion ?? '').trim().slice(0, 24);
+    const rawMode = String(item.mode ?? body.mode ?? 'unknown').trim().toLowerCase();
+    const mode = ALLOWED_DIAG_MODES.has(rawMode) ? rawMode : 'unknown';
+
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO client_error_logs (level, category, message, detail, platform, app_version, mode, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(level, category, message, detail, platform, appVersion, mode, now),
+    );
+    accepted += 1;
+  }
+
+  if (stmts.length > 0) {
+    stmts.push(
+      c.env.DB.prepare(`DELETE FROM client_error_logs WHERE created_at < ?`).bind(cutoff),
+    );
+    await c.env.DB.batch(stmts);
+  }
+  return c.json({ ok: true, accepted }, 201);
 });
 
 // Public R2 image delivery (UUID keys are unguessable; cached at edge)
@@ -1001,11 +1102,128 @@ app.post('/h5/api/orders/:id/cancel', async (c) => {
 
 // ---------- Auth Endpoints ----------
 
+const EMAIL_FORMAT_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function generateEmailOtpCode(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  return String(buf[0] % 1000000).padStart(6, '0');
+}
+
+async function hashEmailOtpCode(email: string, purpose: string, code: string, secret: string): Promise<string> {
+  const data = new TextEncoder().encode(`${email}:${purpose}:${code}:${secret}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function buildVerificationEmailHtml(code: string): string {
+  return `<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:24px;background:#FAF9F6;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Helvetica Neue',sans-serif;color:#141413;">
+  <div style="max-width:460px;margin:0 auto;background:#FFFFFF;border:1px solid #E8E5DF;border-radius:18px;padding:28px 24px;">
+    <div style="font-size:13px;font-weight:700;color:#D9532F;letter-spacing:0.5px;">一桌人 · Tablejo</div>
+    <h1 style="margin:10px 0 8px;font-size:20px;line-height:1.35;">你的注册验证码</h1>
+    <p style="margin:0 0 20px;font-size:14px;color:#57534E;line-height:1.6;">请在 App 中输入以下 6 位验证码完成账号注册，验证码 <strong>10 分钟内有效</strong>：</p>
+    <div style="background:#FAF9F6;border:1px solid #E8E5DF;border-radius:14px;padding:18px;text-align:center;font-size:32px;font-weight:800;letter-spacing:8px;color:#141413;">${code}</div>
+    <p style="margin:20px 0 0;font-size:12.5px;color:#716B63;line-height:1.6;">如果这不是你的操作，请直接忽略此邮件。<br/>Your Tablejo signup verification code is <strong>${code}</strong> (valid for 10 minutes).</p>
+  </div>
+</body>
+</html>`;
+}
+
+app.post('/auth/signup/code', async (c) => {
+  const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+  const allowed = await checkRateLimit(c.env.DB, `email_code:${ip}`, 10, 600);
+  if (!allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const body = await c.req.json<{ email?: string }>().catch(() => ({} as { email?: string }));
+  const email = (body.email ?? '').trim().toLowerCase();
+  if (!email || !EMAIL_FORMAT_RE.test(email)) {
+    return c.json({ error: 'email_invalid' }, 400);
+  }
+
+  const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?')
+    .bind(email)
+    .first();
+  if (existing) return c.json({ error: 'email_already_registered' }, 409);
+
+  const latest = await c.env.DB.prepare(
+    `SELECT created_at FROM email_verification_codes
+     WHERE email = ? AND purpose = 'signup'
+     ORDER BY id DESC LIMIT 1`,
+  )
+    .bind(email)
+    .first<{ created_at: string }>();
+
+  const nowMs = Date.now();
+  if (latest?.created_at) {
+    const elapsedSec = (nowMs - Date.parse(latest.created_at)) / 1000;
+    if (Number.isFinite(elapsedSec) && elapsedSec < 60) {
+      return c.json(
+        { error: 'email_code_cooldown', retryAfterSeconds: Math.ceil(60 - elapsedSec) },
+        429,
+      );
+    }
+  }
+
+  const code = generateEmailOtpCode();
+  const codeHash = await hashEmailOtpCode(email, 'signup', code, c.env.JWT_SECRET);
+  const now = nowIso();
+  const expiresAt = new Date(nowMs + 10 * 60 * 1000).toISOString();
+  const pruneCutoff = new Date(nowMs - 24 * 3600 * 1000).toISOString();
+
+  const inserted = await c.env.DB.prepare(
+    `INSERT INTO email_verification_codes (email, purpose, code_hash, attempts, expires_at, created_at)
+     VALUES (?, 'signup', ?, 0, ?, ?)`,
+  )
+    .bind(email, codeHash, expiresAt, now)
+    .run();
+
+  const insertedId = inserted.meta.last_row_id;
+
+  const fromEmail = (c.env.EMAIL_FROM || 'noreply@tablejo.com').trim();
+  try {
+    if (!c.env.EMAIL) {
+      throw new Error('email_binding_missing');
+    }
+    await c.env.EMAIL.send({
+      from: { email: fromEmail, name: '一桌人 Tablejo' },
+      to: email,
+      subject: `【一桌人 Tablejo】你的注册验证码：${code}`,
+      text: `一桌人 Tablejo 注册验证码：${code}（10 分钟内有效）。如非本人操作请忽略。\nYour Tablejo signup verification code is ${code} (valid for 10 minutes).`,
+      html: buildVerificationEmailHtml(code),
+    });
+  } catch (err) {
+    // Roll back stored code so user is not locked in a 60s cooldown on delivery failure.
+    if (insertedId) {
+      await c.env.DB.prepare('DELETE FROM email_verification_codes WHERE id = ?').bind(insertedId).run();
+    }
+    console.error('email_send_failed', err);
+    return c.json({ error: 'email_send_failed' }, 502);
+  }
+
+  await c.env.DB.prepare('DELETE FROM email_verification_codes WHERE created_at < ?').bind(pruneCutoff).run();
+
+  const exposeTestCode = (c.env as unknown as Record<string, string | undefined>).EXPOSE_TEST_EMAIL_CODE === 'true';
+  return c.json({
+    ok: true,
+    expiresInSeconds: 600,
+    cooldownSeconds: 60,
+    ...(exposeTestCode ? { testCode: code } : {}),
+  });
+});
+
 app.post('/auth/signup', async (c) => {
-  const body = await c.req.json<{ email?: string; password?: string; displayName?: string }>();
+  const body = await c.req.json<{
+    email?: string;
+    password?: string;
+    displayName?: string;
+    verificationCode?: string;
+  }>();
   const email = (body.email ?? '').trim().toLowerCase();
   const password = body.password ?? '';
-  if (!email || !email.includes('@')) return c.json({ error: 'email_invalid' }, 400);
+  if (!email || !EMAIL_FORMAT_RE.test(email)) return c.json({ error: 'email_invalid' }, 400);
   if (password.length < 6) return c.json({ error: 'password_too_short' }, 400);
 
   const existing = await c.env.DB.prepare('SELECT id FROM users WHERE email = ?')
@@ -1013,13 +1231,59 @@ app.post('/auth/signup', async (c) => {
     .first();
   if (existing) return c.json({ error: 'email_already_registered' }, 409);
 
+  const requireVerif = String(c.env.REQUIRE_EMAIL_VERIFICATION ?? 'false') === 'true';
+  let consumedCodeId: number | null = null;
+  if (requireVerif) {
+    const code = (body.verificationCode ?? '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      return c.json({ error: 'email_code_required' }, 400);
+    }
+    const row = await c.env.DB.prepare(
+      `SELECT id, code_hash, attempts, expires_at FROM email_verification_codes
+       WHERE email = ? AND purpose = 'signup' AND consumed_at IS NULL
+       ORDER BY id DESC LIMIT 1`,
+    )
+      .bind(email)
+      .first<{ id: number; code_hash: string; attempts: number; expires_at: string }>();
+
+    if (!row || Date.parse(row.expires_at) <= Date.now()) {
+      return c.json({ error: 'email_code_expired' }, 400);
+    }
+    if (Number(row.attempts) >= 5) {
+      return c.json({ error: 'email_code_too_many_attempts' }, 429);
+    }
+    const expectedHash = await hashEmailOtpCode(email, 'signup', code, c.env.JWT_SECRET);
+    if (expectedHash !== row.code_hash) {
+      await c.env.DB.prepare(
+        'UPDATE email_verification_codes SET attempts = attempts + 1 WHERE id = ?',
+      )
+        .bind(row.id)
+        .run();
+      return c.json({ error: 'email_code_invalid' }, 400);
+    }
+    consumedCodeId = row.id;
+  }
+
   const id = crypto.randomUUID();
   const displayName = (body.displayName ?? '').trim() || email.split('@')[0];
   const passwordHash = await hashPassword(password);
+  const now = nowIso();
+
+  if (consumedCodeId != null) {
+    const consumeRes = await c.env.DB.prepare(
+      'UPDATE email_verification_codes SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL',
+    )
+      .bind(now, consumedCodeId)
+      .run();
+    if ((consumeRes.meta.changes ?? 0) === 0) {
+      return c.json({ error: 'email_code_expired' }, 400);
+    }
+  }
+
   await c.env.DB.prepare(
     'INSERT INTO users (id, email, password_hash, display_name, is_guest, created_at) VALUES (?, ?, ?, ?, 0, ?)',
   )
-    .bind(id, email, passwordHash, displayName, nowIso())
+    .bind(id, email, passwordHash, displayName, now)
     .run();
 
   return c.json(await issueAuthResponse(c.env, { id, email, display_name: displayName }), 201);

@@ -1,6 +1,8 @@
+import 'dart:async';
 import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -28,11 +30,15 @@ class _AuthScreenState extends State<AuthScreen> {
   static bool _googleInitialized = false;
 
   final _emailCtrl = TextEditingController();
+  final _codeCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
 
   bool _isSignUp = false;
   bool _busy = false;
+  bool _sendingCode = false;
+  int _cooldownSeconds = 0;
+  Timer? _cooldownTimer;
   bool _appleAvailable = false;
   String? _error;
 
@@ -51,17 +57,70 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _emailCtrl.dispose();
+    _codeCtrl.dispose();
     _passwordCtrl.dispose();
     _nameCtrl.dispose();
     super.dispose();
   }
 
+  void _startCooldown([int seconds = 60]) {
+    _cooldownTimer?.cancel();
+    setState(() => _cooldownSeconds = seconds);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_cooldownSeconds <= 1) {
+        timer.cancel();
+        setState(() => _cooldownSeconds = 0);
+      } else {
+        setState(() => _cooldownSeconds -= 1);
+      }
+    });
+  }
+
+  Future<void> _sendVerificationCode() async {
+    if (_sendingCode || _cooldownSeconds > 0 || _busy) return;
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
+      setState(() => _error = copyFor(context, 'Enter a valid email address', '请输入有效的邮箱地址'));
+      return;
+    }
+    setState(() {
+      _sendingCode = true;
+      _error = null;
+    });
+    try {
+      final state = AppStateScope.read(context);
+      await state.sendSignupCode(email);
+      if (!mounted) return;
+      _startCooldown(60);
+      showAppToast(
+        context,
+        state.hasCloudEndpoint || state.isCloud
+            ? copyFor(context, 'Verification code sent. Check your inbox.', '验证码已发送至邮箱，10 分钟内有效')
+            : copyFor(context, 'Local demo code: 123456', '本地演示模式可直接输入任意 6 位验证码'),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyError(e));
+    } finally {
+      if (mounted) setState(() => _sendingCode = false);
+    }
+  }
+
   Future<void> _submitEmail() async {
     final email = _emailCtrl.text.trim();
     final pwd = _passwordCtrl.text;
+    final code = _codeCtrl.text.trim();
     if (email.isEmpty || !email.contains('@')) {
       setState(() => _error = copyFor(context, 'Enter a valid email address', '请输入有效的邮箱地址'));
+      return;
+    }
+    if (_isSignUp && !RegExp(r'^\d{6}$').hasMatch(code)) {
+      setState(() => _error = copyFor(context, 'Enter the 6-digit email code', '请先获取并输入 6 位邮箱验证码'));
       return;
     }
     if (pwd.length < 6) {
@@ -76,7 +135,12 @@ class _AuthScreenState extends State<AuthScreen> {
     try {
       final state = AppStateScope.read(context);
       if (_isSignUp) {
-        await state.signUp(email, pwd, displayName: _nameCtrl.text.trim());
+        await state.signUp(
+          email,
+          pwd,
+          displayName: _nameCtrl.text.trim(),
+          verificationCode: code,
+        );
       } else {
         await state.signIn(email, pwd);
       }
@@ -322,6 +386,54 @@ class _AuthScreenState extends State<AuthScreen> {
                       hintText: 'you@example.com',
                     ),
                   ),
+                  if (_isSignUp) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _codeCtrl,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            autofillHints: const [AutofillHints.oneTimeCode],
+                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                            decoration: InputDecoration(
+                              labelText: copyFor(context, 'Verification code', '邮箱验证码'),
+                              hintText: copyFor(context, '6-digit code', '6 位数字验证码'),
+                              counterText: '',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          height: 48,
+                          child: CupertinoButton(
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            color: context.skin.surfaceSoftColor,
+                            borderRadius: BorderRadius.circular(12),
+                            onPressed: (_sendingCode || _cooldownSeconds > 0 || _busy)
+                                ? null
+                                : _sendVerificationCode,
+                            child: _sendingCode
+                                ? CupertinoActivityIndicator(radius: 8, color: context.skin.inkColor)
+                                : Text(
+                                    _cooldownSeconds > 0
+                                        ? copyFor(context, '${_cooldownSeconds}s', '${_cooldownSeconds}s 后重发')
+                                        : copyFor(context, 'Send code', '获取验证码'),
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: _cooldownSeconds > 0
+                                          ? context.skin.mutedInkColor
+                                          : context.skin.inkColor,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   TextField(
                     controller: _passwordCtrl,

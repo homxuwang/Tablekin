@@ -74,11 +74,37 @@ class _HomeScreenState extends State<HomeScreen> {
     });
     try {
       final backend = state.backend;
-      final (myKitchens, visitBundle) = await (
-        backend.fetchMyKitchens(), backend.fetchVisitKitchens(),
-      ).wait;
-      final ownedIds = myKitchens.where((k) => k.isOwner).map((k) => k.id).toSet();
-      final myIds = myKitchens.map((k) => k.id).toSet();
+      VisitKitchensBundle? visitBundle;
+      List<Kitchen>? myKitchens;
+      Object? primaryError;
+      await Future.wait<void>([
+        () async {
+          try {
+            visitBundle = await backend.fetchVisitKitchens();
+          } catch (e) {
+            primaryError ??= e;
+          }
+        }(),
+        () async {
+          try {
+            myKitchens = await backend.fetchMyKitchens();
+          } catch (e) {
+            primaryError ??= e;
+          }
+        }(),
+      ]);
+      if (visitBundle == null && myKitchens == null) {
+        throw primaryError ?? Exception('network_timeout');
+      }
+      final resolvedMyKitchens = myKitchens ?? visitBundle?.myKitchens ?? const <Kitchen>[];
+      final resolvedVisit = visitBundle ??
+          VisitKitchensBundle(
+            friendKitchens: const [],
+            joinedKitchens: const [],
+            myKitchens: resolvedMyKitchens,
+          );
+      final ownedIds = resolvedMyKitchens.where((k) => k.isOwner).map((k) => k.id).toSet();
+      final myIds = resolvedMyKitchens.map((k) => k.id).toSet();
 
       late final List<Kitchen> displayList;
       if (AppConfig.enablePublicKitchens) {
@@ -87,12 +113,12 @@ class _HomeScreenState extends State<HomeScreen> {
         displayList = others.isNotEmpty ? others : allPublic;
       } else {
         final socialFirst = <Kitchen>[
-          ...visitBundle.friendKitchens,
-          ...visitBundle.joinedKitchens,
+          ...resolvedVisit.friendKitchens,
+          ...resolvedVisit.joinedKitchens,
         ];
         displayList = socialFirst.isNotEmpty
             ? {for (final kitchen in socialFirst) kitchen.id: kitchen}.values.toList()
-            : visitBundle.myKitchens;
+            : resolvedVisit.myKitchens;
       }
 
       List<SocialFeedEvent> feed = const [];
@@ -108,10 +134,13 @@ class _HomeScreenState extends State<HomeScreen> {
         activeEvents = evs.where((e) => e.isOpenForVoting || e.isConfirmed).toList();
       } catch (_) {}
 
-      final counts = await backend.countPublicDishes({
-        ...displayList.map((k) => k.id),
-        ...ownedIds,
-      }.toList());
+      Map<int, int> counts = _dishCounts;
+      try {
+        counts = await backend.countPublicDishes({
+          ...displayList.map((k) => k.id),
+          ...ownedIds,
+        }.toList());
+      } catch (_) {}
       var hasHostedGuest = _hasHostedGuest;
       if (!state.onboardingDismissed && ownedIds.isNotEmpty && !hasHostedGuest) {
         try {
@@ -121,20 +150,29 @@ class _HomeScreenState extends State<HomeScreen> {
           // An optional checklist must not block menu browsing.
         }
       }
-      final myOrders = await backend.fetchMyOrders();
+      List<KitchenOrder> myOrders = const [];
+      try {
+        myOrders = await backend.fetchMyOrders();
+      } catch (_) {}
       final ongoing = myOrders.where((o) => o.isOngoing).toList();
 
       final dishMap = <int, List<Dish>>{};
       for (var start = 0; start < displayList.length; start += 4) {
         if (!mounted || version != _loadVersion) return;
         await Future.wait(displayList.skip(start).take(4).map((k) async {
-          dishMap[k.id] = await backend.fetchDishes(k.id, publicOnly: !myIds.contains(k.id));
+          try {
+            dishMap[k.id] = await backend.fetchDishes(k.id, publicOnly: !myIds.contains(k.id));
+          } catch (_) {
+            dishMap[k.id] = _kitchenDishes[k.id] ?? const <Dish>[];
+          }
         }));
       }
 
       Kitchen? last;
       if (state.lastKitchenId != null) {
-        last = await backend.fetchKitchen(state.lastKitchenId!);
+        try {
+          last = await backend.fetchKitchen(state.lastKitchenId!);
+        } catch (_) {}
       }
 
       final coverPaths = <String>[
@@ -142,13 +180,16 @@ class _HomeScreenState extends State<HomeScreen> {
           if (k.coverPath != null && k.coverPath!.isNotEmpty) k.coverPath!,
         if (last?.coverPath != null && last!.coverPath!.isNotEmpty) last.coverPath!,
       ];
-      final signed = coverPaths.isNotEmpty
-          ? await backend.signImageUrls(coverPaths)
-          : <String, String>{};
+      Map<String, String> signed = _coverUrls;
+      if (coverPaths.isNotEmpty) {
+        try {
+          signed = await backend.signImageUrls(coverPaths);
+        } catch (_) {}
+      }
 
       if (!mounted || version != _loadVersion) return;
       setState(() {
-        _allMyKitchens = myKitchens;
+        _allMyKitchens = resolvedMyKitchens;
         _hasHostedGuest = hasHostedGuest;
         _feedEvents = feed.where((e) => e.kind != 'rating').toList();
         _pendingInvitations = pendingInvs;
@@ -190,8 +231,8 @@ class _HomeScreenState extends State<HomeScreen> {
           child: RefreshIndicator(
             color: skin.accentColor,
             onRefresh: () async {
+              await state.forceRefresh();
               await _load();
-              await state.refreshBadges();
             },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 112),
@@ -252,7 +293,8 @@ class _HomeScreenState extends State<HomeScreen> {
                             _load();
                           },
                         ),
-                        if (_pendingInvitations.isNotEmpty)
+                        if (_pendingInvitations.isNotEmpty &&
+                            state.notificationPrefs.effectiveSocialInvites)
                           Positioned(
                             right: 2,
                             top: 2,
@@ -327,7 +369,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     _quickPill(
                       icon: CupertinoIcons.person_3_fill,
                       label: copyFor(context, 'Gatherings', '多人饭局'),
-                      showDot: _activeMealEvents.isNotEmpty,
+                      showDot: _activeMealEvents.isNotEmpty &&
+                          state.notificationPrefs.effectiveMealEventsAndMemories,
                       isDark: isDark,
                       onTap: () async {
                         final ok = await requireCloudAccount(
@@ -370,7 +413,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     if (_pendingInvitations.isNotEmpty) _quickPill(
                       icon: CupertinoIcons.envelope_open,
                       label: copyFor(context, 'Invites', '请客函'),
-                      showDot: _pendingInvitations.isNotEmpty,
+                      showDot: _pendingInvitations.isNotEmpty &&
+                          state.notificationPrefs.effectiveSocialInvites,
                       isDark: isDark,
                       onTap: () async {
                         final ok = await requireCloudAccount(
@@ -407,7 +451,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
               if (_error != null) ...[
                 const SizedBox(height: 14),
-                InfoBanner(message: _error!),
+                InfoBanner(
+                  message: _error!,
+                  actionLabel: copyFor(context, 'Retry', '重试'),
+                  onTap: _load,
+                ),
               ],
 
               // 4. Compact horizontal live status strip (unified monochrome + single accent dot)
