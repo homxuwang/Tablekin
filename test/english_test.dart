@@ -1,14 +1,14 @@
-import 'package:tablekin/screens/meal_events_screen.dart';
+import 'package:tablejo/screens/meal_events_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tablekin/main.dart';
-import 'package:tablekin/screens/auth_screen.dart';
-import 'package:tablekin/screens/kitchen_form_screen.dart';
-import 'package:tablekin/screens/quick_menu_screen.dart';
-import 'package:tablekin/screens/members_screen.dart';
-import 'package:tablekin/state/app_state.dart';
-import 'package:tablekin/theme/app_theme.dart';
+import 'package:tablejo/main.dart';
+import 'package:tablejo/screens/auth_screen.dart';
+import 'package:tablejo/screens/kitchen_form_screen.dart';
+import 'package:tablejo/screens/quick_menu_screen.dart';
+import 'package:tablejo/screens/members_screen.dart';
+import 'package:tablejo/state/app_state.dart';
+import 'package:tablejo/theme/app_theme.dart';
 
 void main() {
   testWidgets(
@@ -32,7 +32,7 @@ void main() {
         expect(tester.takeException(), isNull);
       }
 
-      await tester.pumpWidget(TablekinApp(initialState: state));
+      await tester.pumpWidget(TablejoApp(initialState: state));
       await tester.pumpAndSettle();
       expect(find.text('Orders'), findsWidgets);
       expect(tester.takeException(), isNull);

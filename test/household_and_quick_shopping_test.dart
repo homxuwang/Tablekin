@@ -2,12 +2,12 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tablekin/models/models.dart';
-import 'package:tablekin/screens/members_screen.dart';
-import 'package:tablekin/screens/prep_shopping_screen.dart';
-import 'package:tablekin/state/app_state.dart';
-import 'package:tablekin/theme/app_theme.dart';
-import 'package:tablekin/utils/dietary_rules.dart';
+import 'package:tablejo/models/models.dart';
+import 'package:tablejo/screens/members_screen.dart';
+import 'package:tablejo/screens/prep_shopping_screen.dart';
+import 'package:tablejo/state/app_state.dart';
+import 'package:tablejo/theme/app_theme.dart';
+import 'package:tablejo/utils/dietary_rules.dart';
 
 void main() {
   group('Quick shopping input parser', () {

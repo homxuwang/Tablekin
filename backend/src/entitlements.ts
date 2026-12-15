@@ -101,17 +101,17 @@ export function isPlusTheme(themeId: string): boolean {
 
 export const PLUS_PRODUCTS = [
   {
-    product_id: 'tablekin_plus_monthly',
+    product_id: 'tablejo_plus_monthly',
     plan: 'plus_monthly',
-    name: 'Tablekin Plus 月度会员',
+    name: 'Tablejo Plus 月度会员',
     duration_days: 31,
     display_price_cny: '¥12 / 月',
     badge: '灵活体验',
   },
   {
-    product_id: 'tablekin_plus_yearly',
+    product_id: 'tablejo_plus_yearly',
     plan: 'plus_yearly',
-    name: 'Tablekin Plus 年度会员',
+    name: 'Tablejo Plus 年度会员',
     duration_days: 366,
     display_price_cny: '¥98 / 年',
     badge: '省 32%',

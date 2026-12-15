@@ -72,7 +72,7 @@ class _ThemePlusScreenState extends State<ThemePlusScreen> {
     final preset = KitchenThemePreset.byId(_previewThemeId);
     final unlocked = _bundle.entitlement.isThemeUnlocked(preset.id);
     if (!unlocked) {
-      showAppToast(context, '「${preset.name}」为 Tablekin Plus 主题，请在下方解锁后应用', isError: true);
+      showAppToast(context, '「${preset.name}」为 Tablejo Plus 主题，请在下方解锁后应用', isError: true);
       return;
     }
 
@@ -117,8 +117,8 @@ class _ThemePlusScreenState extends State<ThemePlusScreen> {
         showAppToast(
           context,
           _bundle.billingSandboxEnabled
-              ? '已激活沙盒体验版 Tablekin Plus，6 套小馆主题与 4 倍 AI 配额已解锁！'
-              : 'Tablekin Plus 已激活！',
+              ? '已激活沙盒体验版 Tablejo Plus，6 套小馆主题与 4 倍 AI 配额已解锁！'
+              : 'Tablejo Plus 已激活！',
         );
       }
     } catch (e) {
@@ -135,7 +135,7 @@ class _ThemePlusScreenState extends State<ThemePlusScreen> {
       final ent = await AppStateScope.read(context).backend.restorePurchases();
       await _load();
       if (mounted) {
-        showAppToast(context, ent.isPlus ? '已恢复 Tablekin Plus 权益' : '未查询到有效订阅记录');
+        showAppToast(context, ent.isPlus ? '已恢复 Tablejo Plus 权益' : '未查询到有效订阅记录');
       }
     } catch (e) {
       if (mounted) showAppToast(context, friendlyError(e), isError: true);
@@ -401,15 +401,15 @@ class _ThemePlusScreenState extends State<ThemePlusScreen> {
                 const SizedBox(height: 14),
                 if (_selectedKitchen != null)
                   PrimaryPillButton(
-                    label: unlocked ? '应用「${preset.name}」到 ${_selectedKitchen!.name}' : '解锁 Tablekin Plus 后即可应用',
+                    label: unlocked ? '应用「${preset.name}」到 ${_selectedKitchen!.name}' : '解锁 Tablejo Plus 后即可应用',
                     icon: unlocked ? CupertinoIcons.paintbrush_fill : CupertinoIcons.lock_fill,
                     loading: _busy,
                     onPressed: unlocked ? _applySelectedTheme : null,
                   ),
 
-                // Entitlement / Tablekin Plus Center (hidden in v1 until StoreKit 2 IAP is live)
+                // Entitlement / Tablejo Plus Center (hidden in v1 until StoreKit 2 IAP is live)
                 if (showPlus) ...[
-                  const SectionHeader(title: 'Tablekin Plus 权益说明'),
+                  const SectionHeader(title: 'Tablejo Plus 权益说明'),
                   AppCard(
                     color: context.skin.surfaceColor,
                     child: Column(
@@ -425,7 +425,7 @@ class _ThemePlusScreenState extends State<ThemePlusScreen> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                ent.isPlus ? '当前身份：Tablekin Plus 会员' : '当前身份：免费版（核心功能永久免费）',
+                                ent.isPlus ? '当前身份：Tablejo Plus 会员' : '当前身份：免费版（核心功能永久免费）',
                                 style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,

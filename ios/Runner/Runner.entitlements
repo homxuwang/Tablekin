@@ -4,7 +4,8 @@
 <dict>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>applinks:tablekin-api.tablekin-backend.workers.dev</string>
+		<string>applinks:tablejo.com</string>
+		<string>applinks:www.tablejo.com</string>
 	</array>
 	<key>com.apple.developer.applesignin</key>
 	<array>

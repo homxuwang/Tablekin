@@ -7,9 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import 'kitchen_backend.dart';
 
-/// Cloudflare Workers + D1 + R2 backend implementation for Tablekin.
+/// Cloudflare Workers + D1 + R2 backend implementation for Tablejo.
 class CloudflareKitchenBackend implements KitchenBackend {
-  static const _kTokenKey = 'tablekin_cf_jwt_token_v1';
+  static const _kTokenKey = 'tablejo_cf_jwt_token_v1';
 
   final String baseUrl;
   final http.Client _http;

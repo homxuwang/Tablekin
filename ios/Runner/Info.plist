@@ -9,7 +9,9 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Tablekin</string>
+	<string>Tablejo</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>LSHasLocalizedDisplayName</key>
 	<true/>
 	<key>NSPhotoLibraryUsageDescription</key>
@@ -24,10 +26,10 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.tablekin.invite</string>
+			<string>com.tablejo.invite</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>tablekin</string>
+				<string>tablejo</string>
 			</array>
 		</dict>
 	</array>
@@ -38,7 +40,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>tablekin</string>
+	<string>tablejo</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

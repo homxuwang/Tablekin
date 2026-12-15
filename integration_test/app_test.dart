@@ -5,18 +5,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tablekin/main.dart';
-import 'package:tablekin/screens/dish_form_screen.dart';
-import 'package:tablekin/screens/dishes_manage_screen.dart';
-import 'package:tablekin/screens/ingredients_screen.dart';
-import 'package:tablekin/screens/join_kitchen_screen.dart';
-import 'package:tablekin/screens/kitchen_form_screen.dart';
-import 'package:tablekin/screens/manage_screen.dart';
-import 'package:tablekin/screens/members_screen.dart';
-import 'package:tablekin/screens/menu_screen.dart';
-import 'package:tablekin/screens/settings_screen.dart';
-import 'package:tablekin/screens/stats_screen.dart';
-import 'package:tablekin/state/app_state.dart';
+import 'package:tablejo/main.dart';
+import 'package:tablejo/screens/dish_form_screen.dart';
+import 'package:tablejo/screens/dishes_manage_screen.dart';
+import 'package:tablejo/screens/ingredients_screen.dart';
+import 'package:tablejo/screens/join_kitchen_screen.dart';
+import 'package:tablejo/screens/kitchen_form_screen.dart';
+import 'package:tablejo/screens/manage_screen.dart';
+import 'package:tablejo/screens/members_screen.dart';
+import 'package:tablejo/screens/menu_screen.dart';
+import 'package:tablejo/screens/settings_screen.dart';
+import 'package:tablejo/screens/stats_screen.dart';
+import 'package:tablejo/state/app_state.dart';
 
 /// Valid 8x8 PNG bytes for verifying custom kitchen cover upload & rendering.
 final Uint8List _samplePngBytes = base64Decode(
@@ -64,7 +64,7 @@ void main() {
     final state = AppState();
     await state.init();
 
-    await tester.pumpWidget(TablekinApp(initialState: state));
+    await tester.pumpWidget(TablejoApp(initialState: state));
     await _pumpAndWait(tester, millis: 500);
 
     // ------------------------------------------------------------------

@@ -1,7 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Design tokens for Tablekin 2.0: Warm Swiss Editorial Minimalist iOS aesthetic.
+/// Design tokens for Tablejo 2.0: Warm Swiss Editorial Minimalist iOS aesthetic.
 /// Sunlit warm alabaster canvas, pure white elevated cards, obsidian charcoal ink,
 /// WCAG AA/AAA-verified secondary & muted inks, and a restrained persimmon accent.
 class AppColors {
@@ -64,7 +64,7 @@ class AppColors {
   static const Color mutedBg = Color(0xFFEEECE6);
 }
 
-/// Available global UI skins for Tablekin.
+/// Available global UI skins for Tablejo.
 enum AppSkinId {
   brightMinimal('bright_minimal'),
   handDrawnSticker('hand_drawn_sticker');

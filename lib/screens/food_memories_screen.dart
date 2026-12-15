@@ -1504,7 +1504,7 @@ class _MemoryShareCardSheetState extends State<MemoryShareCardSheet> {
           files: [
             XFile.fromData(
               bytes,
-              name: 'tablekin_memory_${_summary!.year}_${_summary!.month ?? 'annual'}.png',
+              name: 'tablejo_memory_${_summary!.year}_${_summary!.month ?? 'annual'}.png',
               mimeType: 'image/png',
             ),
           ],
@@ -1599,7 +1599,7 @@ class _MemoryShareCardSheetState extends State<MemoryShareCardSheet> {
                               borderRadius: BorderRadius.circular(14),
                             ),
                             child: Text(
-                              'TABLEKIN · ${sum.periodLabel}',
+                              'TABLEJO · ${sum.periodLabel}',
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -1690,7 +1690,7 @@ class _MemoryShareCardSheetState extends State<MemoryShareCardSheet> {
                           ),
                           Spacer(),
                           Text(
-                            '一桌人 · Tablekin',
+                            '一桌人 · Tablejo',
                             style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Color(0xFF3B2A1E)),
                           ),
                         ],

@@ -1,9 +1,9 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tablekin/screens/quick_menu_screen.dart';
-import 'package:tablekin/screens/guest_preview_screen.dart';
-import 'package:tablekin/state/app_state.dart';
+import 'package:tablejo/screens/quick_menu_screen.dart';
+import 'package:tablejo/screens/guest_preview_screen.dart';
+import 'package:tablejo/state/app_state.dart';
 
 void main() {
   test('Paste removes duplicate, blank and previously saved names', () {

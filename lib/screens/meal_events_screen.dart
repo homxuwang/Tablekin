@@ -805,7 +805,7 @@ class _MealEventDetailScreenState extends State<MealEventDetailScreen> {
                 final e = detail.event;
                 final box = anchor.findRenderObject() as RenderBox;
                 final invite = copyFor(context,
-                  'Join me for ${e.title}!\n${e.eventDate} · ${e.eventTime}\nOpen Tablekin → Gatherings → Join. Code: ${e.code}',
+                  'Join me for ${e.title}!\n${e.eventDate} · ${e.eventTime}\nOpen Tablejo → Gatherings → Join. Code: ${e.code}',
                   '邀请你来「${e.title}」！\n${e.eventDate} · ${e.eventTime}\n打开一桌人 → 多人饭局 → 加入，输入饭局码 ${e.code}');
                 try {
                   await SharePlus.instance.share(ShareParams(

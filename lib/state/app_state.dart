@@ -9,16 +9,16 @@ import '../services/local_demo_backend.dart';
 import '../theme/app_theme.dart';
 
 class AppState extends ChangeNotifier {
-  static const _kApiBaseUrl = 'tablekin_cf_api_base_url';
-  static const _kUseCloud = 'tablekin_use_cloud';
-  static const _kDinerName = 'tablekin_diner_name';
-  static const _kLastKitchenId = 'tablekin_last_kitchen_id';
-  static const _kShowUpdateBadges = 'tablekin_show_update_badges';
-  static const _kSeenDishIds = 'tablekin_seen_dish_ids';
-  static const _kThemeMode = 'tablekin_theme_mode';
-  static const _kAppSkin = 'tablekin_app_skin';
-  static const _kOnboardingDismissed = 'tablekin_onboarding_dismissed';
-  static const _kAnalyticsOptIn = 'tablekin_analytics_opt_in';
+  static const _kApiBaseUrl = 'tablejo_cf_api_base_url';
+  static const _kUseCloud = 'tablejo_use_cloud';
+  static const _kDinerName = 'tablejo_diner_name';
+  static const _kLastKitchenId = 'tablejo_last_kitchen_id';
+  static const _kShowUpdateBadges = 'tablejo_show_update_badges';
+  static const _kSeenDishIds = 'tablejo_seen_dish_ids';
+  static const _kThemeMode = 'tablejo_theme_mode';
+  static const _kAppSkin = 'tablejo_app_skin';
+  static const _kOnboardingDismissed = 'tablejo_onboarding_dismissed';
+  static const _kAnalyticsOptIn = 'tablejo_analytics_opt_in';
 
   final LocalDemoKitchenBackend _demoBackend = LocalDemoKitchenBackend();
   KitchenBackend _backend;

@@ -6,13 +6,12 @@ import 'package:flutter/foundation.dart' show kReleaseMode;
 /// - `ENABLE_PUBLIC_KITCHENS=false` (v1 default: friends-only invite sharing)
 /// - `ENABLE_AI_MENU=false` (v1 default: hidden until AI API key & quota are enabled)
 /// - `ENABLE_PLUS_SUBSCRIPTION=false` (v1 default: hidden until StoreKit 2 IAP is live)
-/// - `API_BASE_URL=https://tablekin-api.tablekin-backend.workers.dev`
+/// - `API_BASE_URL=https://tablejo.com`
 /// - `GOOGLE_IOS_CLIENT_ID=...`
 /// - `GOOGLE_SERVER_CLIENT_ID=...`
 class AppConfig {
   /// 已部署的 Cloudflare Workers 生产后端地址（Release 包未显式传入 API_BASE_URL 时自动使用）。
-  static const String productionApiBaseUrl =
-      'https://tablekin-api.tablekin-backend.workers.dev';
+  static const String productionApiBaseUrl = 'https://tablejo.com';
 
   /// 初版关闭公开厨房广场，仅做朋友间凭邀请码共享；后期置为 true 即可无缝放开。
   static const bool enablePublicKitchens = bool.fromEnvironment(

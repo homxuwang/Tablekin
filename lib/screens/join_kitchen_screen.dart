@@ -38,7 +38,7 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
   String _extractInviteCode(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return '';
-    // Support pasting full invite URLs like https://.../invite/CODE, /k/CODE, or tablekin://join?code=CODE
+    // Support pasting full invite URLs like https://.../invite/CODE, /k/CODE, or tablejo://join?code=CODE
     final uri = Uri.tryParse(trimmed);
     if (uri != null && (uri.hasScheme || trimmed.contains('/'))) {
       final qCode = uri.queryParameters['code'];

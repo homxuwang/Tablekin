@@ -4,6 +4,10 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-04-01",
   "compatibility_flags": ["nodejs_compat"],
+  "routes": [
+    { "pattern": "tablejo.com", "custom_domain": true },
+    { "pattern": "www.tablejo.com", "custom_domain": true }
+  ],
   "observability": {
     "enabled": true,
     "logs": {
@@ -18,14 +22,15 @@
   "vars": {
     // 初版关闭公开厨房广场，仅允许亲友凭邀请码共享；后期改为 "true" 即可放开
     "ENABLE_PUBLIC_KITCHENS": "false",
-    // iOS Bundle ID，用于校验 Sign in with Apple 的 audience
-    "APPLE_BUNDLE_ID": "com.tablekin.tablekin",
+    // iOS Bundle ID 与 Apple Developer Team ID（用于校验 Sign in with Apple 与 Universal Links）
+    "APPLE_BUNDLE_ID": "com.tablejo.tablejo",
+    "APPLE_TEAM_ID": "LJAK8B236V",
     // Google Sign-In Client IDs（多个用逗号分隔，iOS / Web Client ID）
     "GOOGLE_CLIENT_IDS": "",
     // 微信小程序 AppID（用于 /auth/wechat；AppSecret 必须通过 wrangler secret put WECHAT_APP_SECRET 配置）
     "WECHAT_APP_ID": "",
-    // 可选：H5 点餐与邀请链接自定义域名（留空则自动使用当前请求 Origin）
-    "PUBLIC_WEB_ORIGIN": "",
+    // H5 点餐与邀请链接正式自定义域名
+    "PUBLIC_WEB_ORIGIN": "https://tablejo.com",
     // 是否已完成 APNs 系统推送配置（未配置时诚实降级为站内通知）
     "APNS_ENABLED": "false",
     // Phase 3 AI 服务配置（AI_API_KEY 必须通过 wrangler secret put AI_API_KEY 托管，严禁写入配置文件）

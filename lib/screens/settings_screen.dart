@@ -277,7 +277,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Divider(indent: 54),
                 _settingsRow(
                   icon: CupertinoIcons.paintbrush,
-                  title: AppConfig.enablePlusSubscription ? '小馆主题与 Tablekin Plus' : '小馆菜单主题',
+                  title: AppConfig.enablePlusSubscription ? '小馆主题与 Tablejo Plus' : '小馆菜单主题',
                   onTap: () => pushCupertino(context, const ThemePlusScreen()),
                 ),
               ],

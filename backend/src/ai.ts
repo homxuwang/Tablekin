@@ -923,7 +923,7 @@ export class OpenAiCompatibleAiProvider
     maxDishes: number;
   }): Promise<AiGenerationResult> {
     const systemPrompt = [
-      '你是「一桌人 Tablekin」私房家庭菜馆的菜单整理助手。',
+      '你是「一桌人 Tablejo」私房家庭菜馆的菜单整理助手。',
       '将用户输入的自然语言菜名/想法整理为结构化 JSON，不要包含 Markdown 解释。',
       '严格返回 JSON 对象格式：{"dishes":[{"name":"菜名","categoryName":"分类名","description":"温暖简短的菜品介绍(15-45字)","recipe":"简明分步做法(1. ...\\n2. ...)","tags":["标签1","标签2"],"suggestedIngredients":[{"name":"食材","amount":200,"unit":"g"}],"isSignature":false,"confidence":0.92}]}',
       `最多返回 ${input.maxDishes} 道菜。优先复用已有分类：${input.existingCategories.join('、') || '招牌硬菜、家常热菜、清爽凉菜、清爽素菜、暖胃汤羹、主食面点、甜品饮品'}。`,
@@ -968,7 +968,7 @@ export class OpenAiCompatibleAiProvider
   }): Promise<AiGenerationResult> {
     const allowedPaths = new Set(input.images.map((i) => i.path));
     const systemPrompt = [
-      '你是「一桌人 Tablekin」私房家庭菜馆的视觉识菜助手。',
+      '你是「一桌人 Tablejo」私房家庭菜馆的视觉识菜助手。',
       `共收到 ${input.images.length} 张菜品图片，按顺序索引为 0 到 ${input.images.length - 1}。`,
       '请为每张图识别对应菜品，严格输出 JSON 对象：{"dishes":[{"imageIndex":0,"name":"菜名","categoryName":"分类","description":"温暖诱人的菜品描述","recipe":"简明家庭做法","tags":["家常"],"suggestedIngredients":[{"name":"主料","amount":200,"unit":"g"}],"isSignature":false,"confidence":0.88}]}',
       `优先复用已有分类：${input.existingCategories.join('、') || '招牌硬菜、家常热菜、清爽凉菜、暖胃汤羹、主食面点、甜品饮品'}。`,
@@ -1042,7 +1042,7 @@ export class OpenAiCompatibleAiProvider
   }): Promise<AiGenerationResult> {
     const allowedPaths = new Set(input.images.map((i) => i.path));
     const systemPrompt = [
-      '你是「一桌人 Tablekin」的菜谱结构化提取助手。',
+      '你是「一桌人 Tablejo」的菜谱结构化提取助手。',
       '从用户提供的菜谱文字或菜谱截图中提取一道或多道菜品，严格输出 JSON 对象：',
       '{"dishes":[{"name":"菜名","categoryName":"分类","description":"简短介绍","recipe":"1. ...\\n2. ...","tags":["标签"],"suggestedIngredients":[{"name":"食材","amount":100,"unit":"g"}],"isSignature":false,"confidence":0.9}]}',
       `优先复用已有分类：${input.existingCategories.join('、') || '招牌硬菜、家常热菜、清爽凉菜、暖胃汤羹、主食面点'}。`,

@@ -114,7 +114,7 @@ test('Phase 8 Theme Engine, server-side Entitlement gating, fail-closed billing,
     token: alice.token,
     body: {
       platform: 'apple_storekit',
-      productId: 'tablekin_plus_yearly',
+      productId: 'tablejo_plus_yearly',
       transactionId: 'tx-forged-123',
       receiptData: 'fake-receipt',
     },
@@ -128,7 +128,7 @@ test('Phase 8 Theme Engine, server-side Entitlement gating, fail-closed billing,
     token: alice.token,
     body: {
       platform: 'sandbox_dev',
-      productId: 'tablekin_plus_yearly',
+      productId: 'tablejo_plus_yearly',
       transactionId: 'sandbox-tx-alice-001',
     },
   });
@@ -142,7 +142,7 @@ test('Phase 8 Theme Engine, server-side Entitlement gating, fail-closed billing,
     token: bob.token,
     body: {
       platform: 'sandbox_dev',
-      productId: 'tablekin_plus_yearly',
+      productId: 'tablejo_plus_yearly',
       transactionId: 'sandbox-tx-alice-001',
     },
   });

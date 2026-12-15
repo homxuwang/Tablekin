@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:tablekin/widgets/rsvp_dialog.dart';
+import 'package:tablejo/widgets/rsvp_dialog.dart';
 
 void main() {
   testWidgets('Respond, trim notes and clear them on decline', (tester) async {

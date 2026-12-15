@@ -1,31 +1,31 @@
-import 'package:tablekin/utils/invite_links.dart';
+import 'package:tablejo/utils/invite_links.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:tablekin/services/cloudflare_backend.dart';
+import 'package:tablejo/services/cloudflare_backend.dart';
 import 'dart:typed_data';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tablekin/config/app_config.dart';
-import 'package:tablekin/main.dart';
-import 'package:tablekin/models/models.dart';
-import 'package:tablekin/screens/ai_menu_wizard_screen.dart';
-import 'package:tablekin/screens/auth_screen.dart';
-import 'package:tablekin/screens/dish_detail_screen.dart';
-import 'package:tablekin/screens/food_memories_screen.dart';
-import 'package:tablekin/screens/friends_social_screen.dart';
-import 'package:tablekin/screens/kitchen_form_screen.dart';
-import 'package:tablekin/screens/meal_events_screen.dart';
-import 'package:tablekin/screens/menu_screen.dart';
-import 'package:tablekin/screens/prep_shopping_screen.dart';
-import 'package:tablekin/screens/theme_plus_screen.dart';
-import 'package:tablekin/screens/wish_pool_screen.dart';
-import 'package:tablekin/services/local_demo_backend.dart';
-import 'package:tablekin/state/app_state.dart';
-import 'package:tablekin/theme/app_theme.dart';
-import 'package:tablekin/utils/availability.dart';
-import 'package:tablekin/utils/meal_time.dart';
+import 'package:tablejo/config/app_config.dart';
+import 'package:tablejo/main.dart';
+import 'package:tablejo/models/models.dart';
+import 'package:tablejo/screens/ai_menu_wizard_screen.dart';
+import 'package:tablejo/screens/auth_screen.dart';
+import 'package:tablejo/screens/dish_detail_screen.dart';
+import 'package:tablejo/screens/food_memories_screen.dart';
+import 'package:tablejo/screens/friends_social_screen.dart';
+import 'package:tablejo/screens/kitchen_form_screen.dart';
+import 'package:tablejo/screens/meal_events_screen.dart';
+import 'package:tablejo/screens/menu_screen.dart';
+import 'package:tablejo/screens/prep_shopping_screen.dart';
+import 'package:tablejo/screens/theme_plus_screen.dart';
+import 'package:tablejo/screens/wish_pool_screen.dart';
+import 'package:tablejo/services/local_demo_backend.dart';
+import 'package:tablejo/state/app_state.dart';
+import 'package:tablejo/theme/app_theme.dart';
+import 'package:tablejo/utils/availability.dart';
+import 'package:tablejo/utils/meal_time.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,14 +36,14 @@ void main() {
   });
 
   test('invite routes validate the host and code', () {
-    expect(inviteCodeFromLink(Uri.parse('tablekin://join?code=abc123')), 'ABC123');
+    expect(inviteCodeFromLink(Uri.parse('tablejo://join?code=abc123')), 'ABC123');
     expect(inviteCodeFromLink(Uri.parse('${AppConfig.productionApiBaseUrl}/invite/aB12')), 'AB12');
     expect(inviteCodeFromLink(Uri.parse('https://example.org/invite/aB12')), isNull);
-    expect(inviteCodeFromLink(Uri.parse('tablekin://join?code=a%2Fb')), isNull);
+    expect(inviteCodeFromLink(Uri.parse('tablejo://join?code=a%2Fb')), isNull);
   });
 
   test('retryable outage keeps session, confirmed expiry clears it', () async {
-    const key = 'tablekin_cf_jwt_token_v1';
+    const key = 'tablejo_cf_jwt_token_v1';
     SharedPreferences.setMockInitialValues({key: 'test-token'});
     var status = 503;
     final backend = CloudflareKitchenBackend('https://example.test', client: MockClient((request) async {
@@ -751,7 +751,7 @@ void main() {
       await expectLater(
         () => backend.verifyPurchaseReceipt(
           platform: 'apple_storekit',
-          productId: 'tablekin_plus_yearly',
+          productId: 'tablejo_plus_yearly',
           transactionId: 'tx-fake',
         ),
         throwsA(predicate((e) => e.toString().contains('billing_provider_not_configured'))),
@@ -760,7 +760,7 @@ void main() {
       // Sandbox verification unlocks all 6 themes & 200 daily AI quota
       final ent = await backend.verifyPurchaseReceipt(
         platform: 'sandbox_dev',
-        productId: 'tablekin_plus_yearly',
+        productId: 'tablejo_plus_yearly',
         transactionId: 'tx-demo-001',
       );
       expect(ent.isPlus, true);
@@ -784,12 +784,12 @@ void main() {
     });
   });
 
-  testWidgets('TablekinApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
+  testWidgets('TablejoApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
     await state.init();
 
-    await tester.pumpWidget(TablekinApp(initialState: state));
+    await tester.pumpWidget(TablejoApp(initialState: state));
     await tester.pumpAndSettle();
 
     expect(find.text('今天想吃点什么'), findsOneWidget);
@@ -843,7 +843,7 @@ void main() {
     await state.init();
 
     await tester.pumpWidget(
-      TablekinApp(initialState: state),
+      TablejoApp(initialState: state),
     );
     await tester.pumpAndSettle();
     expect(find.text('亲友的厨房'), findsOneWidget);
@@ -1097,11 +1097,11 @@ void main() {
     expect(find.text('复古小馆'), findsWidgets);
     expect(find.text('治愈手帐风'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Tablekin Plus 权益说明'),
+      find.text('Tablejo Plus 权益说明'),
       250,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Tablekin Plus 权益说明'), findsOneWidget);
+    expect(find.text('Tablejo Plus 权益说明'), findsOneWidget);
     expect(find.textContaining('永久免费'), findsWidgets);
   });
 
@@ -1153,7 +1153,7 @@ void main() {
     await state.init();
     expect(state.skinId, AppSkinId.brightMinimal);
 
-    await tester.pumpWidget(TablekinApp(initialState: state));
+    await tester.pumpWidget(TablejoApp(initialState: state));
     await tester.pumpAndSettle();
 
     // Switch to Settings tab and tap Hand-Drawn Sticker skin card
@@ -1188,7 +1188,7 @@ void main() {
   testWidgets('v1 App Store defaults hide AI menu and Plus paywall while keeping 3 free themes', (tester) async {
     expect(AppConfig.enableAiMenu, false);
     expect(AppConfig.enablePlusSubscription, false);
-    expect(AppConfig.productionApiBaseUrl, 'https://tablekin-api.tablekin-backend.workers.dev');
+    expect(AppConfig.productionApiBaseUrl, 'https://tablejo.com');
 
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
@@ -1208,7 +1208,7 @@ void main() {
     expect(find.text('小馆菜单主题'), findsOneWidget);
     expect(find.text('复古小馆'), findsWidgets);
     expect(find.text('恢复购买'), findsNothing);
-    expect(find.text('Tablekin Plus 权益说明'), findsNothing);
+    expect(find.text('Tablejo Plus 权益说明'), findsNothing);
     expect(find.text('治愈手帐风'), findsNothing);
 
     // Default KitchenFormScreen shows only 3 free themes without Plus lock icon

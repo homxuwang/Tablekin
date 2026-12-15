@@ -21,7 +21,7 @@ export function renderH5ErrorPage(title: string, message: string, en = false): s
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>${safeTitle} · ${en ? 'Tablekin' : '一桌人 Tablekin'}</title>
+  <title>${safeTitle} · ${en ? 'Tablejo' : '一桌人 Tablejo'}</title>
   <style>
     body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",sans-serif; background:#F7F4EF; color:#1C1917; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; box-sizing:border-box; }
     .card { max-width:380px; width:100%; background:#FFFDF9; border:1px solid #E7E0D5; border-radius:20px; padding:28px 24px; text-align:center; box-shadow:0 8px 28px rgba(45,32,20,.06); }
@@ -32,7 +32,7 @@ export function renderH5ErrorPage(title: string, message: string, en = false): s
 </head>
 <body>
   <div class="card">
-    <div class="brand">${en ? 'TABLEKIN' : '一桌人 · TABLEKIN'}</div>
+    <div class="brand">${en ? 'TABLEJO' : '一桌人 · TABLEJO'}</div>
     <h1>${safeTitle}</h1>
     <p>${safeMsg}</p>
   </div>
@@ -71,9 +71,9 @@ export function renderH5ChefInvitePage(params: {
   <div class="card">
     <div class="tag">${en ? 'Co-host invitation' : '共同主厨邀请'}</div>
     <h1>${safeName}</h1>
-    <p>${en ? 'Open Tablekin, tap Join kitchen and enter the code below to help manage this kitchen.' : '这是共同管理厨房的专属邀请码。请打开「一桌人 Tablekin」App，点击「加入厨房」并输入下方邀请码。'}</p>
+    <p>${en ? 'Open Tablejo, tap Join kitchen and enter the code below to help manage this kitchen.' : '这是共同管理厨房的专属邀请码。请打开「一桌人 Tablejo」App，点击「加入厨房」并输入下方邀请码。'}</p>
     <div class="code" id="code">${safeCode}</div>
-    <a class="btn" href="${safeDeepLink}">${en ? 'Join in Tablekin' : '打开一桌人 App 加入'}</a>
+    <a class="btn" href="${safeDeepLink}">${en ? 'Join in Tablejo' : '打开一桌人 App 加入'}</a>
     <p class="hint">${en ? 'You can also copy the code into the app.' : '也可以直接复制上方邀请码到 App 中输入'}</p>
   </div>
 </body>
@@ -113,7 +113,7 @@ export function renderH5OrderPage(params: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>${safeName} · ${en ? 'Tablekin menu' : '一桌人点菜'}</title>
+  <title>${safeName} · ${en ? 'Tablejo menu' : '一桌人点菜'}</title>
   <style>
     :root { --bg:#F7F4EF; --card:${theme.paper}; --soft:${theme.badgeBg}; --border:#E6DED2; --ink:${theme.ink}; --muted:#78716C; --accent:${theme.accent}; --hero:${theme.headerBg}; --danger:#DC2626; }
     * { box-sizing:border-box; }
@@ -160,7 +160,7 @@ export function renderH5OrderPage(params: {
   <div class="hero">
     ${safeCover ? `<img class="hero-bg" src="${safeCover}" alt="" />` : ''}
     <div class="hero-inner">
-      <div class="badge">${escapeHtml(statusLabel)} · ${en ? 'Tablekin' : '一桌人私房小馆'}</div>
+      <div class="badge">${escapeHtml(statusLabel)} · ${en ? 'Tablejo' : '一桌人私房小馆'}</div>
       <h1>${safeName}</h1>
       ${safeChefBio ? `<p style="font-weight:600;margin-bottom:4px;">${en ? 'Host: ' : '主厨：'}${safeChefBio}</p>` : ''}
       ${safeStory ? `<p>${safeStory}</p>` : safeDesc ? `<p>${safeDesc}</p>` : `<p>${en ? 'Pick your favorites and send them to your host.' : '选好想吃的菜，告诉大厨一声吧。'}</p>`}
@@ -172,7 +172,7 @@ export function renderH5OrderPage(params: {
     ${openStatus === 'closed' ? `<div class="card" style="background:#FBECE3;border-color:#EBC5B0;color:#8A3B12;font-size:13.5px;">${en ? 'The kitchen is closed. Browse now and order when it reopens.' : '小馆目前暂时打烊，可以先逛逛菜单，营业后再来点餐。'}</div>` : ''}
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
       <span style="font-size:13px;color:var(--muted)">${en ? 'No account needed' : '无需注册，直接选菜'}</span>
-      <a class="link-btn" href="tablekin://join?code=${encodeURIComponent(params.inviteCode)}">${en ? 'Open in app' : '在 App 中打开'}</a>
+      <a class="link-btn" href="tablejo://join?code=${encodeURIComponent(params.inviteCode)}">${en ? 'Open in app' : '在 App 中打开'}</a>
     </div>
     <div id="errBox" class="err"></div>
     <div class="tabs" id="catTabs"></div>
@@ -228,8 +228,8 @@ export function renderH5OrderPage(params: {
   <script>
     const INVITE_CODE = ${jsCode};
     const IS_CLOSED = ${jsClosed};
-    const TOKEN_KEY = 'tablekin_h5_token_' + INVITE_CODE;
-    const NAME_KEY = 'tablekin_h5_name';
+    const TOKEN_KEY = 'tablejo_h5_token_' + INVITE_CODE;
+    const NAME_KEY = 'tablejo_h5_name';
     let h5Token = localStorage.getItem(TOKEN_KEY) || '';
     let menuData = { categories: [], dishes: [], availability: {} };
     let activeCat = 0;
@@ -526,7 +526,7 @@ function renderLegalShell(params: {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>${safeTitle} · 一桌人 Tablekin</title>
+  <title>${safeTitle} · 一桌人 Tablejo</title>
   <style>
     :root { color-scheme: light dark; }
     * { box-sizing: border-box; }
@@ -602,7 +602,7 @@ function renderLegalShell(params: {
     </header>
     ${params.bodyHtml}
     <footer class="footer">
-      <span>一桌人 · Tablekin</span>
+      <span>一桌人 · Tablejo</span>
       <a href="${escapeHtml(params.footerLinkHref)}">${escapeHtml(params.footerLinkLabel)}</a>
     </footer>
   </main>
@@ -612,7 +612,7 @@ function renderLegalShell(params: {
 
 export function renderPrivacyPolicyPage(): string {
   return renderLegalShell({
-    badge: '一桌人 Tablekin · 隐私政策',
+    badge: '一桌人 Tablejo · 隐私政策',
     title: '隐私政策（Privacy Policy）',
     subtitle: '生效与更新日期：2026 年 12 月 · 我们仅收集提供私人家庭厨房协作所必需的最少信息，绝不跨应用追踪或出售您的数据。',
     footerLinkHref: '/support',
@@ -639,7 +639,7 @@ export function renderPrivacyPolicyPage(): string {
     <section class="card">
       <h2>3. 数据存储、安全与不追踪承诺</h2>
       <p>我们通过 HTTPS 加密传输您的数据，并使用 Cloudflare D1 与 R2 提供隔离存储；私密图片资源均采用鉴权访问，未经厨房邀请码或成员授权无法访问。</p>
-      <p><strong>零追踪承诺</strong>：Tablekin 不接入第三方广告 SDK，不进行跨应用或跨网站追踪（App Tracking Transparency 追踪为否），绝不向第三方出售您的个人信息。</p>
+      <p><strong>零追踪承诺</strong>：Tablejo 不接入第三方广告 SDK，不进行跨应用或跨网站追踪（App Tracking Transparency 追踪为否），绝不向第三方出售您的个人信息。</p>
     </section>
 
     <section class="card">
@@ -649,14 +649,14 @@ export function renderPrivacyPolicyPage(): string {
 
     <section class="card">
       <h2>5. English Summary</h2>
-      <p>Tablekin collects only the minimum data needed to run your private family &amp; friends kitchen (account email/identifier, nickname, menus, orders, and photos you explicitly upload). We do not track you across apps or websites, do not sell your data, and provide instant permanent in-app account deletion under <strong>Settings → Delete Account</strong>. For questions, visit our <a href="/support">Support Page</a>.</p>
+      <p>Tablejo collects only the minimum data needed to run your private family &amp; friends kitchen (account email/identifier, nickname, menus, orders, and photos you explicitly upload). We do not track you across apps or websites, do not sell your data, and provide instant permanent in-app account deletion under <strong>Settings → Delete Account</strong>. For questions, visit our <a href="/support">Support Page</a>.</p>
     </section>`,
   });
 }
 
 export function renderSupportPage(): string {
   return renderLegalShell({
-    badge: '一桌人 Tablekin · 技术支持',
+    badge: '一桌人 Tablejo · 技术支持',
     title: '技术支持与帮助（Support）',
     subtitle: '为喜欢的人，留一双筷子 · 家人与亲友的私人厨房点菜、备菜与餐桌回忆工具。',
     footerLinkHref: '/privacy',

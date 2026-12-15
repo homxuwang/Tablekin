@@ -113,7 +113,7 @@ class SupabaseKitchenBackend implements KitchenBackend {
   void subscribeLiveUpdates(void Function() onChanged) {
     unsubscribeLiveUpdates();
     _channel = client
-        .channel('tablekin-live')
+        .channel('tablejo-live')
         .onPostgresChanges(
           event: PostgresChangeEvent.all,
           schema: 'public',

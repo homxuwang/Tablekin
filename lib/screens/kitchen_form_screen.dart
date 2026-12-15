@@ -532,7 +532,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                             if (unlocked) {
                               setState(() => _themeId = preset.id);
                             } else {
-                              showAppToast(context, '「${preset.name}」为 Tablekin Plus 主题，可前往预览或解锁');
+                              showAppToast(context, '「${preset.name}」为 Tablejo Plus 主题，可前往预览或解锁');
                               _openThemePlus();
                             }
                           },

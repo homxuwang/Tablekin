@@ -103,7 +103,7 @@ class _ShareCardSheetState extends State<_ShareCardSheet> {
           files: [
             XFile.fromData(
               bytes,
-              name: 'tablekin_${widget.kitchen.id}_${_type.name}.png',
+              name: 'tablejo_${widget.kitchen.id}_${_type.name}.png',
               mimeType: 'image/png',
             ),
           ],
@@ -383,7 +383,7 @@ class _ShareCardSheetState extends State<_ShareCardSheet> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '一桌人 · TABLEKIN',
+                    '一桌人 · TABLEJO',
                     style: TextStyle(
                       fontSize: 10.5,
                       fontWeight: FontWeight.w700,

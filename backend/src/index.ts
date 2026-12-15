@@ -700,7 +700,7 @@ async function handleInviteLanding(c: {
         english,
         kitchenName: kitchen.name,
         inviteCode: resolved.invite.code,
-        deepLink: `tablekin://join?code=${encodeURIComponent(resolved.invite.code)}`,
+        deepLink: `tablejo://join?code=${encodeURIComponent(resolved.invite.code)}`,
       }),
     );
   }

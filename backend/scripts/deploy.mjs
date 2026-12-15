@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 
 const backend = fileURLToPath(new URL('../', import.meta.url));
 const wrangler = resolve(backend, 'node_modules/wrangler/bin/wrangler.js');
-const defaultOrigin = 'https://tablekin-api.tablekin-backend.workers.dev';
+const defaultOrigin = 'https://tablejo.com';
 
 function run(args, json = false) {
   const result = execFileSync(process.execPath, [wrangler, ...args], {
@@ -61,7 +61,7 @@ export async function publish({ cli = run, verify = smoke, env = process.env, lo
   cli(['d1', 'execute', 'DB', '--remote', '--command',
     'SELECT client_request_id, transition, inventory FROM orders, transaction_guards LIMIT 0']);
   log(`D1 结构已验证。正在发布 tablekin-api，版本 ${release}`);
-  cli(['deploy', '--keep-vars', '--var', `TABLEKIN_RELEASE:${release}`, '--message', `Tablekin ${release}`]);
+  cli(['deploy', '--keep-vars', '--var', `TABLEKIN_RELEASE:${release}`, '--message', `Tablejo ${release}`]);
   log('Worker 已发布，正在验证线上版本与接口。检查失败时请核对线上状态，不会自动回滚数据库。');
   await verify(url.origin, release);
   log(`发布验证通过 ${release}  ${url.origin}/health`);

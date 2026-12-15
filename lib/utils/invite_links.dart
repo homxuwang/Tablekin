@@ -2,10 +2,12 @@ import '../config/app_config.dart';
 
 String? inviteCodeFromLink(Uri uri) {
   String? code;
-  if (uri.scheme == 'tablekin' && uri.host == 'join' && uri.path.isEmpty) {
+  final prodHost = Uri.parse(AppConfig.productionApiBaseUrl).host;
+  final allowedHosts = <String>{prodHost, 'www.$prodHost'};
+  if (uri.scheme == 'tablejo' && uri.host == 'join' && uri.path.isEmpty) {
     code = uri.queryParameters['code'];
   } else if (uri.scheme == 'https' &&
-      uri.host == Uri.parse(AppConfig.productionApiBaseUrl).host &&
+      allowedHosts.contains(uri.host) &&
       uri.pathSegments.length == 2 &&
       const {'invite', 'k'}.contains(uri.pathSegments.first)) {
     code = uri.pathSegments.last;

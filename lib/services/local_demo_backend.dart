@@ -15,7 +15,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
 
   AppUser _user = const AppUser(
     id: _meId,
-    email: 'demo@tablekin.app',
+    email: 'demo@tablejo.com',
     displayName: '我',
   );
 
@@ -62,17 +62,17 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   };
   static const List<PlusProduct> _kDemoProducts = [
     PlusProduct(
-      productId: 'tablekin_plus_monthly',
+      productId: 'tablejo_plus_monthly',
       plan: 'plus_monthly',
-      name: 'Tablekin Plus 月度会员',
+      name: 'Tablejo Plus 月度会员',
       durationDays: 31,
       displayPriceCny: '¥12 / 月',
       badge: '灵活体验',
     ),
     PlusProduct(
-      productId: 'tablekin_plus_yearly',
+      productId: 'tablejo_plus_yearly',
       plan: 'plus_yearly',
-      name: 'Tablekin Plus 年度会员',
+      name: 'Tablejo Plus 年度会员',
       durationDays: 366,
       displayPriceCny: '¥98 / 年',
       badge: '省 32%',
@@ -83,7 +83,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   bool _coversLoaded = false;
   void Function()? _onChanged;
 
-  static const _kDemoCoversKey = 'tablekin_demo_kitchen_covers_v1';
+  static const _kDemoCoversKey = 'tablejo_demo_kitchen_covers_v1';
 
   LocalDemoKitchenBackend() {
     _seed();
@@ -223,7 +223,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         scope: 'h5_order',
         label: '亲友点菜邀请',
         createdAt: now.subtract(const Duration(days: 14)),
-        shareUrl: 'https://tablekin.app/invite/HOME8888',
+        shareUrl: 'https://tablejo.com/invite/HOME8888',
       ),
       KitchenInviteLink(
         id: 502,
@@ -233,7 +233,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         scope: 'h5_order',
         label: '亲友点菜邀请',
         createdAt: now.subtract(const Duration(days: 9)),
-        shareUrl: 'https://tablekin.app/invite/MING2026',
+        shareUrl: 'https://tablejo.com/invite/MING2026',
       ),
       KitchenInviteLink(
         id: 503,
@@ -243,7 +243,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         scope: 'h5_order',
         label: '亲友点菜邀请',
         createdAt: now.subtract(const Duration(days: 5)),
-        shareUrl: 'https://tablekin.app/invite/RAIN6666',
+        shareUrl: 'https://tablejo.com/invite/RAIN6666',
       ),
     ]);
 
@@ -889,7 +889,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }) async {
     _user = AppUser(
       id: _meId,
-      email: (email ?? '').trim().isNotEmpty ? email!.trim() : 'apple@tablekin.app',
+      email: (email ?? '').trim().isNotEmpty ? email!.trim() : 'apple@tablejo.com',
       displayName: (displayName ?? '').trim().isNotEmpty ? displayName!.trim() : '我',
     );
     return _user;
@@ -903,7 +903,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
   }) async {
     _user = AppUser(
       id: _meId,
-      email: (email ?? '').trim().isNotEmpty ? email!.trim() : 'google@tablekin.app',
+      email: (email ?? '').trim().isNotEmpty ? email!.trim() : 'google@tablejo.com',
       displayName: (displayName ?? '').trim().isNotEmpty ? displayName!.trim() : '我',
     );
     return _user;
@@ -1067,7 +1067,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
         label: '亲友点菜邀请',
         createdAt: now,
         isActive: true,
-        shareUrl: 'https://tablekin.app/invite/$code',
+        shareUrl: 'https://tablejo.com/invite/$code',
       ),
     );
     if (cleanCover != null) {
@@ -1246,7 +1246,7 @@ class LocalDemoKitchenBackend implements KitchenBackend {
       maxUses: maxUses,
       createdAt: now,
       isActive: true,
-      shareUrl: 'https://tablekin.app/invite/$code',
+      shareUrl: 'https://tablejo.com/invite/$code',
     );
     _inviteLinks.add(link);
     _notify();

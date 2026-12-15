@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 import '../models/models.dart';
 
-/// Abstract backend interface for Tablekin.
+/// Abstract backend interface for Tablejo.
 ///
 /// Decouples UI & state management from any specific cloud provider:
 /// - CloudflareKitchenBackend: Workers + D1 + R2 for the iOS app and H5 guests

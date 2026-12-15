@@ -75,7 +75,7 @@ class _MembersScreenState extends State<MembersScreen> {
         message: Text(
           isChef
               ? copyFor(context, 'Co-hosts manage dishes, ingredients and orders. Ask them to join in the app.', '共同主厨可编辑菜单、管理食材和接单，仅限 App 内凭码加入。')
-              : copyFor(context, 'Friends can order in a browser without installing Tablekin. They cannot edit your menu or pantry.', '亲友可通过免下载网页链接直接浏览菜单点菜，也可在 App 中作为食客加入（不可修改菜单和库存）。'),
+              : copyFor(context, 'Friends can order in a browser without installing Tablejo. They cannot edit your menu or pantry.', '亲友可通过免下载网页链接直接浏览菜单点菜，也可在 App 中作为食客加入（不可修改菜单和库存）。'),
         ),
         actions: [
           CupertinoActionSheetAction(
@@ -256,8 +256,8 @@ class _MembersScreenState extends State<MembersScreen> {
     final hasUrl = link.shareUrl.startsWith('http');
     final text = !useChinese(context)
         ? (link.isChefInvite
-            ? 'Help me host $name on Tablekin! Join in the app with code ${link.code}.'
-            : 'You’re invited to $name! ${hasUrl ? "Pick your dishes here, no app needed:" : "Join in Tablekin."} Code: ${link.code}') +
+            ? 'Help me host $name on Tablejo! Join in the app with code ${link.code}.'
+            : 'You’re invited to $name! ${hasUrl ? "Pick your dishes here, no app needed:" : "Join in Tablejo."} Code: ${link.code}') +
             (hasUrl ? '\n${link.shareUrl}' : '')
         : link.isChefInvite
         ? '邀请你作为共同主厨加入「$name」，一起打理菜单和食材！邀请码：${link.code}${hasUrl ? '\n${link.shareUrl}' : ''}'

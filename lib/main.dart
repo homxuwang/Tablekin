@@ -9,21 +9,21 @@ import 'theme/app_theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(TablekinApp(invites: AppLinks().uriLinkStream));
+  runApp(TablejoApp(invites: AppLinks().uriLinkStream));
 }
 
-class TablekinApp extends StatefulWidget {
+class TablejoApp extends StatefulWidget {
   final AppState? initialState;
 
   final Stream<Uri>? invites;
 
-  const TablekinApp({super.key, this.initialState, this.invites});
+  const TablejoApp({super.key, this.initialState, this.invites});
 
   @override
-  State<TablekinApp> createState() => _TablekinAppState();
+  State<TablejoApp> createState() => _TablejoAppState();
 }
 
-class _TablekinAppState extends State<TablekinApp> {
+class _TablejoAppState extends State<TablejoApp> {
   late final AppState _state;
   final _navigator = GlobalKey<NavigatorState>();
   StreamSubscription<Uri>? _subscription;

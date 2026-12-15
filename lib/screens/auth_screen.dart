@@ -198,7 +198,7 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
             const SizedBox(height: 16),
             Text(
-              copyFor(context, 'Tablekin', '一桌人'),
+              copyFor(context, 'Tablejo', '一桌人'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 26,

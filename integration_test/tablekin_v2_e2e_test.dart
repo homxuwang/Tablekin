@@ -4,20 +4,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tablekin/config/app_config.dart';
-import 'package:tablekin/main.dart';
-import 'package:tablekin/models/models.dart';
-import 'package:tablekin/screens/ai_menu_wizard_screen.dart';
-import 'package:tablekin/screens/food_memories_screen.dart';
-import 'package:tablekin/screens/friends_social_screen.dart';
-import 'package:tablekin/screens/meal_events_screen.dart';
-import 'package:tablekin/screens/menu_screen.dart';
-import 'package:tablekin/screens/prep_shopping_screen.dart';
-import 'package:tablekin/screens/theme_plus_screen.dart';
-import 'package:tablekin/services/cloudflare_backend.dart';
-import 'package:tablekin/state/app_state.dart';
-import 'package:tablekin/theme/app_theme.dart';
-import 'package:tablekin/utils/meal_time.dart';
+import 'package:tablejo/config/app_config.dart';
+import 'package:tablejo/main.dart';
+import 'package:tablejo/models/models.dart';
+import 'package:tablejo/screens/ai_menu_wizard_screen.dart';
+import 'package:tablejo/screens/food_memories_screen.dart';
+import 'package:tablejo/screens/friends_social_screen.dart';
+import 'package:tablejo/screens/meal_events_screen.dart';
+import 'package:tablejo/screens/menu_screen.dart';
+import 'package:tablejo/screens/prep_shopping_screen.dart';
+import 'package:tablejo/screens/theme_plus_screen.dart';
+import 'package:tablejo/services/cloudflare_backend.dart';
+import 'package:tablejo/state/app_state.dart';
+import 'package:tablejo/theme/app_theme.dart';
+import 'package:tablejo/utils/meal_time.dart';
 
 final Uint8List _tinyPng = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAADklEQVR4nGNgGAWjAAcAAAIAAAEe8k9FAAAAAElFTkSuQmCC',
@@ -40,7 +40,7 @@ void main() {
     final cf = CloudflareKitchenBackend('http://127.0.0.1:8787');
     final uniq = DateTime.now().millisecondsSinceEpoch;
     final user = await cf.signUpWithPassword(
-      'ios_e2e_$uniq@tablekin.app',
+      'ios_e2e_$uniq@tablejo.com',
       'Password123!',
       displayName: 'iOS真机主厨',
     );
@@ -129,7 +129,7 @@ void main() {
     await expectLater(
       () => cf.verifyPurchaseReceipt(
         platform: 'apple_storekit',
-        productId: 'tablekin_plus_yearly',
+        productId: 'tablejo_plus_yearly',
         transactionId: 'tx_e2e_$uniq',
       ),
       throwsA(predicate((e) => e.toString().contains('billing_provider_not_configured'))),
@@ -139,12 +139,12 @@ void main() {
     expect(funnel['memory_captured'], 1);
 
     // ------------------------------------------------------------------
-    // Part B: Real iOS 26.2 UI rendering across all Tablekin 2.0 screens (zero overflow/exceptions)
+    // Part B: Real iOS 26.2 UI rendering across all Tablejo 2.0 screens (zero overflow/exceptions)
     // ------------------------------------------------------------------
     final state = AppState();
     await state.init();
 
-    await tester.pumpWidget(TablekinApp(initialState: state));
+    await tester.pumpWidget(TablejoApp(initialState: state));
     await tester.pumpAndSettle();
     expect(find.text('今天想吃点什么'), findsOneWidget);
     expect(find.textContaining('多人饭局'), findsWidgets);
@@ -161,9 +161,9 @@ void main() {
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
     expect(find.text('美食回忆录'), findsOneWidget);
-    expect(find.text(AppConfig.enablePlusSubscription ? '小馆主题与 Tablekin Plus' : '小馆菜单主题'), findsOneWidget);
+    expect(find.text(AppConfig.enablePlusSubscription ? '小馆主题与 Tablejo Plus' : '小馆菜单主题'), findsOneWidget);
 
-    // Verify key Tablekin 2.0 screens mount cleanly on real iOS 26.2 viewport
+    // Verify key Tablejo 2.0 screens mount cleanly on real iOS 26.2 viewport
     for (final screen in <Widget>[
       const MenuScreen(kitchenId: 1),
       const AiMenuWizardScreen(kitchenId: 1, kitchenName: '我的私房小厨'),
@@ -187,7 +187,7 @@ void main() {
 
     // Verify Dark Mode renders cleanly without exceptions
     await state.setThemeMode(ThemeMode.dark);
-    await tester.pumpWidget(TablekinApp(initialState: state));
+    await tester.pumpWidget(TablejoApp(initialState: state));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
