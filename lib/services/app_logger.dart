@@ -75,7 +75,7 @@ class AppLogger extends ChangeNotifier {
   static const _kLogsKey = 'tablejo_diag_logs_v1';
   static const _kEnabledKey = 'tablejo_diag_logging_enabled';
   static const _kAutoReportKey = 'tablejo_diag_auto_report_errors';
-  static const String appVersionLabel = '1.0.0+3';
+  static const String appVersionLabel = '1.0.0+4';
   static const int _maxEntries = 200;
   static const int _maxFieldChars = 320;
 

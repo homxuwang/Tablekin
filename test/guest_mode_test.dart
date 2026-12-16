@@ -22,7 +22,7 @@ void main() {
   });
 
   testWidgets('Cloud build without saved session enters Guest Mode instead of login wall', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'tablejo_role_chosen': true});
     final state = AppState(initialApiBaseUrl: 'https://tablejo.com');
     await state.init();
 
@@ -36,7 +36,7 @@ void main() {
     // Home renders guest experience & non-intrusive guest banner (not a hard AuthScreen wall).
     expect(find.text('游客体验中'), findsWidgets);
     expect(find.text('去登录'), findsOneWidget);
-    expect(find.text('点菜'), findsWidgets);
+    expect(find.text('逛厨房'), findsWidgets);
 
     // Tapping a cloud-only action (Join kitchen) opens the friendly sign-in sheet.
     await tester.tap(find.text('加入厨房'));
@@ -107,7 +107,7 @@ void main() {
   });
 
   testWidgets('LaunchRitualOverlay plays opening ritual and dismisses cleanly into Home', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'tablejo_role_chosen': true});
     final state = AppState(initialApiBaseUrl: 'https://tablejo.com');
     await state.init();
 
@@ -121,6 +121,113 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('launch.ritual')), findsNothing);
     expect(find.text('游客体验中'), findsWidgets);
+  });
+
+  testWidgets('First launch shows RoleSelectionScreen and switching roles in Profile updates tabs cleanly', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+    expect(state.roleChosen, isFalse);
+
+    await tester.pumpWidget(TablejoApp(initialState: state));
+    await tester.pumpAndSettle();
+
+    // First-launch role picker appears after launch animation
+    expect(find.text('先选一个使用身份吧'), findsOneWidget);
+    expect(find.byKey(const ValueKey('role.choice.diner')), findsOneWidget);
+    expect(find.byKey(const ValueKey('role.choice.chef')), findsOneWidget);
+    expect(find.byKey(const ValueKey('role.choice.both')), findsOneWidget);
+
+    // Tap "我来点菜" -> 3-tab Diner view (逛厨房 · 订单 · 我的; hides 下厨)
+    await tester.tap(find.byKey(const ValueKey('role.choice.diner')));
+    await tester.pumpAndSettle();
+    expect(state.roleChosen, isTrue);
+    expect(state.roleMode, AppRoleMode.diner);
+    expect(find.text('逛厨房'), findsOneWidget);
+    expect(find.text('订单'), findsOneWidget);
+    expect(find.text('我的'), findsOneWidget);
+    expect(find.text('下厨'), findsNothing);
+
+    // Go to Profile and switch to "我要下厨" -> 3-tab Chef view (下厨 · 接单 · 我的)
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('我要下厨'));
+    await tester.pumpAndSettle();
+    expect(state.roleMode, AppRoleMode.chef);
+    expect(find.text('下厨'), findsOneWidget);
+    expect(find.text('接单'), findsOneWidget);
+    expect(find.text('逛厨房'), findsNothing);
+
+    // Switch to "都要" -> full 4-tab view (逛厨房 · 下厨 · 订单 · 我的)
+    await tester.tap(find.text('都要'));
+    await tester.pumpAndSettle();
+    expect(state.roleMode, AppRoleMode.both);
+    expect(find.text('逛厨房'), findsOneWidget);
+    expect(find.text('下厨'), findsOneWidget);
+    expect(find.text('订单'), findsOneWidget);
+    expect(find.text('我的'), findsWidgets);
+  });
+
+  testWidgets('the first role selection gives one short hint without permanent guide cards', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+    addTearDown(state.dispose);
+    await tester.pumpWidget(TablejoApp(initialState: state, showLaunchAnimation: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('role.choice.diner')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('点「加入厨房」'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home.search')).hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+    await tester.tap(find.text('订单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('逛厨房'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    final restored = AppState();
+    await restored.init();
+    addTearDown(restored.dispose);
+    await tester.pumpWidget(TablejoApp(initialState: restored, showLaunchAnimation: false));
+    await tester.pumpAndSettle();
+    expect(find.text('今天想吃点什么'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(restored.onboardingDismissed, isTrue);
+  });
+
+  testWidgets('skipping role selection also skips the first-use hint', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+    addTearDown(state.dispose);
+    await tester.pumpWidget(TablejoApp(initialState: state, showLaunchAnimation: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跳过'));
+    await tester.pumpAndSettle();
+    expect(find.text('今天想吃点什么'), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(state.onboardingDismissed, isTrue);
+  });
+
+  test('the checklist stays hidden across launches even if the old guide was expanded', () async {
+    SharedPreferences.setMockInitialValues({'tablejo_role_chosen': true, 'tablejo_onboarding_dismissed': false});
+    final state = AppState();
+    await state.init();
+    addTearDown(state.dispose);
+    expect(state.onboardingDismissed, isTrue);
+    state.setOnboardingDismissed(false);
+    expect(state.onboardingDismissed, isFalse);
+
+    final restored = AppState();
+    await restored.init();
+    addTearDown(restored.dispose);
+    expect(restored.onboardingDismissed, isTrue);
   });
 
   test('Dark mode sticker skin provides high-contrast segmented, switch, and button tokens', () {

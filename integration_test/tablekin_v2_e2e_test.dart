@@ -32,7 +32,7 @@ void main() {
   });
 
   testWidgets('Live Cloudflare Worker + iOS 26.2 Simulator E2E verification across Phases 1-8', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'tablejo_role_chosen': true});
 
     // ------------------------------------------------------------------
     // Part A: Real iOS HTTP roundtrip to local Cloudflare Worker (127.0.0.1:8787)
@@ -154,13 +154,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('我的厨房'), findsOneWidget);
 
-    await tester.tap(find.text('点单'));
+    await tester.tap(find.text('订单'));
     await tester.pumpAndSettle();
     expect(find.text('多人饭局'), findsOneWidget);
 
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
     expect(find.text('美食回忆录'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text(AppConfig.enablePlusSubscription ? '小馆主题与 Tablejo Plus' : '小馆菜单主题'),
+      150,
+    );
     expect(find.text(AppConfig.enablePlusSubscription ? '小馆主题与 Tablejo Plus' : '小馆菜单主题'), findsOneWidget);
 
     // Verify key Tablejo 2.0 screens mount cleanly on real iOS 26.2 viewport

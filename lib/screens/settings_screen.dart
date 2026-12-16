@@ -317,6 +317,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const Text('使用身份', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 3),
+                Text(
+                  switch (state.roleMode) {
+                    AppRoleMode.diner => '当前底部菜单：逛厨房 · 订单 · 我的（专注点菜）',
+                    AppRoleMode.chef => '当前底部菜单：下厨 · 接单 · 我的（专注掌勺）',
+                    AppRoleMode.both => '当前底部菜单：逛厨房 · 下厨 · 订单 · 我的（全部功能）',
+                  },
+                  style: TextStyle(fontSize: 12, color: context.skin.secondaryInkColor),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<AppRoleMode>(
+                    backgroundColor: context.skin.segmentedTrackColor,
+                    thumbColor: context.skin.segmentedThumbColor,
+                    groupValue: state.roleMode,
+                    children: const {
+                      AppRoleMode.diner: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('我来点菜', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                      AppRoleMode.chef: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('我要下厨', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                      AppRoleMode.both: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('都要', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    },
+                    onValueChanged: (v) {
+                      if (v != null) {
+                        HapticFeedback.selectionClick();
+                        state.setRoleMode(v);
+                      }
+                    },
+                  ),
+                ),
+                const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider()),
                 const Text('界面皮肤', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
                 const SizedBox(height: 10),
                 Row(
@@ -389,7 +429,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
-                if (state.onboardingDismissed) ...[
+                if (state.onboardingDismissed && state.roleMode.visibleTabs.contains(0)) ...[
                   const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider()),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,

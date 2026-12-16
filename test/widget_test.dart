@@ -785,7 +785,7 @@ void main() {
   });
 
   testWidgets('TablejoApp renders 4 iOS tabs, onboarding guide, and switches theme mode cleanly', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'tablejo_role_chosen': true});
     final state = AppState();
     await state.init();
 
@@ -793,16 +793,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('今天想吃点什么'), findsOneWidget);
-    expect(find.text('点菜'), findsOneWidget);
+    expect(find.text('逛厨房'), findsOneWidget);
     expect(find.text('下厨'), findsOneWidget);
-    expect(find.text('点单'), findsOneWidget);
+    expect(find.text('订单'), findsOneWidget);
     expect(find.text('我的'), findsOneWidget);
 
     await tester.tap(find.text('下厨'));
     await tester.pumpAndSettle();
     expect(find.text('我的厨房'), findsOneWidget);
 
-    await tester.tap(find.text('点单'));
+    await tester.tap(find.text('订单'));
     await tester.pumpAndSettle();
     expect(find.text('我点的'), findsOneWidget);
     expect(find.textContaining('进行中 ·'), findsWidgets);
@@ -814,6 +814,7 @@ void main() {
 
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('主题模式'), 150);
     expect(find.text('主题模式'), findsOneWidget);
 
     await state.setThemeMode(ThemeMode.dark);
@@ -838,7 +839,7 @@ void main() {
   testWidgets('v1 friends-only default flag & AuthScreen shows configured Google login', (tester) async {
     expect(AppConfig.enablePublicKitchens, false);
 
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'tablejo_role_chosen': true});
     final state = AppState();
     await state.init();
 
@@ -1148,7 +1149,7 @@ void main() {
   });
 
   testWidgets('Global Skin System switches to Hand-Drawn Sticker skin, persists, and renders stickers cleanly', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'tablejo_role_chosen': true});
     final state = AppState();
     await state.init();
     expect(state.skinId, AppSkinId.brightMinimal);
@@ -1159,7 +1160,7 @@ void main() {
     // Switch to Settings tab and tap Hand-Drawn Sticker skin card
     await tester.tap(find.text('我的'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('手绘贴纸'));
+    await tester.scrollUntilVisible(find.text('手绘贴纸'), 150);
     await tester.pumpAndSettle();
     expect(find.text('界面皮肤'), findsOneWidget);
     expect(find.text('极简明朗'), findsOneWidget);
@@ -1170,7 +1171,7 @@ void main() {
     expect(state.skinId, AppSkinId.handDrawnSticker);
 
     // Switch back to Home tab and verify sticker UI renders cleanly
-    await tester.tap(find.text('点菜'));
+    await tester.tap(find.text('逛厨房'));
     await tester.pumpAndSettle();
     expect(find.text('今天想吃点什么'), findsOneWidget);
 

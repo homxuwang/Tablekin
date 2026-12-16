@@ -338,10 +338,12 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Icon(CupertinoIcons.search, size: 17, color: skin.mutedInkColor),
                         const SizedBox(width: 10),
-                        Text(
-                          copyFor(context, 'Find a dish or kitchen', '搜索菜品、标签或厨房'),
-                          key: const ValueKey('home.search'),
-                          style: TextStyle(fontSize: 14.5, color: skin.mutedInkColor),
+                        Flexible(
+                          child: Text(
+                            copyFor(context, 'Find a dish or kitchen', '搜索菜品、标签或厨房'),
+                            key: const ValueKey('home.search'),
+                            style: TextStyle(fontSize: 14.5, color: skin.mutedInkColor),
+                          ),
                         ),
                       ],
                     ),

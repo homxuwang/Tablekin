@@ -34,11 +34,20 @@ class _OrdersScreenState extends State<OrdersScreen> {
   int? _busyOrderId;
   String? _error;
   int _lastDataVersion = -1;
+  AppRoleMode? _lastRoleMode;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final state = AppStateScope.of(context);
+    if (_lastRoleMode != state.roleMode) {
+      _lastRoleMode = state.roleMode;
+      if (state.roleMode == AppRoleMode.chef) {
+        _segment = 'received';
+      } else if (state.roleMode == AppRoleMode.diner) {
+        _segment = 'mine';
+      }
+    }
     if (_inboxVersion != state.inboxVersion) {
       _inboxVersion = state.inboxVersion;
       _segment = 'received';
@@ -202,9 +211,11 @@ class _OrdersScreenState extends State<OrdersScreen> {
                         Expanded(
                           child: Row(
                             children: [
-                              const Text(
-                                '点单',
-                                style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
+                              Text(
+                                state.roleMode == AppRoleMode.chef
+                                    ? copyFor(context, 'Incoming', '接单')
+                                    : copyFor(context, 'Orders', '订单'),
+                                style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.6),
                               ),
                               if (skin.isSticker) ...[
                                 const SizedBox(width: 7),
@@ -442,10 +453,10 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     else if (shownOrders.isEmpty)
                       EmptyStateView(
                         icon: CupertinoIcons.tray,
-                        title: _segment == 'received' ? '还没有收到的点单' : '还没有点过菜',
-                        subtitle: _segment == 'received' ? '分享厨房后，亲友就可以来点菜' : '去「点菜」看看有什么想吃的',
-                        action: _segment == 'mine'
-                            ? GhostPillButton(label: '去点菜', onPressed: () => state.setTab(0))
+                        title: _segment == 'received' ? '还没有收到的订单' : '还没有点过菜',
+                        subtitle: _segment == 'received' ? '分享厨房后，亲友就可以来点菜' : '去「逛厨房」看看有什么想吃的',
+                        action: _segment == 'mine' && state.roleMode != AppRoleMode.chef
+                            ? GhostPillButton(label: '去逛厨房', onPressed: () => state.setTab(0))
                             : null,
                       )
                     else ...[

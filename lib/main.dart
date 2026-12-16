@@ -92,6 +92,9 @@ class _TablejoAppState extends State<TablejoApp> {
     _subscription = widget.invites?.listen((uri) {
       final code = inviteCodeFromLink(uri);
       if (code == null) return;
+      if (!_state.roleChosen) {
+        _state.setRoleMode(AppRoleMode.diner, jumpToDefaultTab: true);
+      }
       _pendingCode = code;
       _presentInvite();
     }, onError: (Object _) {});

@@ -11,6 +11,36 @@ import '../services/kitchen_backend.dart';
 import '../services/local_demo_backend.dart';
 import '../theme/app_theme.dart';
 
+enum AppRoleMode {
+  diner,
+  chef,
+  both;
+
+  String get storageKey => name;
+
+  static AppRoleMode fromStorageKey(String? raw) {
+    return switch (raw) {
+      'diner' => AppRoleMode.diner,
+      'chef' => AppRoleMode.chef,
+      _ => AppRoleMode.both,
+    };
+  }
+
+  /// Canonical tab indices visible in the bottom bar for this role.
+  /// 0 = 逛厨房(Home), 1 = 下厨(Chef), 2 = 订单/接单(Orders), 3 = 我的(Profile).
+  List<int> get visibleTabs => switch (this) {
+        AppRoleMode.diner => const [0, 2, 3],
+        AppRoleMode.chef => const [1, 2, 3],
+        AppRoleMode.both => const [0, 1, 2, 3],
+      };
+
+  int get defaultTabIndex => switch (this) {
+        AppRoleMode.diner => 0,
+        AppRoleMode.chef => 1,
+        AppRoleMode.both => 0,
+      };
+}
+
 class AppState extends ChangeNotifier {
   static const _kApiBaseUrl = 'tablejo_cf_api_base_url';
   static const _kUseCloud = 'tablejo_use_cloud';
@@ -20,10 +50,11 @@ class AppState extends ChangeNotifier {
   static const _kSeenDishIds = 'tablejo_seen_dish_ids';
   static const _kThemeMode = 'tablejo_theme_mode';
   static const _kAppSkin = 'tablejo_app_skin';
-  static const _kOnboardingDismissed = 'tablejo_onboarding_dismissed';
   static const _kAnalyticsOptIn = 'tablejo_analytics_opt_in';
   static const _kCacheEnabled = 'tablejo_cache_enabled';
   static const _kNotificationPrefs = 'tablejo_notification_prefs_v1';
+  static const _kRoleMode = 'tablejo_role_mode';
+  static const _kRoleChosen = 'tablejo_role_chosen';
 
   final LocalDemoKitchenBackend _demoBackend = LocalDemoKitchenBackend();
   KitchenBackend _backend;
@@ -44,7 +75,10 @@ class AppState extends ChangeNotifier {
   NotificationPreferences notificationPrefs = const NotificationPreferences();
   ThemeMode themeMode = ThemeMode.light;
   AppSkinId skinId = AppSkinId.brightMinimal;
-  bool onboardingDismissed = false;
+  AppRoleMode roleMode = AppRoleMode.both;
+  bool roleChosen = false;
+  // Profile can reopen the checklist for this session only.
+  bool onboardingDismissed = true;
   bool analyticsOptIn = true;
   final Set<int> _seenDishIds = {};
 
@@ -104,7 +138,6 @@ class AppState extends ChangeNotifier {
     } else {
       notificationPrefs = NotificationPreferences(menuUpdates: legacyMenuBadges);
     }
-    onboardingDismissed = prefs.getBool(_kOnboardingDismissed) ?? false;
     analyticsOptIn = prefs.getBool(_kAnalyticsOptIn) ?? true;
     final rawTheme = prefs.getString(_kThemeMode) ?? 'light';
     themeMode = rawTheme == 'dark'
@@ -113,6 +146,9 @@ class AppState extends ChangeNotifier {
             ? ThemeMode.system
             : ThemeMode.light;
     skinId = AppSkinId.fromStorageKey(prefs.getString(_kAppSkin) ?? AppConfig.defaultSkin);
+    roleMode = AppRoleMode.fromStorageKey(prefs.getString(_kRoleMode));
+    roleChosen = prefs.getBool(_kRoleChosen) ?? false;
+    tabIndex = roleMode.defaultTabIndex;
     final seenRaw = prefs.getStringList(_kSeenDishIds) ?? const <String>[];
     _seenDishIds
       ..clear()
@@ -557,6 +593,21 @@ class AppState extends ChangeNotifier {
     await prefs.setString(_kThemeMode, raw);
   }
 
+  Future<void> setRoleMode(
+    AppRoleMode mode, {
+    bool jumpToDefaultTab = false,
+  }) async {
+    roleMode = mode;
+    roleChosen = true;
+    if (jumpToDefaultTab || !mode.visibleTabs.contains(tabIndex)) {
+      tabIndex = mode.defaultTabIndex;
+    }
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kRoleMode, mode.storageKey);
+    await prefs.setBool(_kRoleChosen, true);
+  }
+
   Future<void> setAppSkin(AppSkinId skin) async {
     if (skinId == skin) return;
     skinId = skin;
@@ -565,12 +616,12 @@ class AppState extends ChangeNotifier {
     await prefs.setString(_kAppSkin, skin.storageKey);
   }
 
-  Future<void> setOnboardingDismissed(bool dismissed) async {
+  void setOnboardingDismissed(bool dismissed) {
     if (onboardingDismissed == dismissed) return;
     onboardingDismissed = dismissed;
+    // Reload checklist progress when returning to the home tab.
+    if (!dismissed) dataVersion++;
     notifyListeners();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_kOnboardingDismissed, dismissed);
   }
 
   Future<void> markDishesSeen(Iterable<int> dishIds) async {

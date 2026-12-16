@@ -522,7 +522,8 @@ class _OAuthButton extends StatelessWidget {
         duration: const Duration(milliseconds: 150),
         opacity: busy ? 0.5 : 1,
         child: Container(
-          height: 48,
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(14),
@@ -536,12 +537,11 @@ class _OAuthButton extends StatelessWidget {
             children: [
               IconTheme(data: IconThemeData(color: fg), child: leading),
               const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: fg,
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: fg),
                 ),
               ),
             ],

@@ -34,18 +34,26 @@ void main() {
 
       await tester.pumpWidget(TablejoApp(initialState: state));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Skip'));
+      await tester.pumpAndSettle();
       expect(find.text('Orders'), findsWidgets);
+      expect(find.byKey(const ValueKey('home.search')).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
       await show(const AuthScreen());
       expect(find.text('Sign in'), findsWidgets);
-      expect(find.text('Sign in with Google'), findsNothing);
+      expect(find.text('Sign in with Google'), findsOneWidget);
       await show(const KitchenFormScreen());
       expect(find.text('New kitchen'), findsOneWidget);
       await show(const QuickMenuScreen(kitchenId: 1));
       await tester.tap(find.text('Pancakes'));
       await tester.enterText(find.byType(TextField), 'pancakes\nApple pie');
       await tester.pumpAndSettle();
-      expect(find.text('Add to menu · 2'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Add to menu · 2'),
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Add to menu · 2').hitTestable(), findsOneWidget);
       await show(const MembersScreen(kitchenId: 1));
       expect(find.text('People & invites'), findsOneWidget);
       await show(const MealEventDetailScreen(eventId: 951));

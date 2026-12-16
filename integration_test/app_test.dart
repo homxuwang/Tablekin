@@ -60,7 +60,7 @@ void main() {
   });
 
   testWidgets('Full end-to-end iOS Simulator walkthrough across all core flows', (tester) async {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'tablejo_role_chosen': true});
     final state = AppState();
     await state.init();
 
@@ -71,6 +71,7 @@ void main() {
     // 1. HomeScreen verification (red-dot new dish badge + global stats) & SearchScreen flow
     // ------------------------------------------------------------------
     expect(find.text('今天想吃点什么'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home.search')).hitTestable(), findsOneWidget);
     expect(find.byKey(const ValueKey('home.live')), findsOneWidget);
     expect(find.text('阿明的小灶'), findsWidgets);
     expect(find.textContaining('上新'), findsWidgets);
@@ -85,7 +86,7 @@ void main() {
     expect(find.text('秘制红烧排骨'), findsWidgets);
     await _goBack(tester);
 
-    await tester.tap(find.text('点菜'));
+    await tester.tap(find.text('逛厨房'));
     await _pumpAndWait(tester);
 
     // Open SearchScreen via borderless search bar
@@ -191,11 +192,12 @@ void main() {
     // 4. Two-Level ManageScreen -> Dishes & Categories -> Ingredients -> Members -> Profile
     // ------------------------------------------------------------------
     // The kitchen with a pending order is listed first.
-    await tester.tap(find.text('管理').first);
+    await _scrollUpAndTap(tester, find.text('管理').first);
     await _pumpAndWait(tester);
     expect(find.byType(ManageScreen), findsOneWidget);
     expect(find.text('更换封面'), findsOneWidget);
     expect(find.text('菜品与分类'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('家里食材'), 150);
     expect(find.text('家里食材'), findsOneWidget);
     for (final mode in ['light', 'exact']) {
       await _scrollUpAndTap(tester, find.text('库存管理模式'));
@@ -276,7 +278,7 @@ void main() {
     // ------------------------------------------------------------------
     // 5. Orders Tab: Ack -> Accept (atomic stock deduction) -> Finish
     // ------------------------------------------------------------------
-    await tester.tap(find.text('点单'));
+    await tester.tap(find.text('订单'));
     await _pumpAndWait(tester);
     expect(find.text('阿明 点的'), findsOneWidget);
 
@@ -314,7 +316,7 @@ void main() {
     // ------------------------------------------------------------------
     // 6. JoinKitchenScreen & SettingsScreen (Simulate Friend Order)
     // ------------------------------------------------------------------
-    await tester.tap(find.text('点菜'));
+    await tester.tap(find.text('逛厨房'));
     await _pumpAndWait(tester);
 
     // Scroll back to top of HomeScreen so header buttons are cleanly reachable
@@ -335,22 +337,23 @@ void main() {
     await tester.tap(find.text('我的'));
     await _pumpAndWait(tester);
     expect(find.byType(SettingsScreen), findsOneWidget);
-    await tester.drag(find.byType(ListView).first, const Offset(0, -800));
-    await _pumpAndWait(tester);
-    expect(find.text('菜单上新红点提示'), findsOneWidget);
-    expect(find.text('隐私政策'), findsOneWidget);
-    expect(find.text('注销账号'), findsOneWidget);
-    await _scrollUpAndTap(tester, find.byType(CupertinoSwitch).first);
-    await _pumpAndWait(tester, millis: 200);
+    await _scrollUpAndTap(tester, find.text('通知与提醒事项'));
+    final menuRow = find.ancestor(of: find.text('亲友厨房上新'), matching: find.byType(Row)).first;
+    final menuToggle = find.descendant(of: menuRow, matching: find.byType(CupertinoSwitch));
+    await _scrollUpAndTap(tester, menuToggle);
     expect(state.showMenuUpdateBadges, false);
-    await _scrollUpAndTap(tester, find.byType(CupertinoSwitch).first);
-    await _pumpAndWait(tester, millis: 200);
+    await _scrollUpAndTap(tester, menuToggle);
     expect(state.showMenuUpdateBadges, true);
+    await _goBack(tester);
+    await tester.scrollUntilVisible(find.text('隐私政策'), 160);
+    expect(find.text('隐私政策'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('注销账号'), 160);
+    expect(find.text('注销账号'), findsOneWidget);
     await _scrollUpAndTap(tester, find.text('开发者与本地模拟工具'));
     final previousPending = state.pendingOrdersCount;
     await _scrollUpAndTap(tester, find.text('生成测试点单'), scrollable: find.byType(ListView).last);
     expect(state.pendingOrdersCount, previousPending + 1);
-    await tester.tap(find.text('点单'));
+    await tester.tap(find.text('订单'));
     await _pumpAndWait(tester);
     expect(find.textContaining('找我做的'), findsOneWidget);
 

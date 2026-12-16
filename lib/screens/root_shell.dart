@@ -9,6 +9,7 @@ import 'auth_screen.dart';
 import 'chef_screen.dart';
 import 'home_screen.dart';
 import 'orders_screen.dart';
+import 'role_selection_screen.dart';
 import 'settings_screen.dart';
 
 class RootShell extends StatefulWidget {
@@ -67,6 +68,14 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       return const AuthScreen();
     }
 
+    if (!state.roleChosen) {
+      return const RoleSelectionScreen();
+    }
+
+    final visibleTabs = state.roleMode.visibleTabs;
+    final activeIndex = visibleTabs.contains(state.tabIndex)
+        ? state.tabIndex
+        : state.roleMode.defaultTabIndex;
     final badge = state.totalOrdersBadge;
     final skin = context.skin;
     final barBg = skin.navBarColor;
@@ -75,7 +84,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     return Scaffold(
       extendBody: true,
       body: IndexedStack(
-        index: state.tabIndex.clamp(0, 3),
+        index: activeIndex,
         children: const [
           HomeScreen(),
           ChefScreen(),
@@ -97,39 +106,45 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
                 height: 58,
                 child: Row(
                   children: [
-                    _tabItem(
-                      context,
-                      index: 0,
-                      icon: CupertinoIcons.compass,
-                      activeIcon: CupertinoIcons.compass_fill,
-                      label: copyFor(context, 'Home', '点菜'),
-                      active: state.tabIndex == 0,
-                    ),
-                    _tabItem(
-                      context,
-                      index: 1,
-                      icon: CupertinoIcons.flame,
-                      activeIcon: CupertinoIcons.flame_fill,
-                      label: copyFor(context, 'Kitchen', '下厨'),
-                      active: state.tabIndex == 1,
-                    ),
-                    _tabItem(
-                      context,
-                      index: 2,
-                      icon: CupertinoIcons.tray,
-                      activeIcon: CupertinoIcons.tray_fill,
-                      label: copyFor(context, 'Orders', '点单'),
-                      active: state.tabIndex == 2,
-                      badge: badge,
-                    ),
-                    _tabItem(
-                      context,
-                      index: 3,
-                      icon: CupertinoIcons.person,
-                      activeIcon: CupertinoIcons.person_fill,
-                      label: copyFor(context, 'Profile', '我的'),
-                      active: state.tabIndex == 3,
-                    ),
+                    if (visibleTabs.contains(0))
+                      _tabItem(
+                        context,
+                        index: 0,
+                        icon: CupertinoIcons.compass,
+                        activeIcon: CupertinoIcons.compass_fill,
+                        label: copyFor(context, 'Explore', '逛厨房'),
+                        active: activeIndex == 0,
+                      ),
+                    if (visibleTabs.contains(1))
+                      _tabItem(
+                        context,
+                        index: 1,
+                        icon: CupertinoIcons.flame,
+                        activeIcon: CupertinoIcons.flame_fill,
+                        label: copyFor(context, 'Kitchen', '下厨'),
+                        active: activeIndex == 1,
+                      ),
+                    if (visibleTabs.contains(2))
+                      _tabItem(
+                        context,
+                        index: 2,
+                        icon: CupertinoIcons.tray,
+                        activeIcon: CupertinoIcons.tray_fill,
+                        label: state.roleMode == AppRoleMode.chef
+                            ? copyFor(context, 'Incoming', '接单')
+                            : copyFor(context, 'Orders', '订单'),
+                        active: activeIndex == 2,
+                        badge: badge,
+                      ),
+                    if (visibleTabs.contains(3))
+                      _tabItem(
+                        context,
+                        index: 3,
+                        icon: CupertinoIcons.person,
+                        activeIcon: CupertinoIcons.person_fill,
+                        label: copyFor(context, 'Profile', '我的'),
+                        active: activeIndex == 3,
+                      ),
                   ],
                 ),
               ),

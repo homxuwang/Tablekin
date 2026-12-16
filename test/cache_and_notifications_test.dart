@@ -126,6 +126,8 @@ void main() {
     expect(find.text('立即同步'), findsOneWidget);
 
     // Open NotificationSettingsScreen
+    await tester.ensureVisible(find.text('通知与提醒事项'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('通知与提醒事项'));
     await tester.pumpAndSettle();
 
