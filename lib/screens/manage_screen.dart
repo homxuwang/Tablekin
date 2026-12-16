@@ -461,10 +461,10 @@ class _ManageScreenState extends State<ManageScreen> {
                           const Divider(indent: 56),
                           _navRow(
                             icon: CupertinoIcons.slider_horizontal_3,
-                            title: '资料与可见性',
+                            title: AppConfig.enablePublicKitchens ? '资料与可见性' : '厨房资料与设置',
                             subtitle: AppConfig.enablePublicKitchens
                                 ? '${kitchen.scopeText} · 名称、简介、封面与公开/私密设置'
-                                : '亲友共享 · 名称、简介、封面与关联设置',
+                                : '名称、简介、封面与备菜模式',
                             onTap: () async {
                               final res = await pushCupertino(
                                 context,
@@ -489,9 +489,14 @@ class _ManageScreenState extends State<ManageScreen> {
                               ),
                               child: const Icon(CupertinoIcons.lock, color: AppColors.textSecondary, size: 17),
                             ),
-                            title: const Text('可见性', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                            title: Text(
+                              AppConfig.enablePublicKitchens ? '可见性' : '厨房资料',
+                              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                            ),
                             subtitle: Text(
-                              '${kitchen?.scopeText ?? '公开厨房'} · 仅主厨可修改资料与可见性',
+                              AppConfig.enablePublicKitchens
+                                  ? '${kitchen?.scopeText ?? '私密厨房'} · 仅主厨可修改资料与可见性'
+                                  : '仅主厨可修改厨房资料与设置',
                               style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                             ),
                           ),

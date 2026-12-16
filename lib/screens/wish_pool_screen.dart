@@ -237,7 +237,7 @@ class _WishPoolScreenState extends State<WishPoolScreen> {
                     if (wish.dishId == null)
                       SwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('顺手建为菜单草稿（暂不公开）', style: TextStyle(fontSize: 14)),
+                        title: const Text('顺手建为菜单草稿（暂不上架）', style: TextStyle(fontSize: 14)),
                         value: convertToDish,
                         onChanged: (v) => setSheetState(() => convertToDish = v),
                       ),

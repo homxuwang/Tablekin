@@ -60,7 +60,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
     _openStatus = widget.existing?.openStatus ?? 'open';
     _menuStyle = widget.existing?.menuStyle ?? 'list';
     _inventoryMode = widget.existing?.inventoryMode ?? 'light';
-    _isPublic = widget.existing?.isPublic ?? AppConfig.enablePublicKitchens;
+    _isPublic = AppConfig.enablePublicKitchens ? (widget.existing?.isPublic ?? false) : false;
     _coverPath = widget.existing?.coverPath;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -181,7 +181,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
           widget.existing!.id,
           name: name,
           description: _descCtrl.text.trim(),
-          isPublic: _isPublic,
+          isPublic: AppConfig.enablePublicKitchens ? _isPublic : false,
           linkIngredients: _inventoryMode != 'light',
           inventoryMode: _inventoryMode,
           coverPath: _coverCleared ? null : _coverPath,
@@ -208,7 +208,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
           bookingHours: _bookingHoursCtrl.text.trim(),
           menuStyle: _menuStyle,
           inventoryMode: _inventoryMode,
-          isPublic: _isPublic,
+          isPublic: AppConfig.enablePublicKitchens ? _isPublic : false,
           linkIngredients: _inventoryMode != 'light',
           nickname: _nickCtrl.text.trim(),
         );
@@ -298,7 +298,17 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
   Widget build(BuildContext context) {
     final hasCover = _coverPreviewUrl != null && _coverPreviewUrl!.isNotEmpty;
     return Scaffold(
-      appBar: AppBar(title: Text(_isEdit ? copyFor(context, 'Kitchen settings', '资料与可见性') : copyFor(context, 'New kitchen', '新建厨房'))),
+      appBar: AppBar(
+        title: Text(
+          _isEdit
+              ? copyFor(
+                  context,
+                  'Kitchen settings',
+                  AppConfig.enablePublicKitchens ? '资料与可见性' : '厨房资料与设置',
+                )
+              : copyFor(context, 'New kitchen', '新建厨房'),
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
         children: [
@@ -666,25 +676,8 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
                       ),
                     ],
                   ),
-                ] else
-                  const Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('共享范围', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                            SizedBox(height: 3),
-                            Text(
-                              '仅亲友凭邀请码加入 · 公开厨房暂未开放',
-                              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                const Divider(height: 24),
+                  const Divider(height: 24),
+                ],
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

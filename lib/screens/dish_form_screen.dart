@@ -634,14 +634,14 @@ class _DishFormScreenState extends State<DishFormScreen> {
                   ),
                 ),
 
-                const SectionHeader(title: '可见性与状态'),
+                const SectionHeader(title: '上架与状态'),
                 AppCard(
                   padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                   child: Column(
                     children: [
                       _switchTile('设为主厨招牌菜', '将在小馆主页顶部「主厨招牌」区域优先推荐', _isSignature, (v) => setState(() => _isSignature = v)),
                       const Divider(),
-                      _switchTile('在菜单里公开', '关闭后仅厨房管理者可见', _isPublic, (v) => setState(() => _isPublic = v)),
+                      _switchTile('在菜单中展示', '关闭后仅厨房管理者可见，食客看不到这道菜', _isPublic, (v) => setState(() => _isPublic = v)),
                       const Divider(),
                       _switchTile('今日可点', '关闭后标注为「暂不做」', _isAvailable, (v) => setState(() => _isAvailable = v)),
                     ],

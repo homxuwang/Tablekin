@@ -2238,7 +2238,7 @@ app.patch('/api/kitchens/:id', async (c) => {
     ? body.isPublic != null
       ? body.isPublic
       : Number(existing.is_public) !== 0
-    : Number(existing.is_public) !== 0;
+    : false;
   const existingMode = normalizeInventoryMode(
     existing.inventory_mode,
     Number(existing.link_ingredients ?? 1) !== 0,

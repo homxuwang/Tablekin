@@ -694,7 +694,7 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
                             children: [
                               Text(c.name, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
                               Text(
-                                c.isPublic ? '所有人可见' : '仅成员可见',
+                                c.isPublic ? '食客可见' : '仅管理者可见',
                                 style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
                               ),
                             ],

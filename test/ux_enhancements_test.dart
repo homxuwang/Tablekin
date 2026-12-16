@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tablejo/data/common_dishes_catalog.dart';
 import 'package:tablejo/screens/cart_screen.dart';
 import 'package:tablejo/screens/dishes_manage_screen.dart';
+import 'package:tablejo/screens/kitchen_form_screen.dart';
 import 'package:tablejo/screens/menu_screen.dart';
 import 'package:tablejo/screens/order_detail_screen.dart';
 import 'package:tablejo/screens/quick_menu_screen.dart';
@@ -167,5 +168,39 @@ void main() {
     final updated = await state.backend.fetchDishes(kitchen.id);
     expect(updated.firstWhere((d) => d.id == d1.id).isAvailable, isTrue);
     expect(updated.firstWhere((d) => d.id == d2.id).isAvailable, isFalse);
+  });
+
+  testWidgets('KitchenFormScreen hides public kitchen setting and labels when disabled', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final state = AppState();
+    await state.init();
+    addTearDown(state.dispose);
+
+    final kitchen = await state.backend.createKitchen(name: '私密测试馆');
+
+    await tester.pumpWidget(
+      AppStateScope(
+        state: state,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: KitchenFormScreen(existing: kitchen),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('厨房资料与设置'), findsOneWidget);
+    expect(find.text('资料与可见性'), findsNothing);
+
+    await tester.scrollUntilVisible(
+      find.text('库存与备菜模式'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('公开厨房'), findsNothing);
+    expect(find.text('共享范围'), findsNothing);
+    expect(find.textContaining('公开厨房暂未开放'), findsNothing);
   });
 }

@@ -48,7 +48,7 @@ class Kitchen {
     this.bookingHours = '',
     this.menuStyle = 'list',
     this.inventoryMode = 'exact',
-    this.isPublic = true,
+    this.isPublic = false,
     this.linkIngredients = true,
     required this.createdAt,
     this.memberId,
@@ -186,7 +186,7 @@ class Kitchen {
       bookingHours: (json['booking_hours'] ?? '').toString(),
       menuStyle: (json['menu_style'] ?? 'list').toString(),
       inventoryMode: invMode,
-      isPublic: json['is_public'] != false,
+      isPublic: json['is_public'] == true || json['is_public'] == 1,
       linkIngredients: invMode != 'light',
       createdAt: DateTime.tryParse((json['created_at'] ?? '').toString()) ??
           DateTime.now(),

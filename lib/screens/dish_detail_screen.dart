@@ -240,7 +240,7 @@ class _DishDetailScreenState extends State<DishDetailScreen> {
                               ],
                               const SizedBox(height: 12),
                               Text(
-                                '${dish.isPublic ? '公开菜单' : '仅成员可见'} · ${dish.isAvailable ? '今日可点' : '暂不做'} · ${dish.isRecipePublic ? '菜谱公开' : '菜谱私密'}',
+                                '${dish.isPublic ? '菜单已上架' : '仅管理者可见'} · ${dish.isAvailable ? '今日可点' : '暂不做'} · ${dish.isRecipePublic ? '食客可看做法' : '做法仅主厨可见'}',
                                 style: const TextStyle(fontSize: 12.5, color: AppColors.textMuted),
                               ),
                               if (dish.tags.isNotEmpty) ...[

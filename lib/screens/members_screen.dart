@@ -3,6 +3,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
+import '../config/app_config.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -317,7 +318,8 @@ class _MembersScreenState extends State<MembersScreen> {
                                   style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
                                 ),
                               ),
-                              if (_kitchen != null) SmallTag(label: _kitchen!.scopeText),
+                              if (_kitchen != null && AppConfig.enablePublicKitchens)
+                                SmallTag(label: _kitchen!.scopeText),
                             ],
                           ),
                           const SizedBox(height: 6),
