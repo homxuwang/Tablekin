@@ -13,6 +13,9 @@ class AppConfig {
   /// 已部署的 Cloudflare Workers 生产后端地址（Release 包未显式传入 API_BASE_URL 时自动使用）。
   static const String productionApiBaseUrl = 'https://tablejo.com';
 
+  /// 当前客户端版本号（用于匿名崩溃诊断与体验改进统计）。
+  static const String appVersion = '1.0.0';
+
   /// 初版关闭公开厨房广场，仅做朋友间凭邀请码共享；后期置为 true 即可无缝放开。
   static const bool enablePublicKitchens = bool.fromEnvironment(
     'ENABLE_PUBLIC_KITCHENS',

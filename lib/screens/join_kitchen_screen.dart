@@ -84,6 +84,7 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
         nickname: _nickCtrl.text.trim(),
       );
       await state.refreshBadges();
+      state.trackFunnelEvent('kitchen_joined', properties: {'source': 'invite_code'});
       if (!mounted) return;
       showAppToast(context, copyFor(context, 'Joined ${kitchen.name}', '已加入「${kitchen.name}」'));
       Navigator.of(context).pushReplacement(

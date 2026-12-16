@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/app_config.dart';
 import '../models/models.dart';
 import '../models/notification_prefs.dart';
+import '../services/analytics_service.dart';
 import '../services/app_logger.dart';
 import '../services/cloudflare_backend.dart';
 import '../services/kitchen_backend.dart';
@@ -85,7 +86,7 @@ class AppState extends ChangeNotifier {
   CoachMarkTrack coachMarkTrack = CoachMarkTrack.diner;
   // Profile can reopen the checklist for this session only.
   bool onboardingDismissed = true;
-  bool analyticsOptIn = true;
+  bool analyticsOptIn = false;
   final Set<int> _seenDishIds = {};
 
   // Live summary counts for badges
@@ -144,7 +145,7 @@ class AppState extends ChangeNotifier {
     } else {
       notificationPrefs = NotificationPreferences(menuUpdates: legacyMenuBadges);
     }
-    analyticsOptIn = prefs.getBool(_kAnalyticsOptIn) ?? true;
+    analyticsOptIn = prefs.getBool(_kAnalyticsOptIn) ?? false;
     final rawTheme = prefs.getString(_kThemeMode) ?? 'light';
     themeMode = rawTheme == 'dark'
         ? ThemeMode.dark
@@ -183,6 +184,19 @@ class AppState extends ChangeNotifier {
         baseUrl: apiBaseUrl,
         modeResolver: () => isCloudSignedIn ? 'cloud' : (isGuestMode ? 'guest' : 'demo'),
       );
+      AnalyticsService.instance.configure(baseUrl: apiBaseUrl);
+    }
+    await AnalyticsService.instance.init(optIn: analyticsOptIn);
+    if (analyticsOptIn) {
+      unawaited(trackFunnelEvent(
+        'app_open',
+        properties: {
+          'role': roleMode.storageKey,
+          'skin': skinId.storageKey,
+          'theme_mode': _themeModeKey,
+          'is_guest': isGuestMode,
+        },
+      ));
     }
     AppLogger.instance.info(
       'app',
@@ -387,6 +401,9 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_kLastKitchenId);
     await prefs.remove(_kSeenDishIds);
+    await prefs.remove(_kAnalyticsOptIn);
+    analyticsOptIn = false;
+    await AnalyticsService.instance.reset();
     if (hasCloudEndpoint) {
       _activateDemo();
     }
@@ -403,10 +420,31 @@ class AppState extends ChangeNotifier {
     bumpDataVersion();
   }
 
+  static String _tabKey(int index) => switch (index) {
+        0 => 'home',
+        1 => 'chef',
+        2 => 'orders',
+        3 => 'profile',
+        _ => 'other',
+      };
+
+  String get _themeModeKey => switch (themeMode) {
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+        ThemeMode.light => 'light',
+      };
+
   void setTab(int index) {
     if (tabIndex == index) return;
     tabIndex = index;
     notifyListeners();
+    unawaited(trackFunnelEvent(
+      'tab_viewed',
+      properties: {
+        'tab': _tabKey(index),
+        'role': roleMode.storageKey,
+      },
+    ));
   }
 
   void bumpDataVersion() {
@@ -476,6 +514,14 @@ class AppState extends ChangeNotifier {
   int _badgeVersion = 0;
 
   void setForeground(bool visible) {
+    if (visible) {
+      AnalyticsService.instance.onAppResumed();
+    } else {
+      unawaited(AnalyticsService.instance.onAppPaused(
+        role: roleMode.storageKey,
+        skin: skinId.storageKey,
+      ));
+    }
     if (!isCloud) return;
     _debounce?.cancel();
     _backend.unsubscribeLiveUpdates();
@@ -551,15 +597,33 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kAnalyticsOptIn, value);
+    await AnalyticsService.instance.setOptIn(value);
+    if (value) {
+      unawaited(trackFunnelEvent(
+        'app_open',
+        properties: {
+          'source': 'opt_in',
+          'role': roleMode.storageKey,
+          'skin': skinId.storageKey,
+          'theme_mode': _themeModeKey,
+          'is_guest': isGuestMode,
+        },
+      ));
+    }
   }
 
-  /// Best-effort privacy-safe funnel telemetry (strictly allowlisted, never uploads recipes or photos).
+  /// Best-effort privacy-safe anonymous usage-habit telemetry.
+  /// Strictly opt-in (`analyticsOptIn == true`), uses resettable random anon ID,
+  /// never uploads user identity, recipes, dish names, notes, or photos.
   Future<void> trackFunnelEvent(
     String eventName, {
     Map<String, dynamic> properties = const {},
   }) async {
-    if (!analyticsOptIn || !isSignedIn) return;
-    await _backend.trackAnalyticsEvent(eventName, properties: properties);
+    if (!analyticsOptIn) return;
+    AnalyticsService.instance.track(eventName, properties: properties);
+    if (!isCloud) {
+      await _backend.trackAnalyticsEvent(eventName, properties: properties);
+    }
   }
 
   Future<void> setLastKitchenId(int kitchenId) async {
@@ -610,6 +674,7 @@ class AppState extends ChangeNotifier {
             ? 'system'
             : 'light';
     await prefs.setString(_kThemeMode, raw);
+    unawaited(trackFunnelEvent('theme_mode_changed', properties: {'theme_mode': raw}));
   }
 
   Future<void> setRoleMode(
@@ -639,6 +704,13 @@ class AppState extends ChangeNotifier {
     if (markGuideCompleted) {
       await prefs.setBool(_kGuideCompleted, true);
     }
+    unawaited(trackFunnelEvent(
+      'role_selected',
+      properties: {
+        'role': mode.storageKey,
+        'source': wasChosen ? 'settings' : 'onboarding',
+      },
+    ));
   }
 
   void startCoachMark(CoachMarkTrack track) {
@@ -651,12 +723,24 @@ class AppState extends ChangeNotifier {
     tabIndex = effectiveTrack == CoachMarkTrack.chef ? 1 : 0;
     coachMarkActive = true;
     notifyListeners();
+    unawaited(trackFunnelEvent(
+      'coach_mark_started',
+      properties: {'track': effectiveTrack.name},
+    ));
   }
 
-  Future<void> finishCoachMark() async {
+  Future<void> finishCoachMark({bool skipped = false, int? step}) async {
+    final track = coachMarkTrack;
     coachMarkActive = false;
     await completeGuide();
     notifyListeners();
+    unawaited(trackFunnelEvent(
+      skipped ? 'coach_mark_skipped' : 'coach_mark_completed',
+      properties: {
+        'track': track.name,
+        'step': ?step,
+      },
+    ));
   }
 
   Future<void> completeGuide() async {
@@ -673,6 +757,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kAppSkin, skin.storageKey);
+    unawaited(trackFunnelEvent('skin_changed', properties: {'skin': skin.storageKey}));
   }
 
   void setOnboardingDismissed(bool dismissed) {

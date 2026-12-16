@@ -739,6 +739,85 @@ app.post('/diagnostics/errors', async (c) => {
   return c.json({ ok: true, accepted }, 201);
 });
 
+// Opt-in anonymous UX Improvement Program telemetry (works for both guests & signed-in users,
+// unlinked to user accounts via resettable client-generated anonymous ID, 90-day retention).
+app.post('/analytics/events', async (c) => {
+  const ip = c.req.header('cf-connecting-ip') ?? 'unknown';
+  const allowed = await checkRateLimit(c.env.DB, `analytics_anon:${ip}`, 60, 600);
+  if (!allowed) return c.json({ error: 'rate_limited' }, 429);
+
+  const body = await c.req.json<{
+    clientId?: string;
+    eventName?: string;
+    properties?: Record<string, unknown>;
+    platform?: string;
+    appVersion?: string;
+    events?: {
+      eventName?: string;
+      properties?: Record<string, unknown>;
+      platform?: string;
+      appVersion?: string;
+      occurredAt?: string;
+    }[];
+  }>().catch(() => null);
+
+  if (!body || typeof body !== 'object') {
+    return c.json({ error: 'invalid_payload' }, 400);
+  }
+
+  const rawClientId = String(body.clientId ?? '').trim();
+  if (!/^[A-Za-z0-9_-]{8,64}$/.test(rawClientId)) {
+    return c.json({ error: 'invalid_client_id' }, 400);
+  }
+
+  const rawList = Array.isArray(body.events) && body.events.length > 0
+    ? body.events.slice(0, 25)
+    : [{ eventName: body.eventName, properties: body.properties, platform: body.platform, appVersion: body.appVersion }];
+
+  const anonHash = await hashAnalyticsUserId(`anon:${rawClientId}`, c.env.JWT_SECRET);
+  const now = nowIso();
+  const cutoff = new Date(Date.now() - 90 * 86400 * 1000).toISOString();
+  const stmts: D1PreparedStatement[] = [];
+  let accepted = 0;
+
+  for (const item of rawList) {
+    const name = String(item.eventName ?? '').trim();
+    if (!ALLOWED_ANALYTICS_EVENTS.has(name)) {
+      if (rawList.length === 1) {
+        return c.json({ error: 'invalid_event_name' }, 400);
+      }
+      continue;
+    }
+    const safeProps = sanitizeAnalyticsProperties(item.properties);
+    const rawPlat = String(item.platform ?? body.platform ?? 'unknown').trim().toLowerCase();
+    const plat = ['ios', 'android', 'wechat', 'web'].includes(rawPlat) ? rawPlat : 'unknown';
+    const ver = String(item.appVersion ?? body.appVersion ?? '').trim().slice(0, 20);
+    // Clamp optional client timestamp to within +/- 7 days of server clock
+    let createdAt = now;
+    if (typeof item.occurredAt === 'string' && item.occurredAt.trim()) {
+      const parsed = Date.parse(item.occurredAt);
+      if (Number.isFinite(parsed) && Math.abs(Date.now() - parsed) <= 7 * 86400 * 1000) {
+        createdAt = new Date(parsed).toISOString();
+      }
+    }
+    stmts.push(
+      c.env.DB.prepare(
+        `INSERT INTO analytics_events (user_id_hash, event_name, properties_json, platform, app_version, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      ).bind(anonHash, name, JSON.stringify(safeProps), plat, ver, createdAt),
+    );
+    accepted += 1;
+  }
+
+  if (stmts.length > 0) {
+    stmts.push(
+      c.env.DB.prepare(`DELETE FROM analytics_events WHERE created_at < ?`).bind(cutoff),
+    );
+    await c.env.DB.batch(stmts);
+  }
+  return c.json({ ok: true, accepted }, 201);
+});
+
 interface DishCatalogRow {
   id: string;
   category_id: string;

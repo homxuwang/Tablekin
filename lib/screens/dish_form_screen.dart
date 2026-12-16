@@ -294,6 +294,12 @@ class _DishFormScreenState extends State<DishFormScreen> {
       await backend.replaceDishIngredients(saved.id, widget.kitchenId, recipePayload);
 
       if (!mounted) return;
+      if (!_isEdit) {
+        AppStateScope.read(context).trackFunnelEvent(
+          'dish_created',
+          properties: {'source': 'manual'},
+        );
+      }
       showAppToast(context, _isEdit ? '菜品已保存' : '菜品已添加');
       Navigator.of(context).pop(saved);
     } catch (e) {

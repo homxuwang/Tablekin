@@ -169,7 +169,12 @@ class _MenuScreenState extends State<MenuScreen> {
       }
     });
     try {
-      await AppStateScope.read(context).backend.toggleDishReaction(dish.id, 'favorite');
+      final state = AppStateScope.read(context);
+      await state.backend.toggleDishReaction(dish.id, 'favorite');
+      state.trackFunnelEvent(
+        'dish_favorited',
+        properties: {'action': wasFav ? 'remove' : 'add'},
+      );
     } catch (_) {
       if (!mounted) return;
       setState(() {

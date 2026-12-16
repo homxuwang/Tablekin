@@ -213,6 +213,13 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
           nickname: _nickCtrl.text.trim(),
         );
         await state.refreshBadges();
+        state.trackFunnelEvent(
+          'kitchen_created',
+          properties: {
+            'inventory_mode': _inventoryMode,
+            'theme_id': _themeId,
+          },
+        );
         if (!mounted) return;
         state.bumpDataVersion();
         setState(() => _saving = false);

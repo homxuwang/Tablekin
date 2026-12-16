@@ -204,6 +204,13 @@ class _CartScreenState extends State<CartScreen> {
         mealTimeEnd: _mealType == 'range' && _timeEnd.isNotEmpty ? _timeEnd : null,
       );
       state.clearCart(widget.kitchenId);
+      state.trackFunnelEvent(
+        'order_placed',
+        properties: {
+          'dish_count': entries.fold<int>(0, (s, e) => s + e.count),
+          'source': 'menu',
+        },
+      );
       await state.refreshBadges();
       if (!mounted) return;
       showAppToast(context, '已发送');

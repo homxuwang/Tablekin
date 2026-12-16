@@ -253,7 +253,7 @@ class _CoachMarkOverlayState extends State<CoachMarkOverlay> {
       });
       _scheduleResolve();
     } else {
-      state.finishCoachMark();
+      state.finishCoachMark(skipped: false, step: _stepIndex + 1);
     }
   }
 
@@ -399,7 +399,7 @@ class _CoachMarkOverlayState extends State<CoachMarkOverlay> {
                           key: const ValueKey('coach.skip'),
                           onTap: () {
                             HapticFeedback.selectionClick();
-                            state.finishCoachMark();
+                            state.finishCoachMark(skipped: true, step: idx + 1);
                           },
                           child: Padding(
                             padding: const EdgeInsets.only(left: 6, top: 4, bottom: 4),

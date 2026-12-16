@@ -182,15 +182,34 @@ export async function getUserEntitlement(
   };
 }
 
-// Strict allowlist for minimal funnel & retention telemetry.
+// Strict allowlist for minimal funnel, retention & usage-habit telemetry.
 // NEVER collects private dish names, recipes, stories, notes, emails, or image URLs/paths.
 export const ALLOWED_ANALYTICS_EVENTS = new Set([
+  // Lifecycle & navigation
   'app_open',
+  'session_end',
+  'tab_viewed',
+  // Identity, appearance & onboarding
+  'role_selected',
+  'skin_changed',
+  'theme_mode_changed',
+  'coach_mark_started',
+  'coach_mark_completed',
+  'coach_mark_skipped',
+  // Core kitchen, catalog & ordering habits
   'kitchen_created',
+  'kitchen_joined',
   'dish_created',
+  'catalog_searched',
+  'catalog_imported',
+  'dish_favorited',
+  'today_menu_updated',
   'ai_menu_confirmed',
   'order_placed',
   'order_completed',
+  'invite_created',
+  'auth_completed',
+  // Social, memories & themes
   'friend_added',
   'meal_event_created',
   'meal_event_confirmed',
@@ -212,6 +231,21 @@ const ALLOWED_ANALYTICS_PROP_KEYS = new Set([
   'period',
   'mode',
   'tier',
+  // Usage-habit dimensions (enum/numeric/boolean only)
+  'tab',
+  'role',
+  'skin',
+  'theme_mode',
+  'track',
+  'step',
+  'category',
+  'action',
+  'provider',
+  'duration_sec',
+  'is_guest',
+  'locale',
+  'screen',
+  'count',
 ]);
 
 export function sanitizeAnalyticsProperties(raw: unknown): Record<string, string | number | boolean> {

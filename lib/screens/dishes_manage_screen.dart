@@ -305,6 +305,10 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
       final availableCount =
           _dishes.where((d) => _draftAvailable[d.id] ?? d.isAvailable).length;
       state.bumpDataVersion();
+      state.trackFunnelEvent(
+        'today_menu_updated',
+        properties: {'dish_count': availableCount},
+      );
       if (!mounted) return;
       setState(() {
         _todayMenuMode = false;

@@ -365,7 +365,10 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                               label: '标记已做好',
                               loading: _busy,
                               onPressed: () => _runAction(
-                                () => state.backend.finishOrder(order.id),
+                                () async {
+                                  await state.backend.finishOrder(order.id);
+                                  state.trackFunnelEvent('order_completed', properties: {'source': 'order_detail'});
+                                },
                                 '已标记做好',
                               ),
                             ),

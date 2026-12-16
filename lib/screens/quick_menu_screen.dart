@@ -404,6 +404,13 @@ class _QuickMenuScreenState extends State<QuickMenuScreen> {
         },
       );
       _done = true;
+      state.trackFunnelEvent(
+        'catalog_imported',
+        properties: {
+          'dish_count': _importedDishes.length,
+          'source': customNames.isNotEmpty && templates.isEmpty ? 'custom' : 'catalog',
+        },
+      );
     } catch (_) {
       _failed = true;
     } finally {

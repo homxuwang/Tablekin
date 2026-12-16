@@ -10,6 +10,7 @@ import '../utils/error_messages.dart';
 import '../widgets/coach_mark_overlay.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/sticker_art.dart';
+import '../widgets/ux_improvement_sheet.dart';
 import 'auth_screen.dart';
 import 'food_memories_screen.dart';
 import 'friends_social_screen.dart';
@@ -406,25 +407,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Divider()),
                 Row(
                   children: [
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('匿名体验改进统计', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
-                          SizedBox(height: 2),
-                          Text(
-                            '帮助改进体验，不含菜谱与照片',
-                            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                          ),
-                        ],
+                    Expanded(
+                      child: GestureDetector(
+                        key: const ValueKey('settings.ux_plan.info'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => showUxImprovementPlanSheet(context),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Text(
+                                  '用户体验改进计划',
+                                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '说明',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.skin.accentColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              state.analyticsOptIn
+                                  ? '已加入 · 匿名上传功能频次与偏好，不含菜谱与照片'
+                                  : '未加入 · 开启后匿名上传使用习惯，帮助优化体验',
+                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 12),
                     CupertinoSwitch(
+                      key: const ValueKey('settings.ux_plan.switch'),
                       value: state.analyticsOptIn,
                       activeTrackColor: context.skin.switchActiveColor,
                       inactiveTrackColor: context.skin.switchInactiveColor,
-                      onChanged: (v) => state.setAnalyticsOptIn(v),
+                      onChanged: (v) async {
+                        await state.setAnalyticsOptIn(v);
+                        if (!context.mounted) return;
+                        showAppToast(
+                          context,
+                          v ? '已加入用户体验改进计划，感谢支持' : '已退出改进计划，并清除本机匿名标识',
+                        );
+                      },
                     ),
                   ],
                 ),

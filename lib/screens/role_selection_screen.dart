@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../utils/language.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/sticker_art.dart';
+import '../widgets/ux_improvement_sheet.dart';
 
 /// Minimalist first-launch role picker so users start with the exact tabs they need.
 /// One tap enters immediately; can be skipped or changed anytime in Profile.
@@ -25,6 +26,7 @@ class RoleSelectionScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final state = AppStateScope.of(context);
     final skin = context.skin;
     return Scaffold(
       body: SkinPaperBackground(
@@ -132,6 +134,73 @@ class RoleSelectionScreen extends StatelessWidget {
                 ),
                 recommended: true,
                 onTap: () => _select(context, AppRoleMode.both),
+              ),
+              const SizedBox(height: 18),
+              AppCard(
+                key: const ValueKey('role.ux_plan.card'),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => showUxImprovementPlanSheet(context),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    copyFor(context, 'UX Improvement Program', '加入用户体验改进计划'),
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: skin.inkColor,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  copyFor(context, 'Details', '了解详情'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: skin.accentColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              copyFor(
+                                context,
+                                'Share anonymous usage habits to help us improve. No recipes or photos.',
+                                '匿名上传功能使用习惯与偏好，绝不含菜谱与照片，随时可关闭',
+                              ),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: skin.secondaryInkColor,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    CupertinoSwitch(
+                      key: const ValueKey('role.ux_plan.switch'),
+                      value: state.analyticsOptIn,
+                      activeTrackColor: skin.switchActiveColor,
+                      inactiveTrackColor: skin.switchInactiveColor,
+                      onChanged: (v) {
+                        HapticFeedback.selectionClick();
+                        state.setAnalyticsOptIn(v);
+                      },
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

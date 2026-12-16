@@ -114,11 +114,13 @@ class _MembersScreenState extends State<MembersScreen> {
 
     setState(() => _inviteBusy = true);
     try {
-      final created = await AppStateScope.read(context).backend.createKitchenInvite(
+      final state = AppStateScope.read(context);
+      final created = await state.backend.createKitchenInvite(
             widget.kitchenId,
             role: role,
             expiresInDays: days > 0 ? days : null,
           );
+      state.trackFunnelEvent('invite_created', properties: {'role': role});
       await _load();
       if (mounted) {
         showAppToast(

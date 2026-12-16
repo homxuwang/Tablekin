@@ -600,7 +600,14 @@ class _OrdersScreenState extends State<OrdersScreen> {
                     '已做好',
                     primary: true,
                     busy: busy,
-                    onTap: () => _runOrderAction(order.id, () => state.backend.finishOrder(order.id), '已标记做好'),
+                    onTap: () => _runOrderAction(
+                      order.id,
+                      () async {
+                        await state.backend.finishOrder(order.id);
+                        state.trackFunnelEvent('order_completed', properties: {'source': 'orders_list'});
+                      },
+                      '已标记做好',
+                    ),
                   ),
                 if (_segment == 'mine' && order.status == 'pending')
                   _orderBtn(

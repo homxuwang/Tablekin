@@ -4,6 +4,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../config/app_config.dart';
 import '../models/models.dart';
 import 'api_cache.dart';
 import 'app_logger.dart';
@@ -1981,7 +1982,7 @@ class CloudflareKitchenBackend implements KitchenBackend {
         'eventName': eventName,
         'properties': properties,
         'platform': platform,
-        'appVersion': '2.0.0',
+        'appVersion': AppConfig.appVersion,
       });
     } catch (_) {
       // Telemetry is strictly best-effort and never breaks UX.
