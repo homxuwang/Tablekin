@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/auth_gate.dart';
 import '../utils/error_messages.dart';
+import '../widgets/coach_mark_overlay.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/onboarding_card.dart';
 import '../widgets/sticker_art.dart';
@@ -21,7 +22,6 @@ import 'members_screen.dart';
 import 'menu_screen.dart';
 import 'order_detail_screen.dart';
 import 'search_screen.dart';
-import 'user_guide_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -392,35 +392,35 @@ class _HomeScreenState extends State<HomeScreen> {
                       },
                     ),
                     const SizedBox(width: 8),
-                    _quickPill(
-                      icon: CupertinoIcons.ticket,
-                      label: copyFor(context, 'Join kitchen', '加入厨房'),
-                      isDark: isDark,
-                      onTap: () async {
-                        final ok = await requireCloudAccount(
-                          context,
-                          icon: CupertinoIcons.ticket,
-                          title: copyFor(context, 'Sign in to join a kitchen', '登录后加入亲友厨房'),
-                          message: copyFor(
+                    KeyedSubtree(
+                      key: CoachMarkAnchors.homeJoinKitchen,
+                      child: _quickPill(
+                        icon: CupertinoIcons.ticket,
+                        label: copyFor(context, 'Join kitchen', '加入厨房'),
+                        isDark: isDark,
+                        onTap: () async {
+                          final ok = await requireCloudAccount(
                             context,
-                            'Sign in to enter an invite code or link and order from your family or friends.',
-                            '登录后即可凭邀请码加入亲友的厨房并在线点菜。',
-                          ),
-                        );
-                        if (!ok || !context.mounted) return;
-                        await pushCupertino(context, const JoinKitchenScreen());
-                        if (mounted) _load();
-                      },
+                            icon: CupertinoIcons.ticket,
+                            title: copyFor(context, 'Sign in to join a kitchen', '登录后加入亲友厨房'),
+                            message: copyFor(
+                              context,
+                              'Sign in to enter an invite code or link and order from your family or friends.',
+                              '登录后即可凭邀请码加入亲友的厨房并在线点菜。',
+                            ),
+                          );
+                          if (!ok || !context.mounted) return;
+                          await pushCupertino(context, const JoinKitchenScreen());
+                          if (mounted) _load();
+                        },
+                      ),
                     ),
                     const SizedBox(width: 8),
                     _quickPill(
                       icon: CupertinoIcons.book,
                       label: copyFor(context, 'Guide', '新手指引'),
                       isDark: isDark,
-                      onTap: () => pushCupertino(
-                        context,
-                        const UserGuideScreen(initialTrack: UserGuideTrack.diner),
-                      ),
+                      onTap: () => state.startCoachMark(CoachMarkTrack.diner),
                     ),
                     if (_pendingInvitations.isNotEmpty) const SizedBox(width: 8),
                     if (_pendingInvitations.isNotEmpty) _quickPill(
@@ -573,6 +573,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const KitchenCardSkeleton(count: 2)
               else if (_visibleKitchens.isEmpty)
                 EmptyStateView(
+                  key: CoachMarkAnchors.homeKitchenList,
                   icon: CupertinoIcons.flame,
                   title: AppConfig.enablePublicKitchens ? copyFor(context, 'No public kitchens yet', '还没有公开的厨房') : copyFor(context, 'Pull up a chair', '还没有加入亲友的厨房'),
                   subtitle: copyFor(context, 'Enter an invite code or start your own kitchen.', '输入朋友发来的邀请码加入，或去「下厨」建一个自己的厨房。'),
@@ -619,8 +620,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                 )
-              else
-                ..._visibleKitchens.map((k) => _buildKitchenCard(context, state, k, isDark)),
+              else ...[
+                KeyedSubtree(
+                  key: CoachMarkAnchors.homeKitchenList,
+                  child: _buildKitchenCard(context, state, _visibleKitchens.first, isDark),
+                ),
+                ..._visibleKitchens.skip(1).map((k) => _buildKitchenCard(context, state, k, isDark)),
+              ],
 
               // 6. Skippable 4-step onboarding checklist (placed cleanly below kitchens so browsing leads)
               if (!_loading && !state.onboardingDismissed) ...[

@@ -11,6 +11,7 @@ import '../services/kitchen_backend.dart';
 import '../services/local_demo_backend.dart';
 import '../services/push_notification_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/coach_mark_overlay.dart';
 
 enum AppRoleMode {
   diner,
@@ -80,6 +81,8 @@ class AppState extends ChangeNotifier {
   AppRoleMode roleMode = AppRoleMode.both;
   bool roleChosen = false;
   bool guideCompleted = false;
+  bool coachMarkActive = false;
+  CoachMarkTrack coachMarkTrack = CoachMarkTrack.diner;
   // Profile can reopen the checklist for this session only.
   bool onboardingDismissed = true;
   bool analyticsOptIn = true;
@@ -614,10 +617,17 @@ class AppState extends ChangeNotifier {
     bool jumpToDefaultTab = false,
     bool markGuideCompleted = false,
   }) async {
+    final wasChosen = roleChosen;
     roleMode = mode;
     roleChosen = true;
     if (markGuideCompleted) {
       guideCompleted = true;
+      coachMarkActive = false;
+    } else if (!wasChosen && !guideCompleted) {
+      coachMarkTrack = mode == AppRoleMode.chef
+          ? CoachMarkTrack.chef
+          : CoachMarkTrack.diner;
+      coachMarkActive = true;
     }
     if (jumpToDefaultTab || !mode.visibleTabs.contains(tabIndex)) {
       tabIndex = mode.defaultTabIndex;
@@ -629,6 +639,24 @@ class AppState extends ChangeNotifier {
     if (markGuideCompleted) {
       await prefs.setBool(_kGuideCompleted, true);
     }
+  }
+
+  void startCoachMark(CoachMarkTrack track) {
+    final effectiveTrack = track == CoachMarkTrack.chef && !roleMode.visibleTabs.contains(1)
+        ? CoachMarkTrack.diner
+        : (track == CoachMarkTrack.diner && !roleMode.visibleTabs.contains(0)
+            ? CoachMarkTrack.chef
+            : track);
+    coachMarkTrack = effectiveTrack;
+    tabIndex = effectiveTrack == CoachMarkTrack.chef ? 1 : 0;
+    coachMarkActive = true;
+    notifyListeners();
+  }
+
+  Future<void> finishCoachMark() async {
+    coachMarkActive = false;
+    await completeGuide();
+    notifyListeners();
   }
 
   Future<void> completeGuide() async {

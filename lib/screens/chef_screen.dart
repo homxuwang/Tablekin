@@ -8,6 +8,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/auth_gate.dart';
 import '../utils/error_messages.dart';
+import '../widgets/coach_mark_overlay.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/share_card_sheet.dart';
 import '../widgets/sticker_art.dart';
@@ -17,7 +18,6 @@ import 'manage_screen.dart';
 import 'members_screen.dart';
 import 'menu_screen.dart';
 import 'quick_menu_screen.dart';
-import 'user_guide_screen.dart';
 
 class ChefScreen extends StatefulWidget {
   const ChefScreen({super.key});
@@ -262,10 +262,7 @@ class _ChefScreenState extends State<ChefScreen> {
                   CircleIconButton(
                     icon: CupertinoIcons.question_circle,
                     semanticLabel: copyFor(context, 'Quick start guide', '新手开厨房指引'),
-                    onTap: () => pushCupertino(
-                      context,
-                      const UserGuideScreen(initialTrack: UserGuideTrack.chef),
-                    ),
+                    onTap: () => state.startCoachMark(CoachMarkTrack.chef),
                   ),
                   const SizedBox(width: 4),
                   CircleIconButton(
@@ -288,25 +285,28 @@ class _ChefScreenState extends State<ChefScreen> {
                     },
                   ),
                   const SizedBox(width: 4),
-                  CircleIconButton(
-                    icon: CupertinoIcons.plus,
-                    active: true,
-                    semanticLabel: copyFor(context, 'New kitchen', '新建厨房'),
-                    onTap: () async {
-                      final ok = await requireCloudAccount(
-                        context,
-                        icon: CupertinoIcons.flame,
-                        title: copyFor(context, 'Sign in to create your kitchen', '登录后创建你的厨房'),
-                        message: copyFor(
+                  KeyedSubtree(
+                    key: CoachMarkAnchors.chefNewKitchen,
+                    child: CircleIconButton(
+                      icon: CupertinoIcons.plus,
+                      active: true,
+                      semanticLabel: copyFor(context, 'New kitchen', '新建厨房'),
+                      onTap: () async {
+                        final ok = await requireCloudAccount(
                           context,
-                          'Try editing the sample kitchen as a guest, or sign in to create and sync your own kitchen in the cloud.',
-                          '登录后即可创建自己的厨房，菜谱和照片都会安全保存，方便随时分享给亲友。',
-                        ),
-                      );
-                      if (!ok || !context.mounted) return;
-                      final created = await pushCupertino(context, const KitchenFormScreen());
-                      if (created != null) _load();
-                    },
+                          icon: CupertinoIcons.flame,
+                          title: copyFor(context, 'Sign in to create your kitchen', '登录后创建你的厨房'),
+                          message: copyFor(
+                            context,
+                            'Try editing the sample kitchen as a guest, or sign in to create and sync your own kitchen in the cloud.',
+                            '登录后即可创建自己的厨房，菜谱和照片都会安全保存，方便随时分享给亲友。',
+                          ),
+                        );
+                        if (!ok || !context.mounted) return;
+                        final created = await pushCupertino(context, const KitchenFormScreen());
+                        if (created != null) _load();
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -379,37 +379,42 @@ class _ChefScreenState extends State<ChefScreen> {
               if (_loading)
                 const KitchenCardSkeleton(count: 2)
               else if (managed.isEmpty)
-                EmptyStateView(
-                  icon: CupertinoIcons.house,
-                  title: copyFor(context, 'No kitchens yet', '还没有厨房'),
-                  subtitle: copyFor(context, 'Start a menu and share it with friends.', '新建厨房后，就可以添加菜品并分享给亲友。'),
-                  action: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      PrimaryPillButton(
-                        label: copyFor(context, 'New kitchen', '新建厨房'),
-                        onPressed: () async {
-                          final created = await pushCupertino(context, const KitchenFormScreen());
-                          if (created != null) _load();
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      GhostPillButton(
-                        label: copyFor(context, 'How to open a kitchen', '先看看怎么开厨房'),
-                        onPressed: () => pushCupertino(
-                          context,
-                          const UserGuideScreen(initialTrack: UserGuideTrack.chef),
+                KeyedSubtree(
+                  key: CoachMarkAnchors.chefKitchenArea,
+                  child: EmptyStateView(
+                    icon: CupertinoIcons.house,
+                    title: copyFor(context, 'No kitchens yet', '还没有厨房'),
+                    subtitle: copyFor(context, 'Start a menu and share it with friends.', '新建厨房后，就可以添加菜品并分享给亲友。'),
+                    action: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        PrimaryPillButton(
+                          label: copyFor(context, 'New kitchen', '新建厨房'),
+                          onPressed: () async {
+                            final created = await pushCupertino(context, const KitchenFormScreen());
+                            if (created != null) _load();
+                          },
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 10),
+                        GhostPillButton(
+                          label: copyFor(context, 'How to open a kitchen', '先看看怎么开厨房'),
+                          onPressed: () => state.startCoachMark(CoachMarkTrack.chef),
+                        ),
+                      ],
+                    ),
                   ),
                 )
               else
-                ...[...todoKitchens, ...managed.where((k) => !todoKitchens.contains(k))].map((k) {
+                ...() {
+                  final ordered = [...todoKitchens, ...managed.where((k) => !todoKitchens.contains(k))];
+                  return ordered.asMap().entries.map((entry) {
+                  final isFirstCard = entry.key == 0;
+                  final k = entry.value;
                   final count = _dishCounts[k.id] ?? 0;
                   final coverUrl = k.coverPath != null ? _coverUrls[k.coverPath!] : null;
                   final uploading = _uploadingKitchenId == k.id;
                   return Padding(
+                    key: isFirstCard ? CoachMarkAnchors.chefKitchenArea : null,
                     padding: const EdgeInsets.only(bottom: 16),
                     child: AppCard(
                       padding: EdgeInsets.zero,
@@ -536,6 +541,7 @@ class _ChefScreenState extends State<ChefScreen> {
                           ),
                           const Divider(),
                           Padding(
+                            key: isFirstCard ? CoachMarkAnchors.chefShareRow : null,
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                             child: Row(
                               children: [
@@ -581,7 +587,8 @@ class _ChefScreenState extends State<ChefScreen> {
                       ),
                     ),
                   );
-                }),
+                });
+                }(),
             ],
           ),
         ),

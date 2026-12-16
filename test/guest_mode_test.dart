@@ -139,26 +139,27 @@ void main() {
     expect(find.byKey(const ValueKey('role.choice.chef')), findsOneWidget);
     expect(find.byKey(const ValueKey('role.choice.both')), findsOneWidget);
 
-    // Tap "我来点菜" -> opens tailored Diner Step-by-Step Guide (3 steps)
+    // Tap "我来点菜" -> lands on live HomeScreen with Spotlight CoachMarkOverlay (3 steps)
     await tester.tap(find.byKey(const ValueKey('role.choice.diner')));
     await tester.pumpAndSettle();
     expect(state.roleChosen, isTrue);
     expect(state.roleMode, AppRoleMode.diner);
     expect(state.guideCompleted, isFalse);
-    expect(find.text('新手使用指引'), findsOneWidget);
-    expect(find.text('输入邀请码加入亲友厨房'), findsOneWidget);
+    expect(find.byKey(const ValueKey('coach.overlay')), findsOneWidget);
+    expect(find.text('点这里加入亲友的厨房'), findsOneWidget);
 
-    // Step through Diner guide -> finish into 3-tab Diner view (逛厨房 · 订单 · 我的; hides 下厨)
-    await tester.tap(find.byKey(const ValueKey('guide.next')));
+    // Step through Diner spotlight overlay -> finishes cleanly onto 3-tab Diner view
+    await tester.tap(find.byKey(const ValueKey('coach.next')));
     await tester.pumpAndSettle();
-    expect(find.text('逛菜单、选菜并写口味备注'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('guide.next')));
+    expect(find.text('点进厨房逛菜单、收藏与加篮'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('coach.next')));
     await tester.pumpAndSettle();
-    expect(find.text('提交点单，坐等开饭'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('guide.next')));
+    expect(find.text('在这里追踪做菜进度与再来一单'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('coach.next')));
     await tester.pumpAndSettle();
 
     expect(state.guideCompleted, isTrue);
+    expect(find.byKey(const ValueKey('coach.overlay')), findsNothing);
     expect(find.text('逛厨房'), findsOneWidget);
     expect(find.text('订单'), findsOneWidget);
     expect(find.text('我的'), findsOneWidget);
@@ -186,7 +187,7 @@ void main() {
     expect(find.text('我的'), findsWidgets);
   });
 
-  testWidgets('First launch role selection opens step-by-step guide and does not repeat on relaunch', (tester) async {
+  testWidgets('First launch role selection shows live-UI spotlight guide and does not repeat on relaunch', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
     await state.init();
@@ -194,23 +195,25 @@ void main() {
     await tester.pumpWidget(TablejoApp(initialState: state, showLaunchAnimation: false));
     await tester.pumpAndSettle();
 
-    // Selecting Chef role opens the 4-step Kitchen Guide
+    // Selecting Chef role lands on ChefScreen with live 4-step Spotlight CoachMarkOverlay
     await tester.tap(find.byKey(const ValueKey('role.choice.chef')));
     await tester.pumpAndSettle();
-    expect(find.text('开一家只招待亲友的小厨房'), findsOneWidget);
+    expect(find.byKey(const ValueKey('coach.overlay')), findsOneWidget);
+    expect(find.text('点这里新建你的私人厨房'), findsOneWidget);
 
-    // Can switch between Kitchen and Diner tracks freely
-    await tester.tap(find.text('怎么去点菜 · 3步'));
+    // Next step highlights kitchen management area
+    await tester.tap(find.byKey(const ValueKey('coach.next')));
     await tester.pumpAndSettle();
-    expect(find.text('输入邀请码加入亲友厨房'), findsOneWidget);
+    expect(find.text('从近 300 道常见菜一键加菜'), findsOneWidget);
 
-    // Tapping skip finishes the guide cleanly and enters the main app
-    await tester.tap(find.byKey(const ValueKey('guide.skip')));
+    // Tapping skip finishes spotlight guide cleanly
+    await tester.tap(find.byKey(const ValueKey('coach.skip')));
     await tester.pumpAndSettle();
     expect(state.guideCompleted, isTrue);
+    expect(find.byKey(const ValueKey('coach.overlay')), findsNothing);
     expect(find.text('我的厨房'), findsOneWidget);
 
-    // Relaunch goes straight to main app without showing role picker or guide again
+    // Relaunch goes straight to main app without showing role picker or spotlight again
     await tester.pumpWidget(const SizedBox.shrink());
     final restored = AppState();
     await restored.init();
@@ -218,6 +221,7 @@ void main() {
     await tester.pumpWidget(TablejoApp(initialState: restored, showLaunchAnimation: false));
     await tester.pumpAndSettle();
     expect(restored.guideCompleted, isTrue);
+    expect(find.byKey(const ValueKey('coach.overlay')), findsNothing);
     expect(find.text('我的厨房'), findsOneWidget);
     expect(restored.onboardingDismissed, isTrue);
   });

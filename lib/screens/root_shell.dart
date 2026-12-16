@@ -5,13 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/coach_mark_overlay.dart';
 import 'auth_screen.dart';
 import 'chef_screen.dart';
 import 'home_screen.dart';
 import 'orders_screen.dart';
 import 'role_selection_screen.dart';
 import 'settings_screen.dart';
-import 'user_guide_screen.dart';
 
 class RootShell extends StatefulWidget {
   const RootShell({super.key});
@@ -73,15 +73,6 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
       return const RoleSelectionScreen();
     }
 
-    if (!state.guideCompleted) {
-      return UserGuideScreen(
-        onboardingMode: true,
-        initialTrack: state.roleMode == AppRoleMode.diner
-            ? UserGuideTrack.diner
-            : UserGuideTrack.chef,
-      );
-    }
-
     final visibleTabs = state.roleMode.visibleTabs;
     final activeIndex = visibleTabs.contains(state.tabIndex)
         ? state.tabIndex
@@ -91,83 +82,92 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     final barBg = skin.navBarColor;
     final barBorder = skin.navBarBorderColor;
 
-    return Scaffold(
-      extendBody: true,
-      body: IndexedStack(
-        index: activeIndex,
-        children: const [
-          HomeScreen(),
-          ChefScreen(),
-          OrdersScreen(),
-          SettingsScreen(embeddedInTab: true),
-        ],
-      ),
-      bottomNavigationBar: ClipRect(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-          child: Container(
-            decoration: BoxDecoration(
-              color: barBg,
-              border: Border(top: BorderSide(color: barBorder, width: skin.navBarBorderWidth)),
-            ),
-            child: SafeArea(
-              top: false,
-              child: SizedBox(
-                height: 58,
-                child: Row(
-                  children: [
-                    if (visibleTabs.contains(0))
-                      _tabItem(
-                        context,
-                        index: 0,
-                        icon: CupertinoIcons.compass,
-                        activeIcon: CupertinoIcons.compass_fill,
-                        label: copyFor(context, 'Explore', '逛厨房'),
-                        active: activeIndex == 0,
-                      ),
-                    if (visibleTabs.contains(1))
-                      _tabItem(
-                        context,
-                        index: 1,
-                        icon: CupertinoIcons.flame,
-                        activeIcon: CupertinoIcons.flame_fill,
-                        label: copyFor(context, 'Kitchen', '下厨'),
-                        active: activeIndex == 1,
-                      ),
-                    if (visibleTabs.contains(2))
-                      _tabItem(
-                        context,
-                        index: 2,
-                        icon: CupertinoIcons.tray,
-                        activeIcon: CupertinoIcons.tray_fill,
-                        label: state.roleMode == AppRoleMode.chef
-                            ? copyFor(context, 'Incoming', '接单')
-                            : copyFor(context, 'Orders', '订单'),
-                        active: activeIndex == 2,
-                        badge: badge,
-                      ),
-                    if (visibleTabs.contains(3))
-                      _tabItem(
-                        context,
-                        index: 3,
-                        icon: CupertinoIcons.person,
-                        activeIcon: CupertinoIcons.person_fill,
-                        label: copyFor(context, 'Profile', '我的'),
-                        active: activeIndex == 3,
-                      ),
-                  ],
+    final showCoach = state.coachMarkActive || !state.guideCompleted;
+
+    return Stack(
+      children: [
+        Scaffold(
+          extendBody: true,
+          body: IndexedStack(
+            index: activeIndex,
+            children: const [
+              HomeScreen(),
+              ChefScreen(),
+              OrdersScreen(),
+              SettingsScreen(embeddedInTab: true),
+            ],
+          ),
+          bottomNavigationBar: ClipRect(
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: barBg,
+                  border: Border(top: BorderSide(color: barBorder, width: skin.navBarBorderWidth)),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: SizedBox(
+                    height: 58,
+                    child: Row(
+                      children: [
+                        if (visibleTabs.contains(0))
+                          _tabItem(
+                            context,
+                            index: 0,
+                            icon: CupertinoIcons.compass,
+                            activeIcon: CupertinoIcons.compass_fill,
+                            label: copyFor(context, 'Explore', '逛厨房'),
+                            active: activeIndex == 0,
+                          ),
+                        if (visibleTabs.contains(1))
+                          _tabItem(
+                            context,
+                            index: 1,
+                            icon: CupertinoIcons.flame,
+                            activeIcon: CupertinoIcons.flame_fill,
+                            label: copyFor(context, 'Kitchen', '下厨'),
+                            active: activeIndex == 1,
+                          ),
+                        if (visibleTabs.contains(2))
+                          _tabItem(
+                            context,
+                            index: 2,
+                            anchorKey: CoachMarkAnchors.navOrdersTab,
+                            icon: CupertinoIcons.tray,
+                            activeIcon: CupertinoIcons.tray_fill,
+                            label: state.roleMode == AppRoleMode.chef
+                                ? copyFor(context, 'Incoming', '接单')
+                                : copyFor(context, 'Orders', '订单'),
+                            active: activeIndex == 2,
+                            badge: badge,
+                          ),
+                        if (visibleTabs.contains(3))
+                          _tabItem(
+                            context,
+                            index: 3,
+                            icon: CupertinoIcons.person,
+                            activeIcon: CupertinoIcons.person_fill,
+                            label: copyFor(context, 'Profile', '我的'),
+                            active: activeIndex == 3,
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ),
+        if (showCoach) const CoachMarkOverlay(),
+      ],
     );
   }
 
   Widget _tabItem(
     BuildContext context, {
     required int index,
+    GlobalKey? anchorKey,
     required IconData icon,
     required IconData activeIcon,
     required String label,
@@ -212,7 +212,9 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
     );
     final disableAnimations = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Expanded(
-      child: Semantics(
+      child: KeyedSubtree(
+        key: anchorKey,
+        child: Semantics(
         button: true,
         selected: active,
         label: badge > 0 ? '$label，$badge 条待处理' : label,
@@ -268,6 +270,7 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
             ],
           ),
         ),
+      ),
       ),
     );
   }

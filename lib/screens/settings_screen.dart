@@ -7,6 +7,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/auth_gate.dart';
 import '../utils/error_messages.dart';
+import '../widgets/coach_mark_overlay.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/sticker_art.dart';
 import 'auth_screen.dart';
@@ -15,7 +16,6 @@ import 'friends_social_screen.dart';
 import 'notification_settings_screen.dart';
 import 'stats_screen.dart';
 import 'theme_plus_screen.dart';
-import 'user_guide_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final bool embeddedInTab;
@@ -431,21 +431,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider()),
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTap: () async {
-                    final jump = await pushCupertino<UserGuideTrack?>(
-                      context,
-                      UserGuideScreen(
-                        initialTrack: state.roleMode == AppRoleMode.diner
-                            ? UserGuideTrack.diner
-                            : UserGuideTrack.chef,
-                      ),
+                  onTap: () {
+                    state.startCoachMark(
+                      state.roleMode == AppRoleMode.diner
+                          ? CoachMarkTrack.diner
+                          : CoachMarkTrack.chef,
                     );
-                    if (!context.mounted || jump == null) return;
-                    if (jump == UserGuideTrack.chef && state.roleMode.visibleTabs.contains(1)) {
-                      state.setTab(1);
-                    } else if (jump == UserGuideTrack.diner && state.roleMode.visibleTabs.contains(0)) {
-                      state.setTab(0);
-                    }
                   },
                   child: const Row(
                     children: [
@@ -456,7 +447,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             Text('新手使用指引', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
                             SizedBox(height: 2),
                             Text(
-                              '一步步了解怎么开厨房、批量加菜与点餐',
+                              '在界面上一步步高亮框选指引开厨房与点菜',
                               style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                             ),
                           ],
