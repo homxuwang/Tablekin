@@ -2047,5 +2047,25 @@ class CloudflareKitchenBackend implements KitchenBackend {
   }
 
   @override
+  Future<void> registerPushToken(
+    String token, {
+    String platform = 'ios',
+    String environment = 'production',
+  }) async {
+    await _request('POST', '/api/push-tokens', body: {
+      'token': token.trim(),
+      'platform': platform,
+      'environment': environment,
+    });
+  }
+
+  @override
+  Future<void> unregisterPushToken({String? token}) async {
+    await _request('DELETE', '/api/push-tokens', body: {
+      if (token != null && token.trim().isNotEmpty) 'token': token.trim(),
+    });
+  }
+
+  @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

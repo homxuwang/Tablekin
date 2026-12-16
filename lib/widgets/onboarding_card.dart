@@ -85,7 +85,7 @@ class OnboardingGuideCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           _stepRow(copyFor(context, '1. Create your kitchen', '1. 创建我的私人小馆'), progress.hasOwnKitchen, onCreateKitchen),
-          _stepRow(copyFor(context, '2. Add a favorite dish', '2. 添上第一道拿手菜'), progress.hasDish, onAddDish),
+          _stepRow(copyFor(context, '2. Pick dishes from common library', '2. 从常见菜库批量加菜'), progress.hasDish, onAddDish),
           _stepRow(copyFor(context, '3. Invite a friend', '3. 邀请第一位好友来串门'), progress.hasFriend, onInviteFriend),
           _stepRow(copyFor(context, '4. Place your first order', '4. 完成第一次点餐体验'), progress.hasOrder, onPlaceOrder),
         ],

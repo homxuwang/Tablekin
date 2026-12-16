@@ -16,6 +16,8 @@ import 'kitchen_form_screen.dart';
 import 'manage_screen.dart';
 import 'members_screen.dart';
 import 'menu_screen.dart';
+import 'quick_menu_screen.dart';
+import 'user_guide_screen.dart';
 
 class ChefScreen extends StatefulWidget {
   const ChefScreen({super.key});
@@ -258,6 +260,15 @@ class _ChefScreenState extends State<ChefScreen> {
                       ),
                     ),
                   CircleIconButton(
+                    icon: CupertinoIcons.question_circle,
+                    semanticLabel: copyFor(context, 'Quick start guide', '新手开厨房指引'),
+                    onTap: () => pushCupertino(
+                      context,
+                      const UserGuideScreen(initialTrack: UserGuideTrack.chef),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  CircleIconButton(
                     icon: CupertinoIcons.ticket,
                     semanticLabel: copyFor(context, 'Join with a code', '输入邀请码加入厨房'),
                     onTap: () async {
@@ -372,12 +383,25 @@ class _ChefScreenState extends State<ChefScreen> {
                   icon: CupertinoIcons.house,
                   title: copyFor(context, 'No kitchens yet', '还没有厨房'),
                   subtitle: copyFor(context, 'Start a menu and share it with friends.', '新建厨房后，就可以添加菜品并分享给亲友。'),
-                  action: PrimaryPillButton(
-                    label: copyFor(context, 'New kitchen', '新建厨房'),
-                    onPressed: () async {
-                      final created = await pushCupertino(context, const KitchenFormScreen());
-                      if (created != null) _load();
-                    },
+                  action: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PrimaryPillButton(
+                        label: copyFor(context, 'New kitchen', '新建厨房'),
+                        onPressed: () async {
+                          final created = await pushCupertino(context, const KitchenFormScreen());
+                          if (created != null) _load();
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      GhostPillButton(
+                        label: copyFor(context, 'How to open a kitchen', '先看看怎么开厨房'),
+                        onPressed: () => pushCupertino(
+                          context,
+                          const UserGuideScreen(initialTrack: UserGuideTrack.chef),
+                        ),
+                      ),
+                    ],
                   ),
                 )
               else
@@ -468,6 +492,45 @@ class _ChefScreenState extends State<ChefScreen> {
                                   '${k.roleText} · ${AppConfig.enablePublicKitchens ? k.scopeText : '亲友共享'} · $count 道可点',
                                   style: const TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
                                 ),
+                                if (count == 0 && k.canManage) ...[
+                                  const SizedBox(height: 10),
+                                  GestureDetector(
+                                    onTap: () async {
+                                      await pushCupertino(context, QuickMenuScreen(kitchenId: k.id));
+                                      if (mounted) _load();
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                                      decoration: BoxDecoration(
+                                        color: context.skin.accentSoftColor,
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            CupertinoIcons.square_list,
+                                            size: 14,
+                                            color: context.skin.accentColor,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            copyFor(
+                                              context,
+                                              'Pick from common dishes →',
+                                              '菜单还空着，从常见菜库批量加菜 →',
+                                            ),
+                                            style: TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: context.skin.accentColor,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),

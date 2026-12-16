@@ -9,6 +9,7 @@ import '../services/app_logger.dart';
 import '../services/cloudflare_backend.dart';
 import '../services/kitchen_backend.dart';
 import '../services/local_demo_backend.dart';
+import '../services/push_notification_service.dart';
 import '../theme/app_theme.dart';
 
 enum AppRoleMode {
@@ -55,6 +56,7 @@ class AppState extends ChangeNotifier {
   static const _kNotificationPrefs = 'tablejo_notification_prefs_v1';
   static const _kRoleMode = 'tablejo_role_mode';
   static const _kRoleChosen = 'tablejo_role_chosen';
+  static const _kGuideCompleted = 'tablejo_guide_completed';
 
   final LocalDemoKitchenBackend _demoBackend = LocalDemoKitchenBackend();
   KitchenBackend _backend;
@@ -77,6 +79,7 @@ class AppState extends ChangeNotifier {
   AppSkinId skinId = AppSkinId.brightMinimal;
   AppRoleMode roleMode = AppRoleMode.both;
   bool roleChosen = false;
+  bool guideCompleted = false;
   // Profile can reopen the checklist for this session only.
   bool onboardingDismissed = true;
   bool analyticsOptIn = true;
@@ -148,6 +151,7 @@ class AppState extends ChangeNotifier {
     skinId = AppSkinId.fromStorageKey(prefs.getString(_kAppSkin) ?? AppConfig.defaultSkin);
     roleMode = AppRoleMode.fromStorageKey(prefs.getString(_kRoleMode));
     roleChosen = prefs.getBool(_kRoleChosen) ?? false;
+    guideCompleted = prefs.getBool(_kGuideCompleted) ?? roleChosen;
     tabIndex = roleMode.defaultTabIndex;
     final seenRaw = prefs.getStringList(_kSeenDishIds) ?? const <String>[];
     _seenDishIds
@@ -185,6 +189,10 @@ class AppState extends ChangeNotifier {
           : (isGuestMode ? '游客体验模式' : '本地演示模式'),
     );
     notifyListeners();
+    PushNotificationService.instance.bindBackend(
+      _backend,
+      syncEnabled: notificationPrefs.masterEnabled,
+    );
     await refreshBadges();
     if (isCloudSignedIn && cacheEnabled) {
       unawaited(_refreshAfterColdStart());
@@ -352,6 +360,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    await PushNotificationService.instance.unregisterCurrentDevice(_backend);
     await _backend.signOut();
     sessionUnavailable = false;
     pendingOrdersCount = 0;
@@ -577,6 +586,13 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kNotificationPrefs, jsonEncode(next.toJson()));
     await prefs.setBool(_kShowUpdateBadges, next.menuUpdates);
+    PushNotificationService.instance.bindBackend(
+      _backend,
+      syncEnabled: next.masterEnabled,
+    );
+    if (!next.masterEnabled) {
+      unawaited(PushNotificationService.instance.unregisterCurrentDevice(_backend));
+    }
     await refreshBadges();
   }
 
@@ -596,9 +612,13 @@ class AppState extends ChangeNotifier {
   Future<void> setRoleMode(
     AppRoleMode mode, {
     bool jumpToDefaultTab = false,
+    bool markGuideCompleted = false,
   }) async {
     roleMode = mode;
     roleChosen = true;
+    if (markGuideCompleted) {
+      guideCompleted = true;
+    }
     if (jumpToDefaultTab || !mode.visibleTabs.contains(tabIndex)) {
       tabIndex = mode.defaultTabIndex;
     }
@@ -606,6 +626,17 @@ class AppState extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_kRoleMode, mode.storageKey);
     await prefs.setBool(_kRoleChosen, true);
+    if (markGuideCompleted) {
+      await prefs.setBool(_kGuideCompleted, true);
+    }
+  }
+
+  Future<void> completeGuide() async {
+    if (guideCompleted) return;
+    guideCompleted = true;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kGuideCompleted, true);
   }
 
   Future<void> setAppSkin(AppSkinId skin) async {

@@ -15,6 +15,7 @@ import 'friends_social_screen.dart';
 import 'notification_settings_screen.dart';
 import 'stats_screen.dart';
 import 'theme_plus_screen.dart';
+import 'user_guide_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final bool embeddedInTab;
@@ -426,6 +427,44 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (v) => state.setAnalyticsOptIn(v),
                     ),
                   ],
+                ),
+                const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider()),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () async {
+                    final jump = await pushCupertino<UserGuideTrack?>(
+                      context,
+                      UserGuideScreen(
+                        initialTrack: state.roleMode == AppRoleMode.diner
+                            ? UserGuideTrack.diner
+                            : UserGuideTrack.chef,
+                      ),
+                    );
+                    if (!context.mounted || jump == null) return;
+                    if (jump == UserGuideTrack.chef && state.roleMode.visibleTabs.contains(1)) {
+                      state.setTab(1);
+                    } else if (jump == UserGuideTrack.diner && state.roleMode.visibleTabs.contains(0)) {
+                      state.setTab(0);
+                    }
+                  },
+                  child: const Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('新手使用指引', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
+                            SizedBox(height: 2),
+                            Text(
+                              '一步步了解怎么开厨房、批量加菜与点餐',
+                              style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
+                    ],
+                  ),
                 ),
                 if (state.onboardingDismissed && state.roleMode.visibleTabs.contains(0)) ...[
                   const Padding(padding: EdgeInsets.symmetric(vertical: 10), child: Divider()),

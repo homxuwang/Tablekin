@@ -578,45 +578,244 @@ class KitchenAvatar extends StatelessWidget {
   }
 }
 
+class _DishVisualPreset {
+  final Color lightTop;
+  final Color lightBottom;
+  final Color darkTop;
+  final Color darkBottom;
+  final Color accent;
+  final String motif;
+  final IconData icon;
+
+  const _DishVisualPreset({
+    required this.lightTop,
+    required this.lightBottom,
+    required this.darkTop,
+    required this.darkBottom,
+    required this.accent,
+    required this.motif,
+    required this.icon,
+  });
+}
+
+_DishVisualPreset _resolveDishVisual(String? dishName, List<String> tags, String? categoryHint) {
+  final text = [
+    dishName ?? '',
+    categoryHint ?? '',
+    ...tags,
+  ].join(' ').toLowerCase();
+
+  bool hasAny(List<String> keys) => keys.any(text.contains);
+
+  if (hasAny(['烘焙', '甜点', '甜品', '蛋糕', '巴斯克', '提拉米苏', '曲奇', '蛋挞', '泡芙', '司康', '布丁', '面包', '可颂', '肉桂', '奶冻', '雪媚娘', '冰淇淋', 'cake', 'baking', 'dessert', 'cookie', 'pastry'])) {
+    return const _DishVisualPreset(
+      lightTop: Color(0xFFFFF1EC),
+      lightBottom: Color(0xFFFADDD2),
+      darkTop: Color(0xFF3A2825),
+      darkBottom: Color(0xFF2B1D1B),
+      accent: Color(0xFFC96858),
+      motif: '🍰',
+      icon: CupertinoIcons.sparkles,
+    );
+  }
+  if (hasAny(['咖啡', '拿铁', '美式', '柠檬茶', '奶茶', '杨枝甘露', '莫吉托', '金汤力', '热红酒', '饮品', '特调', '气泡水', '酸梅汤', 'coffee', 'tea', 'drink', 'cocktail'])) {
+    return const _DishVisualPreset(
+      lightTop: Color(0xFFF1F6F3),
+      lightBottom: Color(0xFFDCECE3),
+      darkTop: Color(0xFF202F2A),
+      darkBottom: Color(0xFF182420),
+      accent: Color(0xFF3E8466),
+      motif: '🍹',
+      icon: CupertinoIcons.drop_fill,
+    );
+  }
+  if (hasAny(['海鲜', '水产', '鱼', '虾', '蟹', '扇贝', '生蚝', '蛤蜊', '花甲', '蛏', '三文鱼', '鳗鱼', 'seafood', 'fish', 'shrimp', 'salmon'])) {
+    return const _DishVisualPreset(
+      lightTop: Color(0xFFEDF4FA),
+      lightBottom: Color(0xFFD7E8F6),
+      darkTop: Color(0xFF1F2D3A),
+      darkBottom: Color(0xFF17222D),
+      accent: Color(0xFF3A79A8),
+      motif: '🦐',
+      icon: CupertinoIcons.wind,
+    );
+  }
+  if (hasAny(['川菜', '湘菜', '麻辣', '香辣', '酸辣', '干锅', '毛血旺', '水煮', '辣椒', '辣子', '口水鸡', 'spicy', 'sichuan', 'hunan'])) {
+    return const _DishVisualPreset(
+      lightTop: Color(0xFFFFEFEA),
+      lightBottom: Color(0xFFFBD8CC),
+      darkTop: Color(0xFF3C231E),
+      darkBottom: Color(0xFF2C1915),
+      accent: Color(0xFFD24D2E),
+      motif: '🌶️',
+      icon: CupertinoIcons.flame_fill,
+    );
+  }
+  if (hasAny(['靓汤', '汤羹', '暖锅', '火锅', '寿喜锅', '炖煲', '牛腩煲', '排骨汤', '鸡汤', '罗宋汤', '关东煮', 'soup', 'hotpot', 'stew'])) {
+    return const _DishVisualPreset(
+      lightTop: Color(0xFFFCF4E6),
+      lightBottom: Color(0xFFF3E2C4),
+      darkTop: Color(0xFF352A1D),
+      darkBottom: Color(0xFF281F15),
+      accent: Color(0xFFB5762B),
+      motif: '🍲',
+      icon: CupertinoIcons.flame,
+    );
+  }
+  if (hasAny(['西餐', '意面', '通心粉', '牛排', '披萨', '汉堡', '塔可', '羊排', '焗饭', 'pasta', 'steak', 'pizza', 'burger', 'western'])) {
+    return const _DishVisualPreset(
+      lightTop: Color(0xFFFDF2E9),
+      lightBottom: Color(0xFFF5DEC9),
+      darkTop: Color(0xFF36271F),
+      darkBottom: Color(0xFF291D17),
+      accent: Color(0xFFC25E32),
+      motif: '🍝',
+      icon: CupertinoIcons.star_fill,
+    );
+  }
+  if (hasAny(['日式', '韩式', '咖喱', '照烧', '肥牛', '拌饭', '年糕', '玉子烧', '唐扬', '章鱼', 'japanese', 'korean', 'curry'])) {
+    return const _DishVisualPreset(
+      lightTop: Color(0xFFF3F5EC),
+      lightBottom: Color(0xFFE3E8D3),
+      darkTop: Color(0xFF262D20),
+      darkBottom: Color(0xFF1C2217),
+      accent: Color(0xFF647B3D),
+      motif: '🍱',
+      icon: CupertinoIcons.circle_grid_3x3_fill,
+    );
+  }
+  if (hasAny(['早午餐', '轻食', '沙拉', '吐司', '贝果', '松饼', '三明治', '燕麦', '粥', '小笼包', '煎饼', 'brunch', 'salad', 'toast', 'breakfast'])) {
+    return const _DishVisualPreset(
+      lightTop: Color(0xFFF2F7EE),
+      lightBottom: Color(0xFFDFECD6),
+      darkTop: Color(0xFF222E21),
+      darkBottom: Color(0xFF192318),
+      accent: Color(0xFF4F8A47),
+      motif: '🥑',
+      icon: CupertinoIcons.sun_max_fill,
+    );
+  }
+  if (hasAny(['面条', '粉面', '主食', '炒饭', '拌面', '牛肉面', '水饺', '煎饺', '馄饨', '煲仔饭', '牛河', '螺蛳粉', 'noodle', 'rice', 'dumpling'])) {
+    return const _DishVisualPreset(
+      lightTop: Color(0xFFFBF3E4),
+      lightBottom: Color(0xFFF1E0BF),
+      darkTop: Color(0xFF342B1E),
+      darkBottom: Color(0xFF272016),
+      accent: Color(0xFFAD7428),
+      motif: '🍜',
+      icon: CupertinoIcons.tray_full,
+    );
+  }
+  // Default warm home-cooked Chinese palette
+  return const _DishVisualPreset(
+    lightTop: Color(0xFFFDF3EA),
+    lightBottom: Color(0xFFF5E2CF),
+    darkTop: Color(0xFF34271F),
+    darkBottom: Color(0xFF271D17),
+    accent: Color(0xFFC46438),
+    motif: '🥘',
+    icon: CupertinoIcons.house_fill,
+  );
+}
+
 class DishCover extends StatelessWidget {
   final String? imageUrl;
   final String initial;
   final double size;
+  final double? width;
+  final double? height;
   final double radius;
+  final String? dishName;
+  final List<String> tags;
+  final String? categoryHint;
 
   const DishCover({
     super.key,
     this.imageUrl,
     required this.initial,
     this.size = 78,
+    this.width,
+    this.height,
     this.radius = 12,
+    this.dishName,
+    this.tags = const [],
+    this.categoryHint,
   });
 
   @override
   Widget build(BuildContext context) {
     final skin = context.skin;
+    final w = width ?? size;
+    final h = height ?? size;
+    final minDim = w < h ? w : h;
+    final preset = _resolveDishVisual(dishName, tags, categoryHint);
+    final isDark = skin.isDark;
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
       child: AppImage(
         source: imageUrl,
-        width: size,
-        height: size,
+        width: w,
+        height: h,
         fit: BoxFit.cover,
         fallback: Container(
-          width: size,
-          height: size,
-          alignment: Alignment.center,
+          width: w,
+          height: h,
           decoration: BoxDecoration(
-            color: skin.surfaceSoftColor,
-            borderRadius: BorderRadius.circular(radius),
-          ),
-          child: Text(
-            initial,
-            style: TextStyle(
-              color: skin.secondaryInkColor,
-              fontSize: size * 0.34,
-              fontWeight: FontWeight.w600,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: isDark
+                  ? [preset.darkTop, preset.darkBottom]
+                  : [preset.lightTop, preset.lightBottom],
             ),
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(
+              color: preset.accent.withValues(alpha: isDark ? 0.25 : 0.16),
+              width: 0.7,
+            ),
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              // Subtle plate ring illustration accent
+              Container(
+                width: minDim * 0.68,
+                height: minDim * 0.68,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: (isDark ? Colors.white : Colors.white).withValues(alpha: isDark ? 0.06 : 0.52),
+                  border: Border.all(
+                    color: preset.accent.withValues(alpha: isDark ? 0.28 : 0.22),
+                    width: 1,
+                  ),
+                ),
+              ),
+              Text(
+                preset.motif,
+                style: TextStyle(fontSize: (minDim * 0.38).clamp(18.0, 42.0)),
+              ),
+              if (minDim >= 68 && initial.isNotEmpty)
+                Positioned(
+                  right: 6,
+                  bottom: 5,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: (isDark ? Colors.black : Colors.white).withValues(alpha: isDark ? 0.35 : 0.78),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      initial,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: preset.accent,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

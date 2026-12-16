@@ -4693,4 +4693,14 @@ class LocalDemoKitchenBackend implements KitchenBackend {
     _householdProfiles.removeWhere((p) => p.id == profileId);
     _notify();
   }
+
+  @override
+  Future<void> registerPushToken(
+    String token, {
+    String platform = 'ios',
+    String environment = 'production',
+  }) async {}
+
+  @override
+  Future<void> unregisterPushToken({String? token}) async {}
 }

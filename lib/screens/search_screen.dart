@@ -253,6 +253,8 @@ class _SearchScreenState extends State<SearchScreen> {
                         DishCover(
                           imageUrl: d.coverImage != null ? _signedUrls[d.coverImage!] : null,
                           initial: d.initial,
+                          dishName: d.name,
+                          tags: d.tags,
                           size: 56,
                           radius: 12,
                         ),

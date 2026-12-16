@@ -12,24 +12,15 @@ import '../widgets/sticker_art.dart';
 class RoleSelectionScreen extends StatelessWidget {
   const RoleSelectionScreen({super.key});
 
-  Future<void> _select(BuildContext context, AppRoleMode mode, {bool showHint = true}) async {
+  Future<void> _select(BuildContext context, AppRoleMode mode, {bool skipGuide = false}) async {
     final state = AppStateScope.read(context);
     if (state.roleChosen) return;
     HapticFeedback.selectionClick();
-    if (showHint) {
-      final hint = switch (mode) {
-        AppRoleMode.diner => copyFor(context, 'Tap Join kitchen to enter an invite code.', '点「加入厨房」输入邀请码，就能看菜单。'),
-        AppRoleMode.chef => copyFor(context, 'Tap + to create a kitchen and add dishes.', '点右上角「＋」新建厨房，再添加菜品。'),
-        AppRoleMode.both => copyFor(context, 'Order in Explore and edit menus in Kitchen.', '在「逛厨房」点菜，去「下厨」管理菜单。'),
-      };
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(hint, style: TextStyle(fontFamily: Theme.of(context).textTheme.bodyMedium?.fontFamily)),
-          duration: const Duration(seconds: 3),
-        ),
-      );
-    }
-    await state.setRoleMode(mode, jumpToDefaultTab: true);
+    await state.setRoleMode(
+      mode,
+      jumpToDefaultTab: true,
+      markGuideCompleted: skipGuide,
+    );
   }
 
   @override
@@ -47,7 +38,7 @@ class RoleSelectionScreen extends StatelessWidget {
                   CupertinoButton(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     minimumSize: const Size(0, 32),
-                    onPressed: () => _select(context, AppRoleMode.both, showHint: false),
+                    onPressed: () => _select(context, AppRoleMode.both, skipGuide: true),
                     child: Text(
                       copyFor(context, 'Skip', '跳过'),
                       style: TextStyle(

@@ -739,6 +739,209 @@ app.post('/diagnostics/errors', async (c) => {
   return c.json({ ok: true, accepted }, 201);
 });
 
+interface DishCatalogRow {
+  id: string;
+  category_id: string;
+  category_order: number;
+  category_zh: string;
+  category_en: string;
+  menu_category_zh: string;
+  menu_category_en: string;
+  name_zh: string;
+  name_en: string;
+  description_zh: string;
+  description_en: string;
+  tags_zh_json: string;
+  tags_en_json: string;
+  ingredients_zh_json?: string;
+  is_signature: number;
+  popularity: number;
+}
+
+function buildCatalogFtsQuery(rawQuery: string): string {
+  const cleaned = rawQuery.trim().slice(0, 64);
+  if (!cleaned) return '';
+  const terms: string[] = [];
+  const seen = new Set<string>();
+  const pushTerm = (term: string) => {
+    if (!seen.has(term)) {
+      seen.add(term);
+      terms.push(term);
+    }
+  };
+
+  for (const part of cleaned.split(/\s+/)) {
+    for (const w of part.match(/[a-zA-Z0-9]+/g) ?? []) {
+      pushTerm(`"${w.toLowerCase()}"*`);
+    }
+    for (const run of part.match(/[\u4e00-\u9fff]+/g) ?? []) {
+      if (run.length <= 3) {
+        pushTerm(`"${run}"`);
+      } else {
+        for (let i = 0; i <= run.length - 3; i++) {
+          pushTerm(`"${run.slice(i, i + 3)}"`);
+        }
+      }
+    }
+  }
+  return terms.slice(0, 12).join(' ');
+}
+
+function parseJsonStringArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map((v) => String(v)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function formatCatalogDish(row: DishCatalogRow) {
+  return {
+    id: row.id,
+    category_id: row.category_id,
+    category_zh: row.category_zh,
+    category_en: row.category_en,
+    menu_category_zh: row.menu_category_zh,
+    menu_category_en: row.menu_category_en,
+    name_zh: row.name_zh,
+    name_en: row.name_en,
+    description_zh: row.description_zh,
+    description_en: row.description_en,
+    tags_zh: parseJsonStringArray(row.tags_zh_json),
+    tags_en: parseJsonStringArray(row.tags_en_json),
+    ingredients_zh: parseJsonStringArray(row.ingredients_zh_json),
+    is_signature: row.is_signature === 1,
+    popularity: row.popularity,
+  };
+}
+
+// Public read-only common dish catalog backed by D1 + FTS5 search index
+app.get('/catalog/dishes', async (c) => {
+  const url = new URL(c.req.url);
+  const rawQuery = (url.searchParams.get('q') ?? '').trim();
+  const rawCategory = (url.searchParams.get('category') ?? '').trim();
+  const category = rawCategory && rawCategory !== 'all' ? rawCategory : '';
+  const limit = Math.min(Math.max(Number(url.searchParams.get('limit') ?? 30) || 30, 1), 100);
+  const offset = Math.max(Number(url.searchParams.get('offset') ?? 0) || 0, 0);
+  const includeCategories = url.searchParams.get('include_categories') === '1';
+
+  const ftsQuery = buildCatalogFtsQuery(rawQuery);
+  let rows: DishCatalogRow[] = [];
+  let total = 0;
+
+  if (ftsQuery) {
+    const catFilter = category ? 'AND d.category_id = ?' : '';
+    const countBindings: unknown[] = category ? [ftsQuery, category] : [ftsQuery];
+    const countRow = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt
+       FROM dish_catalog_fts f
+       JOIN dish_catalog d ON d.rowid = f.rowid
+       WHERE dish_catalog_fts MATCH ? ${catFilter}`,
+    ).bind(...countBindings).first<{ cnt: number }>();
+    total = Number(countRow?.cnt ?? 0);
+
+    const listBindings: unknown[] = category
+      ? [ftsQuery, category, limit, offset]
+      : [ftsQuery, limit, offset];
+    const res = await c.env.DB.prepare(
+      `SELECT d.id, d.category_id, d.category_order, d.category_zh, d.category_en,
+              d.menu_category_zh, d.menu_category_en, d.name_zh, d.name_en,
+              d.description_zh, d.description_en, d.tags_zh_json, d.tags_en_json,
+              d.ingredients_zh_json, d.is_signature, d.popularity
+       FROM dish_catalog_fts f
+       JOIN dish_catalog d ON d.rowid = f.rowid
+       WHERE dish_catalog_fts MATCH ? ${catFilter}
+       ORDER BY bm25(dish_catalog_fts, 10.0, 6.0, 1.0), d.popularity DESC, d.id ASC
+       LIMIT ? OFFSET ?`,
+    ).bind(...listBindings).all<DishCatalogRow>();
+    rows = res.results ?? [];
+  } else if (category) {
+    const countRow = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM dish_catalog WHERE category_id = ?`,
+    ).bind(category).first<{ cnt: number }>();
+    total = Number(countRow?.cnt ?? 0);
+
+    const res = await c.env.DB.prepare(
+      `SELECT id, category_id, category_order, category_zh, category_en,
+              menu_category_zh, menu_category_en, name_zh, name_en,
+              description_zh, description_en, tags_zh_json, tags_en_json,
+              ingredients_zh_json, is_signature, popularity
+       FROM dish_catalog
+       WHERE category_id = ?
+       ORDER BY popularity DESC, id ASC
+       LIMIT ? OFFSET ?`,
+    ).bind(category, limit, offset).all<DishCatalogRow>();
+    rows = res.results ?? [];
+  } else {
+    const countRow = await c.env.DB.prepare(
+      `SELECT COUNT(*) AS cnt FROM dish_catalog`,
+    ).first<{ cnt: number }>();
+    total = Number(countRow?.cnt ?? 0);
+
+    const res = await c.env.DB.prepare(
+      `SELECT id, category_id, category_order, category_zh, category_en,
+              menu_category_zh, menu_category_en, name_zh, name_en,
+              description_zh, description_en, tags_zh_json, tags_en_json,
+              ingredients_zh_json, is_signature, popularity
+       FROM dish_catalog
+       ORDER BY popularity DESC, category_order ASC, id ASC
+       LIMIT ? OFFSET ?`,
+    ).bind(limit, offset).all<DishCatalogRow>();
+    rows = res.results ?? [];
+  }
+
+  let categories: Array<{
+    id: string;
+    title_zh: string;
+    title_en: string;
+    menu_category_zh: string;
+    menu_category_en: string;
+    count: number;
+  }> | undefined;
+
+  if (includeCategories) {
+    const catRes = await c.env.DB.prepare(
+      `SELECT category_id AS id,
+              MIN(category_order) AS ord,
+              MAX(category_zh) AS title_zh,
+              MAX(category_en) AS title_en,
+              MAX(menu_category_zh) AS menu_category_zh,
+              MAX(menu_category_en) AS menu_category_en,
+              COUNT(*) AS count
+       FROM dish_catalog
+       GROUP BY category_id
+       ORDER BY ord ASC`,
+    ).all<{
+      id: string;
+      title_zh: string;
+      title_en: string;
+      menu_category_zh: string;
+      menu_category_en: string;
+      count: number;
+    }>();
+    categories = (catRes.results ?? []).map((r) => ({
+      id: r.id,
+      title_zh: r.title_zh,
+      title_en: r.title_en,
+      menu_category_zh: r.menu_category_zh,
+      menu_category_en: r.menu_category_en,
+      count: Number(r.count ?? 0),
+    }));
+  }
+
+  c.header('Cache-Control', 'public, max-age=300');
+  return c.json({
+    dishes: rows.map(formatCatalogDish),
+    total,
+    limit,
+    offset,
+    has_more: offset + rows.length < total,
+    ...(categories ? { categories } : {}),
+  });
+});
+
 // Public R2 image delivery (UUID keys are unguessable; cached at edge)
 app.get('/images/:key{.+}', async (c) => {
   const key = c.req.param('key');

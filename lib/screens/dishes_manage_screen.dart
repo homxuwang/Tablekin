@@ -36,6 +36,9 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
   final _newCatCtrl = TextEditingController();
   bool _sortingDishes = false;
   bool _sortingCategories = false;
+  bool _todayMenuMode = false;
+  bool _savingTodayMenu = false;
+  final Map<int, bool> _draftAvailable = {};
   bool _loading = true;
   String? _error;
 
@@ -273,21 +276,138 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
     );
   }
 
+  void _enterTodayMenuMode() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _sortingDishes = false;
+      _todayMenuMode = true;
+      _draftAvailable
+        ..clear()
+        ..addEntries(_dishes.map((d) => MapEntry(d.id, d.isAvailable)));
+    });
+  }
+
+  Future<void> _saveTodayMenu() async {
+    if (_savingTodayMenu) return;
+    setState(() => _savingTodayMenu = true);
+    try {
+      final state = AppStateScope.read(context);
+      final changed = _dishes.where((d) {
+        final next = _draftAvailable[d.id] ?? d.isAvailable;
+        return next != d.isAvailable;
+      }).toList();
+      for (final d in changed) {
+        await state.backend.updateDish(
+          d.id,
+          isAvailable: _draftAvailable[d.id] ?? d.isAvailable,
+        );
+      }
+      final availableCount =
+          _dishes.where((d) => _draftAvailable[d.id] ?? d.isAvailable).length;
+      state.bumpDataVersion();
+      if (!mounted) return;
+      setState(() {
+        _todayMenuMode = false;
+        _savingTodayMenu = false;
+      });
+      showAppToast(context, '已更新今日菜单（$availableCount 道今日可点）');
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _savingTodayMenu = false);
+        showAppToast(context, friendlyError(e), isError: true);
+      }
+    }
+  }
+
   Widget _buildDishesTab() {
+    final skin = context.skin;
+    final selectedTodayCount = _todayMenuMode
+        ? _dishes.where((d) => _draftAvailable[d.id] ?? d.isAvailable).length
+        : 0;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 44),
       children: [
         if (_error != null) InfoBanner(message: _error!),
-        if (!_sortingDishes && _error == null) ...[
-          Wrap(spacing: 8, children: [
+        if (_todayMenuMode) ...[
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            border: Border.all(color: skin.accentColor.withValues(alpha: 0.4), width: 1),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(CupertinoIcons.checkmark_seal_fill, size: 17, color: skin.accentColor),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        '今日可做 · $selectedTodayCount / ${_dishes.length} 道',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: skin.inkColor,
+                        ),
+                      ),
+                    ),
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: const Size(0, 26),
+                      onPressed: _savingTodayMenu
+                          ? null
+                          : () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                for (final d in _dishes) {
+                                  _draftAvailable[d.id] = true;
+                                }
+                              });
+                            },
+                      child: Text('全开', style: TextStyle(fontSize: 13, color: skin.accentColor, fontWeight: FontWeight.w600)),
+                    ),
+                    CupertinoButton(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                      minimumSize: const Size(0, 26),
+                      onPressed: _savingTodayMenu
+                          ? null
+                          : () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                for (final d in _dishes) {
+                                  _draftAvailable[d.id] = false;
+                                }
+                              });
+                            },
+                      child: Text('全暂停', style: TextStyle(fontSize: 13, color: skin.secondaryInkColor)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '快速勾选今天冰箱备齐、可以做的菜，关闭的菜会临时标为「暂不做」。',
+                  style: TextStyle(fontSize: 12, color: skin.secondaryInkColor),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+        ] else if (!_sortingDishes && _error == null) ...[
+          Wrap(spacing: 8, runSpacing: 6, children: [
             OutlinedButton.icon(
               icon: const Icon(Icons.playlist_add),
-              label: Text(copyFor(context, 'Quick menu', '快速建菜单')),
+              label: Text(copyFor(context, 'Common dishes', '从常见菜库加菜')),
               onPressed: () async {
                 await pushCupertino(context, QuickMenuScreen(kitchenId: widget.kitchenId));
                 if (mounted) _load();
               },
             ),
+            if (_dishes.isNotEmpty)
+              OutlinedButton.icon(
+                key: const ValueKey('dishes.today_mode'),
+                icon: const Icon(CupertinoIcons.checkmark_square, size: 17),
+                label: Text(copyFor(context, 'Today’s menu', '今日可做')),
+                onPressed: _enterTodayMenuMode,
+              ),
             if (_dishes.isNotEmpty)
               TextButton.icon(
                 icon: const Icon(Icons.visibility_outlined),
@@ -302,8 +422,8 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
             icon: CupertinoIcons.square_list,
             title: '还没有菜品',
             subtitle: AppConfig.enableAiMenu
-                ? '试试 AI 一句话批量生成整份菜单，或手动添加第一道拿手菜。'
-                : '添加你的第一道拿手菜，亲友进来就能点菜。',
+                ? '试试 AI 一句话批量生成整份菜单，或直接从常见菜库批量勾选。'
+                : '可以从中餐、西餐、烘焙等常见菜库里一键批量加入，也可以手动添加。',
             action: AppConfig.enableAiMenu
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
@@ -317,6 +437,27 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
                             AiMenuWizardScreen(kitchenId: widget.kitchenId),
                           );
                           if (changed == true) _load();
+                        },
+                      ),
+                      const SizedBox(height: 10),
+                      GhostPillButton(
+                        label: '从常见菜库批量加菜',
+                        onPressed: () async {
+                          await pushCupertino(context, QuickMenuScreen(kitchenId: widget.kitchenId));
+                          if (mounted) _load();
+                        },
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PrimaryPillButton(
+                        label: '从常见菜库批量加菜',
+                        icon: CupertinoIcons.square_list,
+                        onPressed: () async {
+                          await pushCupertino(context, QuickMenuScreen(kitchenId: widget.kitchenId));
+                          if (mounted) _load();
                         },
                       ),
                       const SizedBox(height: 10),
@@ -335,17 +476,6 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
                         ),
                       ),
                     ],
-                  )
-                : PrimaryPillButton(
-                    label: '新增第一道菜',
-                    icon: CupertinoIcons.plus,
-                    onPressed: () async {
-                      final res = await pushCupertino(
-                        context,
-                        DishFormScreen(kitchenId: widget.kitchenId),
-                      );
-                      if (res != null) _load();
-                    },
                   ),
           )
         else ...[
@@ -382,7 +512,23 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
                     ],
                   ),
           ),
-          if (!_sortingDishes) ...[
+          if (_todayMenuMode) ...[
+            const SizedBox(height: 18),
+            PrimaryPillButton(
+              key: const ValueKey('dishes.today.save'),
+              label: '保存今日供应（$selectedTodayCount 道可点）',
+              icon: CupertinoIcons.checkmark_alt,
+              loading: _savingTodayMenu,
+              onPressed: _saveTodayMenu,
+            ),
+            const SizedBox(height: 8),
+            GhostPillButton(
+              label: '取消',
+              onPressed: _savingTodayMenu
+                  ? null
+                  : () => setState(() => _todayMenuMode = false),
+            ),
+          ] else if (!_sortingDishes) ...[
             const SizedBox(height: 18),
             PrimaryPillButton(
               label: '新增菜品',
@@ -402,17 +548,77 @@ class _DishesManageScreenState extends State<DishesManageScreen> {
   }
 
   Widget _buildDishRow(Dish dish) {
+    final skin = context.skin;
     final imageUrl = dish.coverImage != null ? _signedUrls[dish.coverImage!] : null;
+    if (_todayMenuMode) {
+      final enabled = _draftAvailable[dish.id] ?? dish.isAvailable;
+      return ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        leading: Opacity(
+          opacity: enabled ? 1.0 : 0.45,
+          child: DishCover(
+            imageUrl: imageUrl,
+            initial: dish.initial,
+            dishName: dish.name,
+            tags: dish.tags,
+            size: 46,
+            radius: 10,
+          ),
+        ),
+        title: Text(
+          dish.name,
+          style: TextStyle(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w600,
+            color: enabled ? skin.inkColor : skin.mutedInkColor,
+          ),
+        ),
+        subtitle: Text(
+          enabled ? '${_categoryName(dish.categoryId)} · 今日可点' : '${_categoryName(dish.categoryId)} · 今日暂不做',
+          style: TextStyle(
+            fontSize: 12.5,
+            color: enabled ? skin.secondaryInkColor : AppColors.danger,
+          ),
+        ),
+        trailing: CupertinoSwitch(
+          key: ValueKey('dishes.today.switch.${dish.id}'),
+          value: enabled,
+          activeTrackColor: skin.switchActiveColor,
+          inactiveTrackColor: skin.switchInactiveColor,
+          onChanged: _savingTodayMenu
+              ? null
+              : (v) {
+                  HapticFeedback.selectionClick();
+                  setState(() => _draftAvailable[dish.id] = v);
+                },
+        ),
+        onTap: _savingTodayMenu
+            ? null
+            : () {
+                HapticFeedback.selectionClick();
+                setState(() => _draftAvailable[dish.id] = !enabled);
+              },
+      );
+    }
+
     final meta = [
       _categoryName(dish.categoryId),
-      dish.isPublic ? '公开' : '仅成员',
-      dish.recipe.trim().isNotEmpty ? '已写做法' : '未写做法',
+      if (dish.tags.isNotEmpty) dish.tags.take(2).join('·'),
+      if (!dish.isPublic) '仅成员',
+      if (dish.recipe.trim().isNotEmpty) '已写做法',
       if (!dish.isAvailable) '暂不做',
     ].join(' · ');
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-      leading: DishCover(imageUrl: imageUrl, initial: dish.initial, size: 46, radius: 10),
+      leading: DishCover(
+        imageUrl: imageUrl,
+        initial: dish.initial,
+        dishName: dish.name,
+        tags: dish.tags,
+        size: 46,
+        radius: 10,
+      ),
       title: Text(
         dish.name,
         style: TextStyle(

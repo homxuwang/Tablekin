@@ -225,7 +225,7 @@ class _KitchenFormScreenState extends State<KitchenFormScreen> {
               CupertinoActionSheetAction(
                 isDefaultAction: true,
                 onPressed: () => Navigator.pop(ctx, 'quick'),
-                child: Text(copyFor(ctx, 'Pick dishes or paste a menu', '选拿手菜或粘贴菜单')),
+                child: Text(copyFor(ctx, 'Pick from common dishes (recommended)', '从常见菜库批量加菜（推荐）')),
               ),
               CupertinoActionSheetAction(
                 onPressed: () => Navigator.pop(ctx, 'dish'),

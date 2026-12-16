@@ -475,6 +475,15 @@ abstract class KitchenBackend {
   });
   Future<void> deleteHouseholdProfile(int profileId);
 
+  /// Push token registration (APNs / WeChat prep).
+  Future<void> registerPushToken(
+    String token, {
+    String platform = 'ios',
+    String environment = 'production',
+  }) async {}
+
+  Future<void> unregisterPushToken({String? token}) async {}
+
   /// Demo-only helper to simulate a friend placing an order to your kitchen.
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

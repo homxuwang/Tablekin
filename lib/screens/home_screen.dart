@@ -21,6 +21,7 @@ import 'members_screen.dart';
 import 'menu_screen.dart';
 import 'order_detail_screen.dart';
 import 'search_screen.dart';
+import 'user_guide_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -410,6 +411,16 @@ class _HomeScreenState extends State<HomeScreen> {
                         await pushCupertino(context, const JoinKitchenScreen());
                         if (mounted) _load();
                       },
+                    ),
+                    const SizedBox(width: 8),
+                    _quickPill(
+                      icon: CupertinoIcons.book,
+                      label: copyFor(context, 'Guide', '新手指引'),
+                      isDark: isDark,
+                      onTap: () => pushCupertino(
+                        context,
+                        const UserGuideScreen(initialTrack: UserGuideTrack.diner),
+                      ),
                     ),
                     if (_pendingInvitations.isNotEmpty) const SizedBox(width: 8),
                     if (_pendingInvitations.isNotEmpty) _quickPill(

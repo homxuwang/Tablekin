@@ -9,6 +9,9 @@ export type AppEnv = Env & {
   ALLOW_SANDBOX_BILLING?: string;
   APPLE_IAP_SHARED_SECRET?: string;
   APPLE_TEAM_ID?: string;
+  APNS_KEY_ID?: string;
+  APNS_TEAM_ID?: string;
+  APNS_PRIVATE_KEY?: string;
   TABLEKIN_RELEASE?: string;
 };
 

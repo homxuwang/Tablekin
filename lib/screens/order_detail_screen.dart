@@ -7,6 +7,7 @@ import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
+import 'cart_screen.dart';
 import 'food_memories_screen.dart';
 import 'menu_screen.dart';
 
@@ -40,6 +41,74 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _load());
+  }
+
+  Future<void> _reorder(KitchenOrder order) async {
+    if (_busy || order.items.isEmpty) return;
+    setState(() => _busy = true);
+    try {
+      final state = AppStateScope.read(context);
+      final dishes = await state.backend.fetchDishes(
+        order.kitchenId,
+        publicOnly: !_isChef,
+      );
+      final byId = {for (final d in dishes) d.id: d};
+      final byName = {for (final d in dishes) d.name.trim().toLowerCase(): d};
+
+      var addedDishes = 0;
+      var skipped = 0;
+      for (final item in order.items) {
+        final match = (item.dishId != null ? byId[item.dishId!] : null) ??
+            byName[item.dishName.trim().toLowerCase()];
+        if (match == null || !match.isAvailable) {
+          skipped++;
+          continue;
+        }
+        final qty = item.quantity < 1 ? 1 : item.quantity;
+        for (var i = 0; i < qty; i++) {
+          state.addToCart(order.kitchenId, match);
+        }
+        addedDishes++;
+      }
+
+      if (!mounted) return;
+      if (addedDishes == 0) {
+        showAppToast(context, '原点单里的菜品目前暂不可点，去看看最新菜单吧');
+        await pushCupertino(context, MenuScreen(kitchenId: order.kitchenId));
+        return;
+      }
+      HapticFeedback.mediumImpact();
+      showAppToast(
+        context,
+        skipped > 0
+            ? '已将 $addedDishes 道菜加入餐篮（$skipped 道暂不可点已跳过）'
+            : '已将全部 $addedDishes 道菜加入餐篮',
+      );
+      final kitchen = await state.backend.fetchKitchen(order.kitchenId);
+      final ingredients = _isChef
+          ? await state.backend.fetchIngredients(order.kitchenId)
+          : const <Ingredient>[];
+      final recipes = _isChef
+          ? await state.backend.fetchRecipes(kitchenId: order.kitchenId)
+          : const <DishIngredient>[];
+      if (!mounted) return;
+      await pushCupertino(
+        context,
+        CartScreen(
+          kitchenId: order.kitchenId,
+          kitchenName: kitchen?.name ?? order.kitchenName,
+          dishes: dishes,
+          ingredients: ingredients,
+          recipes: recipes,
+          reservationOnly: kitchen?.isReservationOnly ?? false,
+          linkIngredients: kitchen?.linkIngredients ?? true,
+        ),
+      );
+    } catch (e) {
+      if (mounted) showAppToast(context, friendlyError(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _load() async {
@@ -325,6 +394,16 @@ class _OrderDetailScreenState extends State<OrderDetailScreen> {
                                 defaultTitle: '${order.kitchenName.isNotEmpty ? order.kitchenName : '私房小馆'}的一顿饭',
                                 defaultStory: order.note,
                               ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          if (order.items.isNotEmpty) ...[
+                            PrimaryPillButton(
+                              key: const ValueKey('order.reorder'),
+                              label: '照这样再来一单',
+                              icon: CupertinoIcons.arrow_2_circlepath,
+                              loading: _busy,
+                              onPressed: () => _reorder(order),
                             ),
                             const SizedBox(height: 10),
                           ],

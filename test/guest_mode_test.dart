@@ -139,11 +139,26 @@ void main() {
     expect(find.byKey(const ValueKey('role.choice.chef')), findsOneWidget);
     expect(find.byKey(const ValueKey('role.choice.both')), findsOneWidget);
 
-    // Tap "我来点菜" -> 3-tab Diner view (逛厨房 · 订单 · 我的; hides 下厨)
+    // Tap "我来点菜" -> opens tailored Diner Step-by-Step Guide (3 steps)
     await tester.tap(find.byKey(const ValueKey('role.choice.diner')));
     await tester.pumpAndSettle();
     expect(state.roleChosen, isTrue);
     expect(state.roleMode, AppRoleMode.diner);
+    expect(state.guideCompleted, isFalse);
+    expect(find.text('新手使用指引'), findsOneWidget);
+    expect(find.text('输入邀请码加入亲友厨房'), findsOneWidget);
+
+    // Step through Diner guide -> finish into 3-tab Diner view (逛厨房 · 订单 · 我的; hides 下厨)
+    await tester.tap(find.byKey(const ValueKey('guide.next')));
+    await tester.pumpAndSettle();
+    expect(find.text('逛菜单、选菜并写口味备注'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('guide.next')));
+    await tester.pumpAndSettle();
+    expect(find.text('提交点单，坐等开饭'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('guide.next')));
+    await tester.pumpAndSettle();
+
+    expect(state.guideCompleted, isTrue);
     expect(find.text('逛厨房'), findsOneWidget);
     expect(find.text('订单'), findsOneWidget);
     expect(find.text('我的'), findsOneWidget);
@@ -171,38 +186,43 @@ void main() {
     expect(find.text('我的'), findsWidgets);
   });
 
-  testWidgets('the first role selection gives one short hint without permanent guide cards', (tester) async {
+  testWidgets('First launch role selection opens step-by-step guide and does not repeat on relaunch', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
     await state.init();
     addTearDown(state.dispose);
     await tester.pumpWidget(TablejoApp(initialState: state, showLaunchAnimation: false));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('role.choice.diner')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('点「加入厨房」'), findsOneWidget);
-    expect(find.byKey(const ValueKey('home.search')).hitTestable(), findsOneWidget);
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-    expect(find.byType(SnackBar), findsNothing);
-    await tester.tap(find.text('订单'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('逛厨房'));
-    await tester.pumpAndSettle();
-    expect(find.byType(SnackBar), findsNothing);
 
+    // Selecting Chef role opens the 4-step Kitchen Guide
+    await tester.tap(find.byKey(const ValueKey('role.choice.chef')));
+    await tester.pumpAndSettle();
+    expect(find.text('开一家只招待亲友的小厨房'), findsOneWidget);
+
+    // Can switch between Kitchen and Diner tracks freely
+    await tester.tap(find.text('怎么去点菜 · 3步'));
+    await tester.pumpAndSettle();
+    expect(find.text('输入邀请码加入亲友厨房'), findsOneWidget);
+
+    // Tapping skip finishes the guide cleanly and enters the main app
+    await tester.tap(find.byKey(const ValueKey('guide.skip')));
+    await tester.pumpAndSettle();
+    expect(state.guideCompleted, isTrue);
+    expect(find.text('我的厨房'), findsOneWidget);
+
+    // Relaunch goes straight to main app without showing role picker or guide again
     await tester.pumpWidget(const SizedBox.shrink());
     final restored = AppState();
     await restored.init();
     addTearDown(restored.dispose);
     await tester.pumpWidget(TablejoApp(initialState: restored, showLaunchAnimation: false));
     await tester.pumpAndSettle();
-    expect(find.text('今天想吃点什么'), findsOneWidget);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(restored.guideCompleted, isTrue);
+    expect(find.text('我的厨房'), findsOneWidget);
     expect(restored.onboardingDismissed, isTrue);
   });
 
-  testWidgets('skipping role selection also skips the first-use hint', (tester) async {
+  testWidgets('skipping role selection also skips the step-by-step guide', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final state = AppState();
     await state.init();
@@ -212,7 +232,7 @@ void main() {
     await tester.tap(find.text('跳过'));
     await tester.pumpAndSettle();
     expect(find.text('今天想吃点什么'), findsOneWidget);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(state.guideCompleted, isTrue);
     expect(state.onboardingDismissed, isTrue);
   });
 

@@ -11,6 +11,7 @@ import 'home_screen.dart';
 import 'orders_screen.dart';
 import 'role_selection_screen.dart';
 import 'settings_screen.dart';
+import 'user_guide_screen.dart';
 
 class RootShell extends StatefulWidget {
   const RootShell({super.key});
@@ -70,6 +71,15 @@ class _RootShellState extends State<RootShell> with WidgetsBindingObserver {
 
     if (!state.roleChosen) {
       return const RoleSelectionScreen();
+    }
+
+    if (!state.guideCompleted) {
+      return UserGuideScreen(
+        onboardingMode: true,
+        initialTrack: state.roleMode == AppRoleMode.diner
+            ? UserGuideTrack.diner
+            : UserGuideTrack.chef,
+      );
     }
 
     final visibleTabs = state.roleMode.visibleTabs;

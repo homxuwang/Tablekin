@@ -10,8 +10,14 @@ import '../widgets/common_widgets.dart';
 class DishFormScreen extends StatefulWidget {
   final int kitchenId;
   final Dish? existing;
+  final String? initialName;
 
-  const DishFormScreen({super.key, required this.kitchenId, this.existing});
+  const DishFormScreen({
+    super.key,
+    required this.kitchenId,
+    this.existing,
+    this.initialName,
+  });
 
   @override
   State<DishFormScreen> createState() => _DishFormScreenState();
@@ -50,7 +56,7 @@ class _DishFormScreenState extends State<DishFormScreen> {
   void initState() {
     super.initState();
     final d = widget.existing;
-    _nameCtrl = TextEditingController(text: d?.name ?? '');
+    _nameCtrl = TextEditingController(text: d?.name ?? widget.initialName ?? '');
     _descCtrl = TextEditingController(text: d?.description ?? '');
     _recipeCtrl = TextEditingController(text: d?.recipe ?? '');
     _categoryId = d?.categoryId;

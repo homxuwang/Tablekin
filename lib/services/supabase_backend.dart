@@ -1701,5 +1701,15 @@ class SupabaseKitchenBackend implements KitchenBackend {
   Future<void> deleteHouseholdProfile(int profileId) async {}
 
   @override
+  Future<void> registerPushToken(
+    String token, {
+    String platform = 'ios',
+    String environment = 'production',
+  }) async {}
+
+  @override
+  Future<void> unregisterPushToken({String? token}) async {}
+
+  @override
   Future<KitchenOrder?> simulateFriendOrder() async => null;
 }

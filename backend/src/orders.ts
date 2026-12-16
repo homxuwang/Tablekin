@@ -1,4 +1,5 @@
 import type { Hono } from 'hono';
+import { sendApnsToUsers } from './apns';
 import { conflict, requireOrder, requireReservation, requireStock } from './orderTransactions';
 import { type AppEnv, type AppVariables, nowIso, todayBeijingDate, addDaysIso, round1, normalizeOpenStatus } from './runtime';
 import { deriveStockStatusFromNumbers, normalizeInventoryMode, normalizeStockStatus } from './inventory';
@@ -200,7 +201,27 @@ export async function createOrderInternal(
     if (winner) return respond(winner);
     throw error;
   }
-  return respond((await lookup())!);
+  const created = (await lookup())!;
+  const mgrRows = await env.DB.prepare(
+    `SELECT user_id FROM kitchen_members
+     WHERE kitchen_id = ? AND role IN ('owner','chef','member') AND user_id <> ?`,
+  )
+    .bind(params.kitchenId, params.uid)
+    .all<{ user_id: string }>()
+    .catch(() => ({ results: [] as { user_id: string }[] }));
+  if (mgrRows.results.length > 0) {
+    await sendApnsToUsers(
+      env,
+      mgrRows.results.map((r) => r.user_id),
+      {
+        title: `${params.dinerName} 刚点了菜`,
+        body: summary,
+        kitchenId: params.kitchenId,
+        orderId: Number(created.id),
+      },
+    ).catch(() => {});
+  }
+  return respond(created);
 }
 
 interface OrderAccess {
@@ -330,6 +351,14 @@ export function registerOrderRoutes(
       );
     }
     await c.env.DB.batch(stmts);
+    if (!order.acked_at && order.diner_id !== uid) {
+      await sendApnsToUsers(c.env, [order.diner_id], {
+        title: '大厨已看到你的点单',
+        body: '正在安排中',
+        kitchenId: order.kitchen_id,
+        orderId: id,
+      }).catch(() => {});
+    }
     return c.json({ ok: true });
   });
 
@@ -602,6 +631,18 @@ export function registerOrderRoutes(
         if (reason) return c.json({ error: reason }, 409);
         throw err;
       }
+      if (order.diner_id !== uid) {
+        await sendApnsToUsers(c.env, [order.diner_id], {
+          title: isFutureReservation
+            ? `${kitchen?.name ?? '厨房'}已确认你的预约`
+            : `${kitchen?.name ?? '厨房'}开始做了`,
+          body: isFutureReservation
+            ? `主厨已接下 ${order.order_date} 的预约，会提前备菜`
+            : '主厨已接单，正在准备中',
+          kitchenId: order.kitchen_id,
+          orderId: id,
+        }).catch(() => {});
+      }
       return c.json({
         ok: true,
         problems: [],
@@ -687,6 +728,14 @@ export function registerOrderRoutes(
       );
     }
     await c.env.DB.batch(stmts);
+    if (order.diner_id !== uid) {
+      await sendApnsToUsers(c.env, [order.diner_id], {
+        title: '已出餐，快来开饭！',
+        body: '大厨已经做好了',
+        kitchenId: order.kitchen_id,
+        orderId: id,
+      }).catch(() => {});
+    }
     return c.json({ ok: true, consumed_reservations: activeRes.results.length });
   });
 
@@ -767,6 +816,14 @@ export function registerOrderRoutes(
       );
     }
     await c.env.DB.batch(stmts);
+    if (order.diner_id !== uid) {
+      await sendApnsToUsers(c.env, [order.diner_id], {
+        title: '大厨回复暂时做不了',
+        body: reason || '可以换一道菜试试看',
+        kitchenId: order.kitchen_id,
+        orderId: id,
+      }).catch(() => {});
+    }
     return c.json({ ok: true });
   });
 

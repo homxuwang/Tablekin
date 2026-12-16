@@ -37,6 +37,8 @@ class _MenuScreenState extends State<MenuScreen> {
   Map<int, DishAvailability> _availability = {};
 
   int _activeCategoryId = 0;
+  bool _onlyFavorites = false;
+  Set<int> _favoriteDishIds = {};
   final Set<String> _pickedTags = {};
   final Set<int> _viewedDishIds = {};
   String _menuStyle = 'list';
@@ -83,6 +85,11 @@ class _MenuScreenState extends State<MenuScreen> {
         avail = await backend.fetchKitchenAvailability(widget.kitchenId);
       }
       final tags = await backend.listKitchenTags(kitchenId: widget.kitchenId);
+      Set<int> favoriteIds = _favoriteDishIds;
+      try {
+        final favs = await backend.fetchFavoriteDishes();
+        favoriteIds = favs.map((d) => d.id).toSet();
+      } catch (_) {}
       List<KitchenHouseholdProfile> householdProfiles = const [];
       try {
         householdProfiles = await backend.fetchHouseholdProfiles(widget.kitchenId);
@@ -113,6 +120,7 @@ class _MenuScreenState extends State<MenuScreen> {
         _ingredients = ings;
         _recipes = recipes;
         _allTags = tags;
+        _favoriteDishIds = favoriteIds;
         _householdProfiles = householdProfiles;
         _signedUrls = signed;
         _availability = avail;
@@ -150,8 +158,33 @@ class _MenuScreenState extends State<MenuScreen> {
     );
   }
 
+  Future<void> _toggleFavorite(Dish dish) async {
+    HapticFeedback.selectionClick();
+    final wasFav = _favoriteDishIds.contains(dish.id);
+    setState(() {
+      if (wasFav) {
+        _favoriteDishIds.remove(dish.id);
+      } else {
+        _favoriteDishIds.add(dish.id);
+      }
+    });
+    try {
+      await AppStateScope.read(context).backend.toggleDishReaction(dish.id, 'favorite');
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        if (wasFav) {
+          _favoriteDishIds.add(dish.id);
+        } else {
+          _favoriteDishIds.remove(dish.id);
+        }
+      });
+    }
+  }
+
   List<Dish> get _filteredDishes {
     return _dishes.where((d) {
+      if (_onlyFavorites && !_favoriteDishIds.contains(d.id)) return false;
       if (_activeCategoryId != 0 && d.categoryId != _activeCategoryId) return false;
       if (_pickedTags.isNotEmpty && !_pickedTags.every((t) => d.tags.contains(t))) {
         return false;
@@ -641,6 +674,7 @@ class _MenuScreenState extends State<MenuScreen> {
                                   padding: const EdgeInsets.only(left: 20, right: 8),
                                   children: [
                                     _categoryTab(0, '全部', hasNew: _hasUnseenInCategory(state, 0, isOwner)),
+                                    _favoritesTab(),
                                     ..._categories.map(
                                       (c) => _categoryTab(
                                         c.id,
@@ -830,12 +864,60 @@ class _MenuScreenState extends State<MenuScreen> {
     );
   }
 
+  Widget _favoritesTab() {
+    final active = _onlyFavorites;
+    final favInKitchen = _dishes.where((d) => _favoriteDishIds.contains(d.id)).length;
+    return GestureDetector(
+      key: const ValueKey('menu.filter.favorites'),
+      onTap: () {
+        HapticFeedback.selectionClick();
+        setState(() {
+          _onlyFavorites = !_onlyFavorites;
+          if (_onlyFavorites) _activeCategoryId = 0;
+        });
+        _recordVisibleDishes();
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        margin: const EdgeInsets.only(right: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 13),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: active ? AppColors.danger : AppColors.surfaceSoft,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              active ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+              size: 13.5,
+              color: active ? Colors.white : AppColors.danger,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              favInKitchen > 0 ? '收藏 · $favInKitchen' : '收藏',
+              style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                color: active ? Colors.white : AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _categoryTab(int id, String name, {bool hasNew = false}) {
-    final active = _activeCategoryId == id;
+    final active = !_onlyFavorites && _activeCategoryId == id;
     return GestureDetector(
       onTap: () {
         HapticFeedback.selectionClick();
-        setState(() => _activeCategoryId = id);
+        setState(() {
+          _onlyFavorites = false;
+          _activeCategoryId = id;
+        });
         _recordVisibleDishes();
       },
       child: AnimatedContainer(
@@ -1007,20 +1089,43 @@ class _MenuScreenState extends State<MenuScreen> {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                AppImage(
-                  source: imageUrl,
-                  fit: BoxFit.cover,
-                  fallback: Container(
-                    color: AppColors.surfaceSoft,
-                    alignment: Alignment.center,
-                    child: Text(
-                      dish.initial,
-                      style: const TextStyle(fontSize: 44, fontWeight: FontWeight.w700, color: AppColors.textSecondary),
-                    ),
-                  ),
+                DishCover(
+                  imageUrl: imageUrl,
+                  initial: dish.initial,
+                  dishName: dish.name,
+                  tags: dish.tags,
+                  width: double.infinity,
+                  height: 164,
+                  radius: 0,
                 ),
                 if (dish.isSignature)
                   const Positioned(left: 12, top: 12, child: SignatureBadge()),
+                Positioned(
+                  right: 10,
+                  top: 10,
+                  child: GestureDetector(
+                    key: ValueKey('menu.fav.card.${dish.id}'),
+                    onTap: () => _toggleFavorite(dish),
+                    child: Container(
+                      width: 32,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        _favoriteDishIds.contains(dish.id)
+                            ? CupertinoIcons.heart_fill
+                            : CupertinoIcons.heart,
+                        size: 16,
+                        color: _favoriteDishIds.contains(dish.id)
+                            ? AppColors.danger
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -1136,7 +1241,14 @@ class _MenuScreenState extends State<MenuScreen> {
           children: [
             Opacity(
               opacity: soldOut ? 0.5 : 1,
-              child: DishCover(imageUrl: imageUrl, initial: dish.initial, size: 84, radius: 14),
+              child: DishCover(
+                imageUrl: imageUrl,
+                initial: dish.initial,
+                dishName: dish.name,
+                tags: dish.tags,
+                size: 84,
+                radius: 14,
+              ),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -1177,6 +1289,24 @@ class _MenuScreenState extends State<MenuScreen> {
                             ),
                           ),
                         ],
+                        const Spacer(),
+                        GestureDetector(
+                          key: ValueKey('menu.fav.${dish.id}'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _toggleFavorite(dish),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: 8, top: 2, bottom: 2),
+                            child: Icon(
+                              _favoriteDishIds.contains(dish.id)
+                                  ? CupertinoIcons.heart_fill
+                                  : CupertinoIcons.heart,
+                              size: 17,
+                              color: _favoriteDishIds.contains(dish.id)
+                                  ? AppColors.danger
+                                  : AppColors.textMuted,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     if (dish.description.isNotEmpty) ...[
