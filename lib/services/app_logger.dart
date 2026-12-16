@@ -175,9 +175,6 @@ class AppLogger extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool(_kEnabledKey, value);
     } catch (_) {}
-    if (value) {
-      info('app', '已开启本地诊断日志记录');
-    }
     notifyListeners();
   }
 
@@ -217,6 +214,8 @@ class AppLogger extends ChangeNotifier {
 
   void _record(AppLogLevel level, String category, String message, {String? detail}) {
     if (!_enabled) return;
+    // Only capture & upload actionable warn/error diagnostics (skip verbose info noise).
+    if (level == AppLogLevel.info) return;
     final cleanMsg = sanitize(message);
     if (cleanMsg.isEmpty) return;
     final cleanDetail = detail != null ? sanitize(detail) : null;
@@ -232,9 +231,7 @@ class AppLogger extends ChangeNotifier {
       _entries.removeAt(0);
     }
     _schedulePersist();
-    if (_autoReportErrors &&
-        _remoteBaseUrl.isNotEmpty &&
-        (level == AppLogLevel.error || level == AppLogLevel.warn)) {
+    if (_autoReportErrors && _remoteBaseUrl.isNotEmpty) {
       _enqueueAnonymousUpload(entry);
     }
     notifyListeners();

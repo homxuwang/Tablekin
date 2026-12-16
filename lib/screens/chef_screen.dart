@@ -268,7 +268,7 @@ class _ChefScreenState extends State<ChefScreen> {
                         message: copyFor(
                           context,
                           'Sign in to enter an invite code or link and sync with your family kitchen.',
-                          '当前为游客体验模式。登录后即可凭邀请码加入亲友的云端厨房。',
+                          '登录后即可凭邀请码加入亲友的厨房。',
                         ),
                       );
                       if (!ok || !context.mounted) return;
@@ -285,11 +285,11 @@ class _ChefScreenState extends State<ChefScreen> {
                       final ok = await requireCloudAccount(
                         context,
                         icon: CupertinoIcons.flame,
-                        title: copyFor(context, 'Sign in to create your kitchen', '登录后创建你的云端厨房'),
+                        title: copyFor(context, 'Sign in to create your kitchen', '登录后创建你的厨房'),
                         message: copyFor(
                           context,
                           'Try editing the sample kitchen as a guest, or sign in to create and sync your own kitchen in the cloud.',
-                          '游客模式下可以直接体验示例厨房的菜品、备菜与忌口功能；创建你自己的厨房需要登录，确保菜谱和照片永久云端同步不丢失。',
+                          '登录后即可创建自己的厨房，菜谱和照片都会安全保存，方便随时分享给亲友。',
                         ),
                       );
                       if (!ok || !context.mounted) return;

@@ -93,8 +93,8 @@ class RoleSelectionScreen extends StatelessWidget {
               Text(
                 copyFor(
                   context,
-                  'We will tailor your tabs to match. You can switch anytime in Profile.',
-                  '我们会为你匹配更清爽的底部菜单，之后随时可在「我的」里一键切换。',
+                  'You can switch anytime in Profile.',
+                  '之后随时可在「我的」里切换。',
                 ),
                 style: TextStyle(
                   fontSize: 14,
@@ -110,10 +110,9 @@ class RoleSelectionScreen extends StatelessWidget {
                 title: copyFor(context, 'I want to order food', '我来点菜'),
                 subtitle: copyFor(
                   context,
-                  'Browse family & friends kitchens, pick dishes, and track order progress.',
-                  '逛亲友的厨房菜单、点想吃的菜、实时看大厨做菜进度',
+                  'Browse family & friends kitchens, pick dishes, and track progress.',
+                  '逛亲友厨房、挑想吃的菜、看做菜进度',
                 ),
-                tabsPreview: copyFor(context, 'Explore · Orders · Profile', '底部菜单：逛厨房 · 订单 · 我的'),
                 onTap: () => _select(context, AppRoleMode.diner),
               ),
               const SizedBox(height: 12),
@@ -124,10 +123,9 @@ class RoleSelectionScreen extends StatelessWidget {
                 title: copyFor(context, 'I run the kitchen', '我要下厨'),
                 subtitle: copyFor(
                   context,
-                  'Manage dishes, pantry & shopping list, and accept orders from family.',
-                  '打理自家菜谱、一键备菜采购、接收并安排亲友点单',
+                  'Manage dishes, pantry & shopping list, and accept orders.',
+                  '打理菜谱与食材、备菜采购、接收亲友点单',
                 ),
-                tabsPreview: copyFor(context, 'Kitchen · Incoming · Profile', '底部菜单：下厨 · 接单 · 我的'),
                 onTap: () => _select(context, AppRoleMode.chef),
               ),
               const SizedBox(height: 12),
@@ -138,10 +136,9 @@ class RoleSelectionScreen extends StatelessWidget {
                 title: copyFor(context, 'Both — cook & order', '都要（推荐）'),
                 subtitle: copyFor(
                   context,
-                  'Cook for loved ones and order from friends with all features unlocked.',
-                  '既给家人掌勺做饭，也能去亲友厨房串门点菜，功能完整开启',
+                  'Cook for loved ones and order from friends.',
+                  '既给家人掌勺做饭，也去亲友厨房点菜',
                 ),
-                tabsPreview: copyFor(context, 'Explore · Kitchen · Orders · Profile', '底部菜单：逛厨房 · 下厨 · 订单 · 我的'),
                 recommended: true,
                 onTap: () => _select(context, AppRoleMode.both),
               ),
@@ -157,7 +154,6 @@ class _RoleChoiceCard extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
-  final String tabsPreview;
   final bool recommended;
   final VoidCallback onTap;
 
@@ -166,7 +162,6 @@ class _RoleChoiceCard extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.tabsPreview,
     this.recommended = false,
     required this.onTap,
   });
@@ -181,7 +176,7 @@ class _RoleChoiceCard extends StatelessWidget {
           : null,
       onTap: onTap,
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Container(
             width: 44,
@@ -204,22 +199,15 @@ class _RoleChoiceCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w700,
-                          color: skin.inkColor,
-                        ),
-                      ),
-                    ),
-                    Icon(CupertinoIcons.chevron_right, size: 15, color: skin.mutedInkColor),
-                  ],
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w700,
+                    color: skin.inkColor,
+                  ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 Text(
                   subtitle,
                   style: TextStyle(
@@ -228,25 +216,11 @@ class _RoleChoiceCard extends StatelessWidget {
                     height: 1.45,
                   ),
                 ),
-                const SizedBox(height: 9),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: skin.surfaceSoftColor,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    tabsPreview,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: skin.secondaryInkColor,
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
+          const SizedBox(width: 8),
+          Icon(CupertinoIcons.chevron_right, size: 15, color: skin.mutedInkColor),
         ],
       ),
     );

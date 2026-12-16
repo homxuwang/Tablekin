@@ -76,7 +76,7 @@ Future<bool> requireCloudAccount(
               ),
               const SizedBox(height: 8),
               GhostPillButton(
-                label: copyFor(sheetCtx, 'Keep exploring as guest', '先继续游客体验'),
+                label: copyFor(sheetCtx, 'Keep browsing', '先随便逛逛'),
                 onPressed: () => Navigator.of(sheetCtx).pop(false),
               ),
             ],
@@ -118,7 +118,7 @@ class GuestModeBanner extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  copyFor(context, 'Guest preview', '游客体验中'),
+                  copyFor(context, 'Preview mode', '体验中'),
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
@@ -129,8 +129,8 @@ class GuestModeBanner extends StatelessWidget {
                 Text(
                   copyFor(
                     context,
-                    'Sign in to sync across devices & invite family',
-                    '数据暂存本地，登录后可云端同步与邀请亲友',
+                    'Sign in to save your kitchen & invite family',
+                    '登录后可保存厨房并邀请亲友点菜',
                   ),
                   style: TextStyle(
                     fontSize: 12,

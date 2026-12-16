@@ -285,7 +285,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               message: copyFor(
                                 context,
                                 'Sign in to add friends, send dinner invites, and sync wishes across devices.',
-                                '当前为游客体验模式。登录后即可添加好友、互发请客函并实时同步大家的想吃清单。',
+                                '登录后即可添加好友、互发请客函并同步大家的想吃清单。',
                               ),
                             );
                             if (!ok || !context.mounted) return;
@@ -382,7 +382,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           message: copyFor(
                             context,
                             'Sign in to host multi-person meal polls, assign potluck dishes, and sync with guests.',
-                            '当前为游客体验模式。登录后即可发起多人饭局投票、分工带菜，与亲友云端同步。',
+                            '登录后即可发起多人饭局、分工带菜，与亲友实时同步。',
                           ),
                         );
                         if (!ok || !context.mounted) return;
@@ -403,7 +403,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           message: copyFor(
                             context,
                             'Sign in to enter an invite code or link and order from your family or friends.',
-                            '当前为游客体验模式。登录后即可凭邀请码或链接加入亲友的云端厨房并同步点菜。',
+                            '登录后即可凭邀请码加入亲友的厨房并在线点菜。',
                           ),
                         );
                         if (!ok || !context.mounted) return;
@@ -426,7 +426,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           message: copyFor(
                             context,
                             'Sign in to reply to invitations and sync your table status with friends.',
-                            '当前为游客体验模式。登录后即可回复亲友发来的请客函并同步赴约状态。',
+                            '登录后即可回复亲友发来的请客函并同步赴约状态。',
                           ),
                         );
                         if (!ok || !context.mounted) return;
@@ -497,7 +497,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               message: copyFor(
                                 context,
                                 'Sign in to reply to invitations and sync your table status with friends.',
-                                '当前为游客体验模式。登录后即可回复亲友发来的请客函并同步赴约状态。',
+                                '登录后即可回复亲友发来的请客函并同步赴约状态。',
                               ),
                             );
                             if (!ok || !context.mounted) return;
@@ -578,7 +578,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             message: copyFor(
                               context,
                               'Sign in to enter an invite code and order from your family or friends.',
-                              '登录后即可输入邀请码加入亲友的云端厨房。',
+                              '登录后即可输入邀请码加入亲友的厨房。',
                             ),
                           );
                           if (!ok || !context.mounted) return;
@@ -593,11 +593,11 @@ class _HomeScreenState extends State<HomeScreen> {
                           final ok = await requireCloudAccount(
                             context,
                             icon: CupertinoIcons.flame,
-                            title: copyFor(context, 'Sign in to create your kitchen', '登录后创建你的云端厨房'),
+                            title: copyFor(context, 'Sign in to create your kitchen', '登录后创建你的厨房'),
                             message: copyFor(
                               context,
                               'Sign in so your menu, dish photos, and household rules stay safely synced in the cloud.',
-                              '游客模式可先在示例厨房里随意体验；创建属于你自己的厨房需要登录，确保菜谱、照片与家人忌口永久云端同步。',
+                              '登录后即可创建自己的厨房，菜谱、照片与家人忌口都会安全保存。',
                             ),
                           );
                           if (!ok || !context.mounted) return;
@@ -759,7 +759,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                     message: copyFor(
                                       context,
                                       'Sign in to reply to invitations and sync your table status with friends.',
-                                      '当前为游客体验模式。登录后即可回复亲友发来的请客函并同步赴约状态。',
+                                      '登录后即可回复亲友发来的请客函并同步赴约状态。',
                                     ),
                                   );
                                   if (!ok || !context.mounted) return;

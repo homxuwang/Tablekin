@@ -45,14 +45,14 @@ class NotificationSettingsScreen extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          '接收站内消息与角标提醒',
+                          '接收消息提醒',
                           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           prefs.masterEnabled
-                              ? '当前已开启 ${prefs.enabledCategoryCount} / 5 项功能提醒'
-                              : '已静音全部站内通知条与小红点角标',
+                              ? '已开启 ${prefs.enabledCategoryCount} / 5 项'
+                              : '已关闭全部提醒',
                           style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor),
                         ),
                       ],
@@ -80,7 +80,7 @@ class NotificationSettingsScreen extends StatelessWidget {
                     context,
                     icon: CupertinoIcons.tray_full,
                     title: '点单与出餐进度',
-                    subtitle: '亲友新点单、主厨接单/正在做、已出餐开饭与预约变更',
+                    subtitle: '新点单、接单制作、出餐开饭与预约变更',
                     value: prefs.orderUpdates,
                     enabled: prefs.masterEnabled,
                     onChanged: (v) => state.setNotificationPrefs(
@@ -92,7 +92,7 @@ class NotificationSettingsScreen extends StatelessWidget {
                     context,
                     icon: CupertinoIcons.cart,
                     title: '食材缺货与备菜提醒',
-                    subtitle: '点单触发缺食材告警、临期食材与采购清单一键备菜提示',
+                    subtitle: '缺食材提醒、临期食材与备菜提示',
                     value: prefs.inventoryAlerts,
                     enabled: prefs.masterEnabled,
                     onChanged: (v) => state.setNotificationPrefs(
@@ -104,7 +104,7 @@ class NotificationSettingsScreen extends StatelessWidget {
                     context,
                     icon: CupertinoIcons.sparkles,
                     title: '亲友厨房上新',
-                    subtitle: '亲友厨房新增或更新菜品时，在首页显示上新小红点',
+                    subtitle: '亲友厨房新增或更新菜品时显示红点',
                     value: prefs.menuUpdates,
                     enabled: prefs.masterEnabled,
                     onChanged: (v) => state.setNotificationPrefs(
@@ -124,7 +124,7 @@ class NotificationSettingsScreen extends StatelessWidget {
                     context,
                     icon: CupertinoIcons.envelope_open,
                     title: '好友与请客邀请',
-                    subtitle: '新的好友申请、请客邀请函、想吃许愿回复与新成员加入',
+                    subtitle: '好友申请、请客邀请函、许愿回复与新成员加入',
                     value: prefs.socialInvites,
                     enabled: prefs.masterEnabled,
                     onChanged: (v) => state.setNotificationPrefs(
@@ -136,7 +136,7 @@ class NotificationSettingsScreen extends StatelessWidget {
                     context,
                     icon: CupertinoIcons.person_3_fill,
                     title: '多人饭局与餐桌回忆',
-                    subtitle: '饭局投票/敲定菜单、带菜分工更新以及餐桌回忆录动态',
+                    subtitle: '饭局投票、带菜分工与餐桌回忆动态',
                     value: prefs.mealEventsAndMemories,
                     enabled: prefs.masterEnabled,
                     onChanged: (v) => state.setNotificationPrefs(
@@ -151,7 +151,7 @@ class NotificationSettingsScreen extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6),
               child: Text(
-                '说明：关闭某项后，对应的站内提醒条和红点角标将不再打扰，你仍可随时进入对应页面主动查看记录。',
+                '关闭后不再显示红点与提示条，仍可随时进入对应页面查看。',
                 style: TextStyle(fontSize: 12, color: skin.mutedInkColor, height: 1.5),
               ),
             ),

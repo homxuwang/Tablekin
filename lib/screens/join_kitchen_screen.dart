@@ -69,7 +69,7 @@ class _JoinKitchenScreenState extends State<JoinKitchenScreen> {
         message: copyFor(
           context,
           'Sign in to redeem this invite code and sync with your family kitchen.',
-          '登录后即可使用该邀请码加入亲友的云端厨房。',
+          '登录后即可使用该邀请码加入亲友的厨房。',
         ),
       );
       if (!ok || !mounted) return;

@@ -109,7 +109,7 @@ class AppSkinPreset {
   static const AppSkinPreset brightMinimal = AppSkinPreset(
     id: AppSkinId.brightMinimal,
     name: '极简明朗',
-    subtitle: '暖白留白 · 瑞士排版 · 轻盈触感',
+    subtitle: '暖白留白 · 清爽耐看',
     badge: '默认',
     previewCanvas: Color(0xFFFAF9F6),
     previewCard: Color(0xFFFFFFFF),
@@ -121,7 +121,7 @@ class AppSkinPreset {
   static const AppSkinPreset handDrawnSticker = AppSkinPreset(
     id: AppSkinId.handDrawnSticker,
     name: '手绘贴纸',
-    subtitle: '奶油点阵纸 · 墨线描边 · 胶带与贴纸',
+    subtitle: '奶油手帐纸 · 可爱贴纸',
     badge: '手绘',
     previewCanvas: Color(0xFFFAF6ED),
     previewCard: Color(0xFFFFFDF8),

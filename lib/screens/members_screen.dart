@@ -75,7 +75,7 @@ class _MembersScreenState extends State<MembersScreen> {
       message: copyFor(
         context,
         'Sign in to generate a live web ordering link and invite code so family & friends can order from your table.',
-        '当前为游客体验模式。登录后即可生成专属 H5 点餐链接和邀请码，亲友免下载即可在线点菜。',
+        '登录后即可生成专属点餐链接和邀请码，亲友无需下载就能在线点菜。',
       ),
     );
     if (!ok || !mounted) return;
@@ -87,7 +87,7 @@ class _MembersScreenState extends State<MembersScreen> {
         message: Text(
           isChef
               ? copyFor(context, 'Co-hosts manage dishes, ingredients and orders. Ask them to join in the app.', '共同主厨可编辑菜单、管理食材和接单，仅限 App 内凭码加入。')
-              : copyFor(context, 'Friends can order in a browser without installing Tablejo. They cannot edit your menu or pantry.', '亲友可通过免下载网页链接直接浏览菜单点菜，也可在 App 中作为食客加入（不可修改菜单和库存）。'),
+              : copyFor(context, 'Friends can order in a browser without installing Tablejo. They cannot edit your menu or pantry.', '亲友打开链接就能在线点菜，也可以在 App 里作为食客加入。'),
         ),
         actions: [
           CupertinoActionSheetAction(

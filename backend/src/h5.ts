@@ -624,7 +624,7 @@ export function renderPrivacyPolicyPage(): string {
         <li><strong>账号信息</strong>：您注册或使用 Apple / Google 登录时提供的邮箱地址、登录标识符及昵称，仅用于账号认证与好友辨识。</li>
         <li><strong>您主动创建的内容</strong>：您创建的厨房、菜单、菜谱、食材库存、点单记录、多人饭局投票、美食回忆录，以及您主动上传的菜品、厨房封面或餐桌照片。</li>
         <li><strong>可选的匿名产品交互统计</strong>：用于改进功能体验的脱敏功能频次计数（不关联个人身份、绝不上传菜谱与照片），您可随时在 App「我的 → 匿名体验改进统计」中关闭。</li>
-        <li><strong>匿名崩溃与错误诊断日志（用于排查故障）</strong>：当 App 出现运行异常、网络超时重试或接口错误时，默认会将<strong>已自动脱敏且不关联个人身份</strong>的错误摘要、状态码、App 版本与系统平台上传至服务器，仅用于定位与修复故障，<strong>不记录用户 ID、邮箱、密码、登录令牌、菜谱或照片</strong>，且超过 30 天自动删除。本机同时保存最近 200 条完整本地日志与页面缓存以提升流畅度；您可随时在 App<strong>「我的 → 本地诊断日志」</strong>中关闭自动上报、关闭记录或一键清空。</li>
+        <li><strong>匿名崩溃与错误诊断日志（用于排查故障）</strong>：当 App 出现运行异常、网络超时重试或接口报错时，系统仅自动上报 <code>warn</code> 与 <code>error</code> 级别的<strong>已自动脱敏且不关联个人身份</strong>的错误摘要、状态码、App 版本与系统平台（不上报常规操作行为），仅用于定位与修复故障，<strong>不记录用户 ID、邮箱、密码、登录令牌、菜谱或照片</strong>，且超过 30 天自动删除。</li>
       </ul>
     </section>
 
@@ -644,14 +644,14 @@ export function renderPrivacyPolicyPage(): string {
     </section>
 
     <section class="card">
-      <h2>4. 您的数据权利、诊断日志控制与永久注销</h2>
-      <p>您对自己的数据拥有完全控制权：可随时编辑或删除厨房、菜品与回忆录；可随时在 App<strong>「我的 → 通知与缓存」</strong>中开关或清理本地页面缓存、按功能自定义提醒事项；也可随时在<strong>「我的 → 本地诊断日志」</strong>中查看、关闭匿名报错自动上报、关闭记录或一键清空全部本地日志。</p>
-      <p>您也可随时在 App 内点击<strong>「我的 → 注销账号」</strong>，系统将立即且永久删除您的云端账号及全部关联数据（包括厨房、菜品、图片与点单记录），并同步清除本机缓存与诊断日志。</p>
+      <h2>4. 您的数据权利与永久注销</h2>
+      <p>您对自己的数据拥有完全控制权：可随时编辑或删除厨房、菜品与回忆录；可随时在 App<strong>「我的 → 通知与提醒」</strong>中自定义提醒，或在<strong>「我的 → 页面缓存」</strong>中开关或清理本地页面缓存。</p>
+      <p>您也可随时在 App 内点击<strong>「我的 → 注销账号」</strong>，系统将立即且永久删除您的云端账号及全部关联数据（包括厨房、菜品、图片与点单记录），并同步清除本机缓存。</p>
     </section>
 
     <section class="card">
       <h2>5. English Summary</h2>
-      <p>Tablejo collects only the minimum data needed to run your private family &amp; friends kitchen (account email/identifier, nickname, menus, orders, and photos you explicitly upload). To diagnose crashes and network timeouts, Tablejo may send <strong>anonymous, unlinked error &amp; crash summaries</strong> (error message, HTTP status, app version, and OS platform — automatically redacting emails, tokens, and never including user IDs, recipes, or photos) to our server, where they are automatically deleted after 30 days. You can disable error reporting or clear local logs and page caches anytime in <strong>Profile</strong>. We do not track you across apps or websites, do not sell your data, and provide instant permanent in-app account deletion under <strong>Profile → Delete Account</strong>. For questions, visit our <a href="/support">Support Page</a>.</p>
+      <p>Tablejo collects only the minimum data needed to run your private family &amp; friends kitchen (account email/identifier, nickname, menus, orders, and photos you explicitly upload). To diagnose crashes and network timeouts, Tablejo automatically sends <strong>anonymous, unlinked warning and error summaries</strong> (error message, HTTP status, app version, and OS platform — automatically redacting emails and tokens, and never including user IDs, recipes, or photos) to our server, where they are automatically deleted after 30 days. You can manage notifications or clear page caches anytime in <strong>Profile</strong>. We do not track you across apps or websites, do not sell your data, and provide instant permanent in-app account deletion under <strong>Profile → Delete Account</strong>. For questions, visit our <a href="/support">Support Page</a>.</p>
     </section>`,
   });
 }
@@ -667,7 +667,7 @@ export function renderSupportPage(): string {
     <section class="card">
       <h2>常见问题（FAQ）</h2>
       <div class="faq-q">1. 如何邀请家人或朋友来我家厨房点菜？</div>
-      <p class="faq-a">在「下厨」页进入你的厨房，点击「分享邀请」即可生成专属邀请码或 H5 点餐链接。亲友可在 App 内输入邀请码加入，或直接在微信/浏览器打开 H5 链接免下载浏览菜单并点菜。</p>
+      <p class="faq-a">在「下厨」页进入你的厨房，点击「分享邀请」即可生成专属邀请码或点餐链接。亲友可在 App 内输入邀请码加入，或直接在微信/浏览器打开链接免下载浏览菜单并点菜。</p>
 
       <div class="faq-q">2. 如何切换「极简明朗」与「手绘贴纸」界面皮肤？</div>
       <p class="faq-a">打开底部「我的」标签页，在「外观与偏好 → 界面皮肤」中点击任意皮肤预览卡即可即时切换，并支持浅色、深色与跟随系统模式。</p>
@@ -678,8 +678,8 @@ export function renderSupportPage(): string {
       <div class="faq-q">4. 如何永久注销账号并清除数据？</div>
       <p class="faq-a">在 App 内进入「我的」，滚动到底部点击「注销账号」并二次确认，系统将永久删除您的账号及全部厨房、菜品、图片与点单数据。</p>
 
-      <div class="faq-q">5. 遇到网络异常或闪退如何反馈诊断日志？</div>
-      <p class="faq-a">App 默认会自动上报脱敏且匿名的错误摘要以帮助我们快速修复问题；您也可以进入「我的 → 本地诊断日志」随时关闭自动上报、清空日志，或点击「复制脱敏日志 / 分享」发送完整排查信息给我们。</p>
+      <div class="faq-q">5. 遇到网络异常或闪退如何反馈？</div>
+      <p class="faq-a">当 App 出现报错或异常时，系统会自动上报脱敏且匿名的警告/错误摘要帮助我们快速修复问题；如需一对一排查，也可以直接通过下方邮箱联系我们并附上操作步骤或截图。</p>
     </section>
 
     <section class="card">

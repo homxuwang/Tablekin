@@ -239,7 +239,7 @@ class _OrdersScreenState extends State<OrdersScreen> {
                               message: copyFor(
                                 context,
                                 'Sign in to host multi-person meal polls, assign potluck dishes, and sync with guests.',
-                                '当前为游客体验模式。登录后即可发起多人饭局投票、分工带菜，与亲友云端同步。',
+                                '登录后即可发起多人饭局、分工带菜，与亲友实时同步。',
                               ),
                             );
                             if (!ok || !context.mounted) return;

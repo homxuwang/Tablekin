@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import '../config/app_config.dart';
-import '../services/app_logger.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/auth_gate.dart';
@@ -11,7 +10,6 @@ import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/sticker_art.dart';
 import 'auth_screen.dart';
-import 'diagnostic_logs_screen.dart';
 import 'food_memories_screen.dart';
 import 'friends_social_screen.dart';
 import 'notification_settings_screen.dart';
@@ -224,7 +222,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     children: [
                       Text(
                         isGuest
-                            ? '游客体验中'
+                            ? '体验中'
                             : (user?.displayName.isNotEmpty == true
                                 ? user!.displayName
                                 : state.backend.backendName),
@@ -233,7 +231,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(height: 2),
                       Text(
                         isGuest
-                            ? '登录即可云端同步，邀请亲友一起点菜'
+                            ? '登录后可保存厨房并邀请亲友点菜'
                             : (user != null
                                 ? (user.email.isNotEmpty ? user.email : state.backend.backendName)
                                 : '未登录'),
@@ -296,7 +294,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       context,
                       icon: CupertinoIcons.person_2,
                       title: '登录后开启好友与请客',
-                      message: '当前为游客体验模式。登录后即可添加好友、互发请客函并同步想吃清单。',
+                      message: '登录后即可添加好友、互发请客函并同步想吃清单。',
                     );
                     if (!ok || !context.mounted) return;
                     pushCupertino(context, const FriendsSocialScreen());
@@ -321,9 +319,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const SizedBox(height: 3),
                 Text(
                   switch (state.roleMode) {
-                    AppRoleMode.diner => '当前底部菜单：逛厨房 · 订单 · 我的（专注点菜）',
-                    AppRoleMode.chef => '当前底部菜单：下厨 · 接单 · 我的（专注掌勺）',
-                    AppRoleMode.both => '当前底部菜单：逛厨房 · 下厨 · 订单 · 我的（全部功能）',
+                    AppRoleMode.diner => '专注逛菜单和点菜',
+                    AppRoleMode.chef => '专注打理厨房和接单',
+                    AppRoleMode.both => '点菜与下厨全部开启',
                   },
                   style: TextStyle(fontSize: 12, color: context.skin.secondaryInkColor),
                 ),
@@ -414,7 +412,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           Text('匿名体验改进统计', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w500)),
                           SizedBox(height: 2),
                           Text(
-                            '仅记录功能频次，绝不上传菜谱与照片',
+                            '帮助改进体验，不含菜谱与照片',
                             style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
                           ),
                         ],
@@ -478,12 +476,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('通知与提醒事项', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                              const Text('通知与提醒', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                               const SizedBox(height: 2),
                               Text(
                                 state.notificationPrefs.masterEnabled
-                                    ? '按功能区分 · 已开启 ${state.notificationPrefs.enabledCategoryCount}/5 项提醒'
-                                    : '已静音全部站内通知与角标',
+                                    ? '已开启 ${state.notificationPrefs.enabledCategoryCount}/5 项'
+                                    : '已静音',
                                 style: TextStyle(fontSize: 12, color: context.skin.secondaryInkColor),
                               ),
                             ],
@@ -511,12 +509,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('界面智能缓存', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                          const Text('页面缓存', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 2),
                           Text(
                             state.cacheEnabled
-                                ? '切换页面优先读缓存，操作变更及下次打开自动刷新'
-                                : '已关闭缓存，每次切换页面均实时请求云端',
+                                ? '切换页面更快，有更新时自动刷新'
+                                : '每次切换页面实时加载',
                             style: TextStyle(fontSize: 12, color: context.skin.secondaryInkColor),
                           ),
                         ],
@@ -530,7 +528,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (v) async {
                         await state.setCacheEnabled(v);
                         if (context.mounted) {
-                          showAppToast(context, v ? '已开启界面智能缓存' : '已关闭界面缓存，将始终实时加载');
+                          showAppToast(context, v ? '已开启页面缓存' : '已关闭页面缓存');
                         }
                       },
                     ),
@@ -543,9 +541,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Text(
                         state.isCloud
                             ? (state.cachedEntriesCount > 0
-                                ? '已缓存 ${state.cachedEntriesCount} 项页面数据（${(state.cachedApproxBytes / 1024).toStringAsFixed(1)} KB）'
-                                : '暂无云端缓存记录')
-                            : '当前为本地游客体验数据',
+                                ? '已缓存 ${state.cachedEntriesCount} 项（${(state.cachedApproxBytes / 1024).toStringAsFixed(1)} KB）'
+                                : '暂无缓存')
+                            : '已就绪',
                         style: TextStyle(fontSize: 12, color: context.skin.mutedInkColor),
                       ),
                     ),
@@ -557,10 +555,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       borderRadius: BorderRadius.circular(999),
                       onPressed: () async {
                         await state.forceRefresh();
-                        if (context.mounted) showAppToast(context, '已触发云端同步刷新');
+                        if (context.mounted) showAppToast(context, '已刷新');
                       },
                       child: Text(
-                        '立即同步',
+                        '立即刷新',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
@@ -577,7 +575,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         borderRadius: BorderRadius.circular(999),
                         onPressed: () async {
                           await state.clearLocalCache();
-                          if (context.mounted) showAppToast(context, '已清理本地页面缓存');
+                          if (context.mounted) showAppToast(context, '已清理缓存');
                         },
                         child: Text(
                           '清理缓存',
@@ -600,24 +598,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: EdgeInsets.zero,
             child: Column(
               children: [
-                AnimatedBuilder(
-                  animation: AppLogger.instance,
-                  builder: (context, _) {
-                    final logCount = AppLogger.instance.count;
-                    return ListTile(
-                      title: const Text('本地诊断日志', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                      subtitle: Text(
-                        AppLogger.instance.enabled
-                            ? '本机已存 $logCount 条 · 匿名报错上报${AppLogger.instance.autoReportErrors ? '已开启' : '已关闭'}'
-                            : '已关闭诊断日志记录',
-                        style: TextStyle(fontSize: 12, color: context.skin.secondaryInkColor),
-                      ),
-                      trailing: const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),
-                      onTap: () => pushCupertino(context, const DiagnosticLogsScreen()),
-                    );
-                  },
-                ),
-                const Divider(indent: 16),
                 ListTile(
                   title: const Text('隐私政策', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
                   trailing: const Icon(CupertinoIcons.chevron_right, size: 15, color: AppColors.textMuted),

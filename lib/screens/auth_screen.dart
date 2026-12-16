@@ -460,7 +460,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 child: CupertinoButton(
                   onPressed: _busy ? null : () => state.switchToGuestPreview(),
                   child: Text(
-                    copyFor(context, 'Explore as guest first', '先以游客身份逛逛'),
+                    copyFor(context, 'Explore as guest first', '先随便逛逛'),
                     style: const TextStyle(fontSize: 13.5, color: AppColors.textSecondary),
                   ),
                 ),

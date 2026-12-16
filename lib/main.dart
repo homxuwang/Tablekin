@@ -68,7 +68,7 @@ class _TablejoAppState extends State<TablejoApp> {
             MaterialPageRoute(
               builder: (_) => AuthScreen(
                 promptTitle: '登录后加入厨房',
-                promptSubtitle: '收到厨房邀请码 $code，登录或注册账号后即可加入亲友的云端厨房。',
+                promptSubtitle: '收到厨房邀请码 $code，登录后即可加入亲友的厨房。',
               ),
             ),
           );

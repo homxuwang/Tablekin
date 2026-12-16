@@ -34,7 +34,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Home renders guest experience & non-intrusive guest banner (not a hard AuthScreen wall).
-    expect(find.text('游客体验中'), findsWidgets);
+    expect(find.text('体验中'), findsWidgets);
     expect(find.text('去登录'), findsOneWidget);
     expect(find.text('逛厨房'), findsWidgets);
 
@@ -42,10 +42,10 @@ void main() {
     await tester.tap(find.text('加入厨房'));
     await tester.pumpAndSettle();
     expect(find.text('登录后加入亲友厨房'), findsOneWidget);
-    expect(find.text('先继续游客体验'), findsOneWidget);
+    expect(find.text('先随便逛逛'), findsOneWidget);
 
     // Dismissing keeps the user smoothly browsing as guest.
-    await tester.tap(find.text('先继续游客体验'));
+    await tester.tap(find.text('先随便逛逛'));
     await tester.pumpAndSettle();
     expect(find.text('登录后加入亲友厨房'), findsNothing);
     expect(state.isGuestMode, isTrue);
@@ -100,7 +100,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('游客体验中'), findsOneWidget);
+    expect(find.text('体验中'), findsOneWidget);
     expect(find.text('登录 / 注册'), findsOneWidget);
     expect(find.text('注销账号'), findsNothing);
     expect(find.text('退出登录'), findsNothing);
@@ -120,7 +120,7 @@ void main() {
     // After settling (~1.5s): launch veil cleanly unmounts, revealing Home.
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('launch.ritual')), findsNothing);
-    expect(find.text('游客体验中'), findsWidgets);
+    expect(find.text('体验中'), findsWidgets);
   });
 
   testWidgets('First launch shows RoleSelectionScreen and switching roles in Profile updates tabs cleanly', (tester) async {
@@ -132,8 +132,9 @@ void main() {
     await tester.pumpWidget(TablejoApp(initialState: state));
     await tester.pumpAndSettle();
 
-    // First-launch role picker appears after launch animation
+    // First-launch role picker appears after launch animation (without technical bottom-tab jargon)
     expect(find.text('先选一个使用身份吧'), findsOneWidget);
+    expect(find.textContaining('底部菜单'), findsNothing);
     expect(find.byKey(const ValueKey('role.choice.diner')), findsOneWidget);
     expect(find.byKey(const ValueKey('role.choice.chef')), findsOneWidget);
     expect(find.byKey(const ValueKey('role.choice.both')), findsOneWidget);

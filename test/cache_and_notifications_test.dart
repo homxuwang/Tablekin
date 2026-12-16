@@ -120,18 +120,19 @@ void main() {
     await tester.pumpAndSettle();
 
     // Scroll down to Notification & Cache section
-    await tester.scrollUntilVisible(find.text('界面智能缓存'), 200);
-    expect(find.text('通知与提醒事项'), findsOneWidget);
-    expect(find.text('界面智能缓存'), findsOneWidget);
-    expect(find.text('立即同步'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('页面缓存'), 200);
+    expect(find.text('通知与提醒'), findsOneWidget);
+    expect(find.textContaining('按功能区分'), findsNothing);
+    expect(find.text('页面缓存'), findsOneWidget);
+    expect(find.text('立即刷新'), findsOneWidget);
 
     // Open NotificationSettingsScreen
-    await tester.ensureVisible(find.text('通知与提醒事项'));
+    await tester.ensureVisible(find.text('通知与提醒'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('通知与提醒事项'));
+    await tester.tap(find.text('通知与提醒'));
     await tester.pumpAndSettle();
 
-    expect(find.text('接收站内消息与角标提醒'), findsOneWidget);
+    expect(find.text('接收消息提醒'), findsOneWidget);
     expect(find.text('点单与出餐进度'), findsOneWidget);
     expect(find.text('食材缺货与备菜提醒'), findsOneWidget);
     expect(find.text('亲友厨房上新'), findsOneWidget);
@@ -143,7 +144,7 @@ void main() {
     await tester.tap(switches.first);
     await tester.pumpAndSettle();
     expect(state.notificationPrefs.masterEnabled, isFalse);
-    expect(find.text('已静音全部站内通知条与小红点角标'), findsOneWidget);
+    expect(find.text('已关闭全部提醒'), findsOneWidget);
   });
 
   test('AppLogger automatically redacts emails, Bearer tokens, JWTs, and secrets', () async {
@@ -175,7 +176,7 @@ void main() {
     expect(logger.count, 0);
   });
 
-  testWidgets('SettingsScreen opens DiagnosticLogsScreen with privacy notice and controls', (tester) async {
+  testWidgets('SettingsScreen hides local diagnostic logs entry while keeping privacy links', (tester) async {
     SharedPreferences.setMockInitialValues({});
     AppLogger.instance.resetForTest();
     final state = AppState();
@@ -192,17 +193,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('本地诊断日志'), 200);
-    await tester.tap(find.text('本地诊断日志'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('记录本地诊断日志'), findsOneWidget);
-    expect(find.text('自动上报匿名错误日志'), findsOneWidget);
-    expect(find.text('复制脱敏日志'), findsOneWidget);
-    expect(find.textContaining('30 天后自动删除'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('隐私政策'), 200);
+    expect(find.text('隐私政策'), findsOneWidget);
+    expect(find.text('本地诊断日志'), findsNothing);
+    expect(find.textContaining('底部菜单'), findsNothing);
   });
 
-  test('AppLogger uploads only redacted error/warn anonymously when enabled', () async {
+  test('AppLogger skips info and uploads only redacted warn/error anonymously by default', () async {
     SharedPreferences.setMockInitialValues({});
     final logger = AppLogger.instance;
     logger.resetForTest();
@@ -218,28 +215,27 @@ void main() {
       }),
     );
 
-    // Info logs are NEVER uploaded remotely
+    // Info logs are silently ignored (neither stored nor uploaded)
     logger.info('app', 'normal startup');
     await Future<void>.delayed(Duration.zero);
+    expect(logger.count, 0);
     expect(uploaded, isEmpty);
 
-    // Error logs are uploaded anonymously (no Authorization header, redacted PII)
+    // Warn & error logs are recorded and uploaded anonymously (no Authorization header, redacted PII)
+    logger.warn('network', 'GET /api/kitchens/mine retried once');
     logger.error('network', 'Timeout for jane@example.com with Bearer tok123');
     await Future<void>.delayed(Duration.zero);
+    expect(logger.count, 2);
     expect(uploaded.length, 1);
     expect(uploaded.first.url.path, '/diagnostics/errors');
     expect(uploaded.first.headers.containsKey('Authorization'), isFalse);
     final body = jsonDecode(uploaded.first.body) as Map<String, dynamic>;
     final entries = body['entries'] as List<dynamic>;
-    expect(entries.length, 1);
-    expect((entries.first as Map)['message'], isNot(contains('jane@example.com')));
-    expect((entries.first as Map)['message'], isNot(contains('tok123')));
-
-    // Turning off auto-report stops remote uploads immediately
-    await logger.setAutoReportErrors(false);
-    logger.error('ui', 'another error while disabled');
-    await Future<void>.delayed(Duration.zero);
-    expect(uploaded.length, 1);
+    expect(entries.length, 2);
+    expect((entries.first as Map)['level'], 'warn');
+    expect((entries.last as Map)['level'], 'error');
+    expect((entries.last as Map)['message'], isNot(contains('jane@example.com')));
+    expect((entries.last as Map)['message'], isNot(contains('tok123')));
   });
 
   testWidgets('AuthScreen sign-up tab requires 6-digit email verification code and runs 60s cooldown', (tester) async {
