@@ -17,6 +17,7 @@ import 'friends_social_screen.dart';
 import 'notification_settings_screen.dart';
 import 'stats_screen.dart';
 import 'theme_plus_screen.dart';
+import 'weekly_table_report_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   final bool embeddedInTab;
@@ -278,6 +279,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const Divider(indent: 54),
                 _settingsRow(
+                  icon: CupertinoIcons.doc_richtext,
+                  title: '本周餐桌周报',
+                  onTap: () => pushCupertino(context, const WeeklyTableReportScreen()),
+                ),
+                const Divider(indent: 54),
+                _settingsRow(
                   icon: CupertinoIcons.photo_on_rectangle,
                   title: '月度 / 年度回忆卡',
                   onTap: () => showModalBottomSheet<void>(
@@ -375,6 +382,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       ),
                     ],
                   ],
+                ),
+                const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider()),
+                const Text('语言设定', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  child: CupertinoSlidingSegmentedControl<AppLanguageMode>(
+                    key: const ValueKey('settings.language.segment'),
+                    backgroundColor: context.skin.segmentedTrackColor,
+                    thumbColor: context.skin.segmentedThumbColor,
+                    groupValue: state.languageMode,
+                    children: const {
+                      AppLanguageMode.system: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('跟随系统', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                      AppLanguageMode.zh: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('简体中文', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                      AppLanguageMode.en: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 6),
+                        child: Text('English', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    },
+                    onValueChanged: (v) {
+                      if (v != null) {
+                        HapticFeedback.selectionClick();
+                        state.setLanguageMode(v);
+                      }
+                    },
+                  ),
                 ),
                 const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider()),
                 const Text('主题模式', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),

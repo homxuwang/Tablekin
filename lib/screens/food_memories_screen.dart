@@ -1,15 +1,18 @@
 import 'dart:ui' as ui;
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
-import '../utils/meal_time.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/nosh_journal_widgets.dart';
+import '../widgets/sticker_art.dart';
+import 'weekly_table_report_screen.dart';
 
 const List<String> kMemoryMoods = ['暖胃', '欢聚', '家常', '微醺', '庆祝', '治愈'];
 
@@ -177,6 +180,8 @@ class _FoodMemoriesScreenState extends State<FoodMemoriesScreen> {
   int? _filterKitchenId;
   String? _filterParticipantId;
   DateTime _calendarMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
+  DateTime _weekStart = startOfWeekMonday(DateTime.now());
+  String? _timelineSelectedDate;
   String? _selectedDay;
 
   List<MealMemory> _memories = [];
@@ -236,7 +241,11 @@ class _FoodMemoriesScreenState extends State<FoodMemoriesScreen> {
     final titleCtrl = TextEditingController();
     final storyCtrl = TextEditingController();
     final dishNamesCtrl = TextEditingController();
-    final dateCtrl = TextEditingController(text: todayDateString());
+    final picker = ImagePicker();
+    int inputMode = 0; // 0 = 文字记录, 1 = 拍照补记
+    DateTime selectedDate = DateTime.now();
+    Uint8List? pickedPhotoBytes;
+    String? pickedPhotoName;
     String mood = '暖胃';
     String visibility = 'private'; // Strict default-private
     int? selectedKitchenId = _filterKitchenId ?? _kitchens.firstOrNull?.id;
@@ -246,31 +255,194 @@ class _FoodMemoriesScreenState extends State<FoodMemoriesScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Theme.of(context).brightness == Brightness.dark ? AppColors.darkSurface : AppColors.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
       builder: (ctx) {
         bool saving = false;
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
+            final skin = ctx.skin;
+            Future<void> pickPhoto(ImageSource src) async {
+              try {
+                final file = await picker.pickImage(
+                  source: src,
+                  maxWidth: 1440,
+                  imageQuality: 84,
+                );
+                if (file == null) return;
+                final bytes = await file.readAsBytes();
+                setSheetState(() {
+                  pickedPhotoBytes = bytes;
+                  pickedPhotoName = file.name;
+                });
+              } catch (e) {
+                if (ctx.mounted) {
+                  showAppToast(ctx, friendlyError(e), isError: true);
+                }
+              }
+            }
+
+            final dateIso = formatDateIso(selectedDate);
             return Padding(
-              padding: EdgeInsets.fromLTRB(20, 16, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+              padding: EdgeInsets.fromLTRB(20, 14, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('记一顿美食回忆', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: skin.cardBorderColor,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('记一顿美食回忆', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                        ),
+                        GestureDetector(
+                          key: const ValueKey('memory.date_picker'),
+                          onTap: () async {
+                            final picked = await showNoshDatePickerSheet(
+                              ctx,
+                              initialDate: selectedDate,
+                            );
+                            if (picked != null) {
+                              setSheetState(() => selectedDate = picked);
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: skin.surfaceSoftColor,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: skin.cardBorderColor, width: 0.8),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(CupertinoIcons.calendar, size: 13, color: skin.inkColor),
+                                const SizedBox(width: 5),
+                                Text(
+                                  dateIso,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: skin.inkColor,
+                                    fontFeatures: const [FontFeature.tabularFigures()],
+                                  ),
+                                ),
+                                const SizedBox(width: 3),
+                                Icon(CupertinoIcons.pencil, size: 11, color: skin.mutedInkColor),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: CupertinoSlidingSegmentedControl<int>(
+                        backgroundColor: skin.segmentedTrackColor,
+                        thumbColor: skin.segmentedThumbColor,
+                        groupValue: inputMode,
+                        children: const {
+                          0: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 6),
+                            child: Text('文字记录', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          ),
+                          1: Padding(
+                            padding: EdgeInsets.symmetric(vertical: 6),
+                            child: Text('拍照补记', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                          ),
+                        },
+                        onValueChanged: (v) {
+                          if (v != null) setSheetState(() => inputMode = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (inputMode == 1) ...[
+                      DashedViewfinderFrame(
+                        padding: const EdgeInsets.all(14),
+                        child: pickedPhotoBytes != null
+                            ? Stack(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(16),
+                                    child: Image.memory(
+                                      pickedPhotoBytes!,
+                                      width: double.infinity,
+                                      height: 150,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                  Positioned(
+                                    right: 8,
+                                    top: 8,
+                                    child: GestureDetector(
+                                      onTap: () => setSheetState(() {
+                                        pickedPhotoBytes = null;
+                                        pickedPhotoName = null;
+                                      }),
+                                      child: Container(
+                                        width: 26,
+                                        height: 26,
+                                        decoration: const BoxDecoration(
+                                          color: Color(0x99000000),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(CupertinoIcons.xmark, size: 14, color: Colors.white),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Column(
+                                children: [
+                                  Icon(CupertinoIcons.camera_viewfinder, size: 34, color: skin.secondaryInkColor),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    '拍一张或从相册挑一张当晚的美食照',
+                                    style: TextStyle(fontSize: 12.5, color: skin.secondaryInkColor),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: GhostPillButton(
+                                          label: '拍一张',
+                                          icon: CupertinoIcons.camera,
+                                          onPressed: () => pickPhoto(ImageSource.camera),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: GhostPillButton(
+                                          label: '从相册选',
+                                          icon: CupertinoIcons.photo,
+                                          onPressed: () => pickPhoto(ImageSource.gallery),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     TextField(
                       controller: titleCtrl,
                       decoration: const InputDecoration(
                         labelText: '标题（如：雨夜的一锅红烧肉）',
                         isDense: true,
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: dateCtrl,
-                      decoration: const InputDecoration(labelText: '日期 (YYYY-MM-DD)', isDense: true),
                     ),
                     const SizedBox(height: 10),
                     TextField(
@@ -408,12 +580,21 @@ class _FoodMemoriesScreenState extends State<FoodMemoriesScreen> {
                             title: titleCtrl.text.trim(),
                             story: storyCtrl.text.trim(),
                             mood: mood,
-                            memoryDate: dateCtrl.text.trim(),
+                            memoryDate: dateIso,
                             kitchenId: selectedKitchenId,
                             visibility: visibility,
                             dishes: rawDishes,
                             participants: parts,
                           );
+                          if (pickedPhotoBytes != null) {
+                            try {
+                              final path = await backend.uploadMemoryImage(
+                                pickedPhotoBytes!,
+                                pickedPhotoName ?? 'memory.jpg',
+                              );
+                              await backend.addMemoryPhoto(mem.id, imagePath: path);
+                            } catch (_) {}
+                          }
                           if (ctx.mounted) Navigator.pop(ctx, mem);
                         } catch (e) {
                           setSheetState(() => saving = false);
@@ -448,114 +629,128 @@ class _FoodMemoriesScreenState extends State<FoodMemoriesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final skin = context.skin;
     return Scaffold(
       appBar: AppBar(
         title: const Text('美食回忆录'),
         actions: [
           CupertinoButton(
+            key: const ValueKey('memories.weekly_report'),
             padding: const EdgeInsets.symmetric(horizontal: 8),
-            onPressed: _openSummaryCardSheet,
-            child: const Text('回忆卡', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            onPressed: () => pushCupertino(context, const WeeklyTableReportScreen()),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(CupertinoIcons.doc_richtext, size: 15, color: skin.inkColor),
+                const SizedBox(width: 3),
+                Text(
+                  '周报',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: skin.inkColor),
+                ),
+              ],
+            ),
           ),
           CupertinoButton(
-            padding: const EdgeInsets.only(right: 12),
+            padding: const EdgeInsets.only(right: 12, left: 4),
             onPressed: _openCreateMemorySheet,
             child: const Text(
               '记一顿',
-              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: AppColors.accent),
+              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700, color: AppColors.accent),
             ),
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-            child: SizedBox(
-              width: double.infinity,
-              child: CupertinoSlidingSegmentedControl<int>(
-                backgroundColor: context.skin.segmentedTrackColor,
-                thumbColor: context.skin.segmentedThumbColor,
-                groupValue: _segment,
-                children: const {
-                  0: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
-                    child: Text('时间轴', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                  ),
-                  1: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
-                    child: Text('用餐日历', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                  ),
-                  2: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 6),
-                    child: Text('照片墙', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-                  ),
-                },
-                onValueChanged: (v) {
-                  if (v != null) setState(() => _segment = v);
-                },
+      body: SkinPaperBackground(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+              child: SizedBox(
+                width: double.infinity,
+                child: CupertinoSlidingSegmentedControl<int>(
+                  backgroundColor: skin.segmentedTrackColor,
+                  thumbColor: skin.segmentedThumbColor,
+                  groupValue: _segment,
+                  children: const {
+                    0: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text('时间轴', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    ),
+                    1: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text('用餐日历', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    ),
+                    2: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 6),
+                      child: Text('照片墙', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                    ),
+                  },
+                  onValueChanged: (v) {
+                    if (v != null) setState(() => _segment = v);
+                  },
+                ),
               ),
             ),
-          ),
-          // Filter bar (by kitchen & friend)
-          if (_kitchens.isNotEmpty || _friends.friends.isNotEmpty)
-            SizedBox(
-              height: 36,
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                children: [
-                  _filterChip(
-                    label: '全部记录',
-                    active: _filterKitchenId == null && _filterParticipantId == null,
-                    onTap: () {
-                      setState(() {
-                        _filterKitchenId = null;
-                        _filterParticipantId = null;
-                      });
-                      _load();
-                    },
-                  ),
-                  ..._kitchens.take(4).map(
-                        (k) => _filterChip(
-                          label: k.name,
-                          active: _filterKitchenId == k.id,
-                          onTap: () {
-                            setState(() {
-                              _filterKitchenId = _filterKitchenId == k.id ? null : k.id;
-                            });
-                            _load();
-                          },
+            // Filter bar (by kitchen & friend)
+            if (_kitchens.isNotEmpty || _friends.friends.isNotEmpty)
+              SizedBox(
+                height: 36,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  children: [
+                    _filterChip(
+                      label: '全部记录',
+                      active: _filterKitchenId == null && _filterParticipantId == null,
+                      onTap: () {
+                        setState(() {
+                          _filterKitchenId = null;
+                          _filterParticipantId = null;
+                        });
+                        _load();
+                      },
+                    ),
+                    ..._kitchens.take(4).map(
+                          (k) => _filterChip(
+                            label: k.name,
+                            active: _filterKitchenId == k.id,
+                            onTap: () {
+                              setState(() {
+                                _filterKitchenId = _filterKitchenId == k.id ? null : k.id;
+                              });
+                              _load();
+                            },
+                          ),
                         ),
-                      ),
-                  ..._friends.friends.take(4).map(
-                        (f) => _filterChip(
-                          label: '同桌 · ${f.displayName}',
-                          active: _filterParticipantId == f.friendUserId,
-                          onTap: () {
-                            setState(() {
-                              _filterParticipantId =
-                                  _filterParticipantId == f.friendUserId ? null : f.friendUserId;
-                            });
-                            _load();
-                          },
+                    ..._friends.friends.take(4).map(
+                          (f) => _filterChip(
+                            label: '同桌 · ${f.displayName}',
+                            active: _filterParticipantId == f.friendUserId,
+                            onTap: () {
+                              setState(() {
+                                _filterParticipantId =
+                                    _filterParticipantId == f.friendUserId ? null : f.friendUserId;
+                              });
+                              _load();
+                            },
+                          ),
                         ),
-                      ),
-                ],
+                  ],
+                ),
               ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CupertinoActivityIndicator())
+                  : RefreshIndicator(
+                      color: AppColors.primary,
+                      onRefresh: _load,
+                      child: _segment == 0
+                          ? _buildTimelineView()
+                          : (_segment == 1 ? _buildCalendarView() : _buildPhotoWallView()),
+                    ),
             ),
-          Expanded(
-            child: _loading
-                ? const Center(child: CupertinoActivityIndicator())
-                : RefreshIndicator(
-                    color: AppColors.primary,
-                    onRefresh: _load,
-                    child: _segment == 0
-                        ? _buildTimelineView()
-                        : (_segment == 1 ? _buildCalendarView() : _buildPhotoWallView()),
-                  ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -585,38 +780,124 @@ class _FoodMemoriesScreenState extends State<FoodMemoriesScreen> {
   }
 
   Widget _buildTimelineView() {
-    if (_memories.isEmpty) {
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(20, 24, 20, 60),
-        children: [
-          if (_error != null) InfoBanner(message: _error!),
-          EmptyStateView(
-            icon: CupertinoIcons.book,
-            title: '还没有美食回忆',
-            subtitle: '把一顿难忘的家常菜、好友围炉或刚完成的订单存进回忆录，默认仅自己可见。',
-            action: PrimaryPillButton(
-              label: '记下第一顿回忆',
-              icon: CupertinoIcons.plus,
-              onPressed: _openCreateMemorySheet,
-            ),
-          ),
-        ],
-      );
-    }
+    final skin = context.skin;
+    final markedDates = _memories
+        .map((m) => m.memoryDate.length >= 10 ? m.memoryDate.substring(0, 10) : m.memoryDate)
+        .toSet();
+    final filtered = _timelineSelectedDate == null
+        ? _memories
+        : _memories.where((m) => m.memoryDate.startsWith(_timelineSelectedDate!)).toList();
+    final monthPrefix = '${DateTime.now().year}-${DateTime.now().month.toString().padLeft(2, '0')}';
+    final thisMonthCount = _memories.where((m) => m.memoryDate.startsWith(monthPrefix)).length;
 
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 48),
-      itemCount: _memories.length + (_error != null ? 1 : 0),
-      itemBuilder: (_, idx) {
-        if (_error != null && idx == 0) {
-          return Padding(padding: const EdgeInsets.only(bottom: 12), child: InfoBanner(message: _error!));
-        }
-        final m = _memories[_error != null ? idx - 1 : idx];
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: _memoryCard(m),
-        );
-      },
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 48),
+      children: [
+        WeekDateStrip(
+          weekStart: _weekStart,
+          selectedDate: _timelineSelectedDate,
+          markedDates: markedDates,
+          onSelectDate: (iso) => setState(() => _timelineSelectedDate = iso),
+          onChangeWeek: (nextMonday) => setState(() => _weekStart = nextMonday),
+        ),
+        const SizedBox(height: 12),
+        LinedPaperCard(
+          padding: const EdgeInsets.fromLTRB(24, 14, 14, 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _timelineSelectedDate != null
+                          ? '$_timelineSelectedDate · ${filtered.length} 顿回忆'
+                          : '本月已记 $thisMonthCount 顿回忆',
+                      style: TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                        color: skin.inkColor,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _timelineSelectedDate != null
+                          ? '点击上方日期再次取消筛选'
+                          : '共 ${_memories.length} 篇美食回忆，默认仅自己可见',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: skin.secondaryInkColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_timelineSelectedDate != null)
+                TextButton(
+                  onPressed: () => setState(() => _timelineSelectedDate = null),
+                  child: const Text('查看全部', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                ),
+              CircleIconButton(
+                icon: CupertinoIcons.photo_on_rectangle,
+                semanticLabel: '回忆卡',
+                onTap: _openSummaryCardSheet,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        if (_error != null) ...[
+          InfoBanner(message: _error!),
+          const SizedBox(height: 10),
+        ],
+        if (filtered.isEmpty)
+          LinedPaperCard(
+            padding: const EdgeInsets.symmetric(vertical: 42, horizontal: 24),
+            child: Column(
+              children: [
+                const Opacity(
+                  opacity: 0.45,
+                  child: HandDrawnSticker(
+                    glyph: StickerGlyph.riceBowl,
+                    size: 62,
+                    angle: -0.05,
+                    showDieCutBadge: false,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  _timelineSelectedDate != null ? '这一天还没有记录' : '记下这一餐的味道',
+                  style: TextStyle(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w700,
+                    color: skin.inkColor,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '把一顿难忘的家常菜、好友围炉或刚完成的订单存进回忆录。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: skin.secondaryInkColor, height: 1.5),
+                ),
+                const SizedBox(height: 18),
+                SizedBox(
+                  width: 190,
+                  child: PrimaryPillButton(
+                    label: '记下第一顿回忆',
+                    icon: CupertinoIcons.plus,
+                    onPressed: _openCreateMemorySheet,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          for (final m in filtered)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: _memoryCard(m),
+            ),
+      ],
     );
   }
 
@@ -1579,14 +1860,12 @@ class _MemoryShareCardSheetState extends State<MemoryShareCardSheet> {
             else
               RepaintBoundary(
                 key: _cardKey,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(22),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFDF8F0),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFE6D7C3), width: 1.5),
-                  ),
+                child: LinedPaperCard(
+                  radius: 22,
+                  borderColor: const Color(0xFFE6D7C3),
+                  borderWidth: 1.4,
+                  backgroundColor: const Color(0xFFFDF8F0),
+                  padding: const EdgeInsets.fromLTRB(28, 22, 22, 22),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1699,15 +1978,75 @@ class _MemoryShareCardSheetState extends State<MemoryShareCardSheet> {
                   ),
                 ),
               ),
-            const SizedBox(height: 16),
-            PrimaryPillButton(
-              label: '保存 / 分享高清 PNG 回忆卡',
-              icon: CupertinoIcons.share,
-              loading: _exporting,
-              onPressed: _exportPng,
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _shareCircleAction(
+                  context,
+                  icon: CupertinoIcons.share,
+                  label: '保存 / 分享',
+                  loading: _exporting,
+                  onTap: _exportPng,
+                ),
+                const SizedBox(width: 40),
+                _shareCircleAction(
+                  context,
+                  icon: CupertinoIcons.doc_on_doc,
+                  label: '复制文字',
+                  onTap: () {
+                    if (sum == null) return;
+                    final topText = sum.topDishes.isEmpty
+                        ? ''
+                        : '，最常上桌：${sum.topDishes.take(3).map((d) => d.name).join('、')}';
+                    Clipboard.setData(
+                      ClipboardData(
+                        text: '我的「一桌人」${sum.periodLabel}餐桌回忆录：共记录 ${sum.totalMeals} 顿饭、${sum.uniqueDishesCount} 道美味$topText。',
+                      ),
+                    );
+                    showAppToast(context, '已复制回忆文案');
+                  },
+                ),
+              ],
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _shareCircleAction(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    bool loading = false,
+    required VoidCallback onTap,
+  }) {
+    final skin = context.skin;
+    return TactilePress(
+      onTap: loading ? null : onTap,
+      semanticLabel: label,
+      child: Column(
+        children: [
+          Container(
+            width: 52,
+            height: 52,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: skin.surfaceSoftColor,
+              shape: BoxShape.circle,
+              border: Border.all(color: skin.cardBorderColor, width: 0.8),
+            ),
+            child: loading
+                ? const CupertinoActivityIndicator(radius: 9)
+                : Icon(icon, size: 21, color: skin.inkColor),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            label,
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: skin.secondaryInkColor),
+          ),
+        ],
       ),
     );
   }

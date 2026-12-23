@@ -7,6 +7,8 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/nosh_journal_widgets.dart';
+import '../widgets/sticker_art.dart';
 
 class AiMenuWizardScreen extends StatefulWidget {
   final int kitchenId;
@@ -458,11 +460,55 @@ class _AiMenuWizardScreenState extends State<AiMenuWizardScreen> {
             ),
         ],
       ),
-      body: _loadingMeta
-          ? const Center(child: CupertinoActivityIndicator())
-          : isReviewing
-              ? _buildReviewBody(selectedCount)
-              : _buildCreateBody(),
+      body: SkinPaperBackground(
+        child: _loadingMeta
+            ? const Center(child: CupertinoActivityIndicator())
+            : Stack(
+                children: [
+                  isReviewing
+                      ? _buildReviewBody(selectedCount)
+                      : _buildCreateBody(),
+                  if (_generating)
+                    Positioned(
+                      top: 14,
+                      left: 0,
+                      right: 0,
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: context.skin.surfaceColor.withValues(alpha: 0.96),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: context.skin.cardBorderColor, width: 0.9),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x14141413),
+                                blurRadius: 14,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(CupertinoIcons.sparkles, size: 15, color: AppColors.amber),
+                              const SizedBox(width: 6),
+                              Text(
+                                _mode == 1 ? '正在识别菜品...' : 'AI 正在整理菜单...',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: context.skin.inkColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+      ),
     );
   }
 
@@ -717,70 +763,99 @@ class _AiMenuWizardScreenState extends State<AiMenuWizardScreen> {
                 style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _generating
-                          ? null
-                          : () => _pickSinglePhoto(ImageSource.camera, forRecipe: false),
-                      icon: const Icon(CupertinoIcons.camera, size: 17),
-                      label: const Text('拍一张'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _generating ? null : () => _pickMultiPhotos(forRecipe: false),
-                      icon: const Icon(CupertinoIcons.photo_on_rectangle, size: 17),
-                      label: const Text('相册批量选'),
-                    ),
-                  ),
-                ],
-              ),
-              if (_pickedPhotos.isNotEmpty) ...[
-                const SizedBox(height: 14),
-                SizedBox(
-                  height: 86,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: _pickedPhotos.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 10),
-                    itemBuilder: (_, idx) {
-                      final p = _pickedPhotos[idx];
-                      return Stack(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.memory(
-                              p.bytes,
-                              width: 86,
-                              height: 86,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                          Positioned(
-                            top: 4,
-                            right: 4,
-                            child: GestureDetector(
-                              onTap: () => setState(() => _pickedPhotos.removeAt(idx)),
-                              child: Container(
-                                width: 22,
-                                height: 22,
-                                decoration: const BoxDecoration(
-                                  color: Colors.black54,
-                                  shape: BoxShape.circle,
+              DashedViewfinderFrame(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  children: [
+                    if (_pickedPhotos.isEmpty) ...[
+                      Icon(CupertinoIcons.camera_viewfinder, size: 36, color: context.skin.secondaryInkColor),
+                      const SizedBox(height: 8),
+                      Text(
+                        '把刚出锅的菜放进框里，或批量导入相册美食照',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12.5, color: context.skin.secondaryInkColor),
+                      ),
+                      const SizedBox(height: 12),
+                    ] else ...[
+                      SizedBox(
+                        height: 92,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _pickedPhotos.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 10),
+                          itemBuilder: (_, idx) {
+                            final p = _pickedPhotos[idx];
+                            return Stack(
+                              children: [
+                                Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: Colors.white, width: 3),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Color(0x18141413),
+                                        blurRadius: 8,
+                                        offset: Offset(0, 3),
+                                      ),
+                                    ],
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(11),
+                                    child: Image.memory(
+                                      p.bytes,
+                                      width: 82,
+                                      height: 82,
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
                                 ),
-                                child: const Icon(CupertinoIcons.xmark, size: 13, color: Colors.white),
-                              ),
-                            ),
+                                Positioned(
+                                  top: 2,
+                                  right: 2,
+                                  child: GestureDetector(
+                                    onTap: () => setState(() => _pickedPhotos.removeAt(idx)),
+                                    child: Container(
+                                      width: 22,
+                                      height: 22,
+                                      decoration: const BoxDecoration(
+                                        color: Colors.black54,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: const Icon(CupertinoIcons.xmark, size: 13, color: Colors.white),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    Row(
+                      children: [
+                        Expanded(
+                          child: GhostPillButton(
+                            onPressed: _generating
+                                ? null
+                                : () => _pickSinglePhoto(ImageSource.camera, forRecipe: false),
+                            icon: CupertinoIcons.camera,
+                            label: '拍一张',
                           ),
-                        ],
-                      );
-                    },
-                  ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: GhostPillButton(
+                            onPressed: _generating ? null : () => _pickMultiPhotos(forRecipe: false),
+                            icon: CupertinoIcons.photo_on_rectangle,
+                            label: '相册批量选',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
+              ),
               const SizedBox(height: 14),
               TextField(
                 controller: _photoHintCtrl,

@@ -5,6 +5,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/language.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/nosh_journal_widgets.dart';
 import '../widgets/sticker_art.dart';
 import '../widgets/ux_improvement_sheet.dart';
 
@@ -35,8 +36,11 @@ class RoleSelectionScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(22, 12, 22, 32),
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
+                  const LanguageDropdownPill(
+                    key: ValueKey('role.language.picker'),
+                  ),
                   CupertinoButton(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                     minimumSize: const Size(0, 32),
@@ -52,7 +56,49 @@ class RoleSelectionScreen extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
+              // Compact die-cut sticker trio preview
+              SizedBox(
+                height: 76,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Transform.rotate(
+                      angle: -0.09,
+                      child: const DishStickerHero(
+                        dishName: '巴斯克芝士蛋糕',
+                        tags: ['烘焙'],
+                        size: 56,
+                        showHalo: false,
+                        showSparkles: false,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Transform.translate(
+                      offset: const Offset(0, -6),
+                      child: const DishStickerHero(
+                        dishName: '红烧肉',
+                        tags: ['家常'],
+                        size: 66,
+                        showHalo: false,
+                        showSparkles: false,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Transform.rotate(
+                      angle: 0.08,
+                      child: const DishStickerHero(
+                        dishName: '牛油果沙拉',
+                        tags: ['沙拉'],
+                        size: 56,
+                        showHalo: false,
+                        showSparkles: false,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Container(

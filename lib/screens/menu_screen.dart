@@ -9,6 +9,7 @@ import '../utils/availability.dart';
 import '../utils/dietary_rules.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/nosh_journal_widgets.dart';
 import '../widgets/share_card_sheet.dart';
 import 'cart_screen.dart';
 import 'dish_detail_screen.dart';
@@ -694,23 +695,41 @@ class _MenuScreenState extends State<MenuScreen> {
                             Padding(
                               padding: const EdgeInsets.only(right: 16),
                               child: GestureDetector(
+                                key: const ValueKey('menu.style.toggle'),
                                 onTap: () {
                                   HapticFeedback.selectionClick();
-                                  setState(() => _menuStyle = _menuStyle == 'list' ? 'card' : 'list');
+                                  setState(() {
+                                    _menuStyle = switch (_menuStyle) {
+                                      'list' => 'sticker',
+                                      'sticker' => 'card',
+                                      _ => 'list',
+                                    };
+                                  });
                                 },
                                 child: Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                   decoration: BoxDecoration(
-                                    color: AppColors.surfaceSoft,
+                                    color: _menuStyle == 'sticker'
+                                        ? AppColors.amberSoft
+                                        : AppColors.surfaceSoft,
                                     borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: AppColors.border, width: 0.7),
+                                    border: Border.all(
+                                      color: _menuStyle == 'sticker'
+                                          ? AppColors.amberBorder
+                                          : AppColors.border,
+                                      width: 0.7,
+                                    ),
                                   ),
                                   child: Icon(
-                                    _menuStyle == 'list'
-                                        ? CupertinoIcons.square_grid_2x2
-                                        : CupertinoIcons.list_bullet,
+                                    switch (_menuStyle) {
+                                      'list' => CupertinoIcons.sparkles,
+                                      'sticker' => CupertinoIcons.square_grid_2x2,
+                                      _ => CupertinoIcons.list_bullet,
+                                    },
                                     size: 16,
-                                    color: AppColors.textPrimary,
+                                    color: _menuStyle == 'sticker'
+                                        ? AppColors.amber
+                                        : AppColors.textPrimary,
                                   ),
                                 ),
                               ),
@@ -780,6 +799,30 @@ class _MenuScreenState extends State<MenuScreen> {
                         icon: CupertinoIcons.square_list,
                         title: _pickedTags.isNotEmpty ? '没有符合所选标签的菜' : '这个分类下还没有菜',
                         subtitle: canManage ? '点右上角管理按钮即可添加新菜' : '试试切换其他分类或标签',
+                      ),
+                    )
+                  else if (_menuStyle == 'sticker')
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
+                        child: LinedPaperCard(
+                          padding: const EdgeInsets.fromLTRB(22, 16, 14, 18),
+                          child: GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                              crossAxisCount: 2,
+                              mainAxisSpacing: 16,
+                              crossAxisSpacing: 12,
+                              childAspectRatio: 0.68,
+                            ),
+                            itemCount: shown.length,
+                            itemBuilder: (_, idx) => _buildDishStickerTile(
+                              shown[idx],
+                              isClosedForGuest: isClosedForGuest,
+                            ),
+                          ),
+                        ),
                       ),
                     )
                   else
@@ -1363,6 +1406,141 @@ class _MenuScreenState extends State<MenuScreen> {
                 ),
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDishStickerTile(Dish dish, {bool isClosedForGuest = false}) {
+    final state = AppStateScope.of(context);
+    final skin = context.skin;
+    final avail = _availability[dish.id];
+    final hasExpired = avail?.hasExpired == true;
+    final soldOut = !dish.isAvailable || (avail?.blocked == true);
+    final soldOutLabel = !dish.isAvailable
+        ? '暂不做'
+        : hasExpired
+            ? '过期'
+            : '缺料';
+    final count = state.dishCartCount(widget.kitchenId, dish.id);
+    final imageUrl = dish.coverImage != null ? _signedUrls[dish.coverImage!] : null;
+    final conflicts = _dishDietaryConflicts(dish);
+    final isFav = _favoriteDishIds.contains(dish.id);
+    final subtitle = conflicts.isNotEmpty
+        ? '⚠ ${conflicts.first.shortLabel}'
+        : !dish.isAvailable
+            ? '暂不做'
+            : (avail != null && avail.text.isNotEmpty)
+                ? avail.text
+                : (dish.tags.isNotEmpty ? dish.tags.first : dish.description);
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () async {
+        final res = await pushCupertino(
+          context,
+          DishDetailScreen(dishId: dish.id, canEdit: _kitchen?.canManage == true),
+        );
+        if (res != null) _load();
+      },
+      child: Opacity(
+        opacity: soldOut ? 0.58 : 1.0,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 118,
+              height: 98,
+              child: Stack(
+                alignment: Alignment.center,
+                clipBehavior: Clip.none,
+                children: [
+                  DishStickerHero(
+                    imageUrl: imageUrl,
+                    dishName: dish.name,
+                    tags: dish.tags,
+                    size: 92,
+                    showHalo: false,
+                    showSparkles: false,
+                  ),
+                  if (dish.isSignature)
+                    const Positioned(
+                      left: 0,
+                      top: 2,
+                      child: SignatureBadge(label: '招牌'),
+                    ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: GestureDetector(
+                      key: ValueKey('menu.fav.sticker.${dish.id}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _toggleFavorite(dish),
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: skin.surfaceColor.withValues(alpha: 0.94),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: skin.cardBorderColor,
+                            width: 0.7,
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          isFav ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                          size: 14,
+                          color: isFav ? AppColors.danger : skin.mutedInkColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              dish.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+                color: soldOut ? skin.mutedInkColor : skin.inkColor,
+              ),
+            ),
+            if (subtitle.isNotEmpty) ...[
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: hasExpired
+                      ? AppColors.danger
+                      : (avail?.soldOut == true
+                          ? AppColors.accent
+                          : skin.mutedInkColor),
+                ),
+              ),
+            ],
+            if (!isClosedForGuest) ...[
+              const SizedBox(height: 4),
+              InlineCartStepper(
+                count: count,
+                soldOut: soldOut,
+                soldOutLabel: soldOutLabel,
+                soldOutDanger: hasExpired,
+                onAdd: () => state.addToCart(widget.kitchenId, dish),
+                onRemove: () => state.decreaseFromCart(widget.kitchenId, dish.id),
+                onSoldOutTap: () => _explainShortage(dish),
+              ),
+            ],
           ],
         ),
       ),

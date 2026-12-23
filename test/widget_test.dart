@@ -1062,7 +1062,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('餐桌回忆分享卡'), findsOneWidget);
-    expect(find.text('保存 / 分享高清 PNG 回忆卡'), findsOneWidget);
+    expect(find.text('保存 / 分享'), findsOneWidget);
+    expect(find.text('复制文字'), findsOneWidget);
 
     await tester.pumpWidget(
       AppStateScope(

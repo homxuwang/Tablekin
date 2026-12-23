@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../models/models.dart';
 import '../theme/app_theme.dart';
 import 'common_widgets.dart';
+import 'nosh_journal_widgets.dart';
 
 enum ShareCardType { kitchenIntro, todayMenu, signatureDish, kitchenInvite }
 
@@ -349,23 +350,20 @@ class _ShareCardSheetState extends State<_ShareCardSheet> {
   }
 
   Widget _cardFrame(KitchenThemePreset preset, {required Widget child}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: preset.paper,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: AppColors.primaryBorder, width: 1.2),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x143B2A1E),
-            blurRadius: 20,
-            offset: Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: child,
-      ),
+    return LinedPaperCard(
+      radius: 22,
+      backgroundColor: preset.paper,
+      borderColor: AppColors.primaryBorder,
+      borderWidth: 1.2,
+      padding: const EdgeInsets.fromLTRB(26, 20, 20, 20),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x143B2A1E),
+          blurRadius: 20,
+          offset: Offset(0, 8),
+        ),
+      ],
+      child: child,
     );
   }
 

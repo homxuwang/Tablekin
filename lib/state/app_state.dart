@@ -44,6 +44,23 @@ enum AppRoleMode {
       };
 }
 
+enum AppLanguageMode {
+  system('system'),
+  zh('zh'),
+  en('en');
+
+  final String storageKey;
+  const AppLanguageMode(this.storageKey);
+
+  static AppLanguageMode fromStorageKey(String? raw) {
+    return switch (raw) {
+      'zh' => AppLanguageMode.zh,
+      'en' => AppLanguageMode.en,
+      _ => AppLanguageMode.system,
+    };
+  }
+}
+
 class AppState extends ChangeNotifier {
   static const _kApiBaseUrl = 'tablejo_cf_api_base_url';
   static const _kUseCloud = 'tablejo_use_cloud';
@@ -59,6 +76,7 @@ class AppState extends ChangeNotifier {
   static const _kRoleMode = 'tablejo_role_mode';
   static const _kRoleChosen = 'tablejo_role_chosen';
   static const _kGuideCompleted = 'tablejo_guide_completed';
+  static const _kLanguageMode = 'tablejo_language_mode';
 
   final LocalDemoKitchenBackend _demoBackend = LocalDemoKitchenBackend();
   KitchenBackend _backend;
@@ -79,6 +97,7 @@ class AppState extends ChangeNotifier {
   NotificationPreferences notificationPrefs = const NotificationPreferences();
   ThemeMode themeMode = ThemeMode.light;
   AppSkinId skinId = AppSkinId.brightMinimal;
+  AppLanguageMode languageMode = AppLanguageMode.system;
   AppRoleMode roleMode = AppRoleMode.both;
   bool roleChosen = false;
   bool guideCompleted = false;
@@ -153,6 +172,7 @@ class AppState extends ChangeNotifier {
             ? ThemeMode.system
             : ThemeMode.light;
     skinId = AppSkinId.fromStorageKey(prefs.getString(_kAppSkin) ?? AppConfig.defaultSkin);
+    languageMode = AppLanguageMode.fromStorageKey(prefs.getString(_kLanguageMode));
     roleMode = AppRoleMode.fromStorageKey(prefs.getString(_kRoleMode));
     roleChosen = prefs.getBool(_kRoleChosen) ?? false;
     guideCompleted = prefs.getBool(_kGuideCompleted) ?? roleChosen;
@@ -760,6 +780,14 @@ class AppState extends ChangeNotifier {
     unawaited(trackFunnelEvent('skin_changed', properties: {'skin': skin.storageKey}));
   }
 
+  Future<void> setLanguageMode(AppLanguageMode mode) async {
+    if (languageMode == mode) return;
+    languageMode = mode;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kLanguageMode, mode.storageKey);
+  }
+
   void setOnboardingDismissed(bool dismissed) {
     if (onboardingDismissed == dismissed) return;
     onboardingDismissed = dismissed;
@@ -850,6 +878,10 @@ class AppStateScope extends InheritedNotifier<AppState> {
     final scope = context.dependOnInheritedWidgetOfExactType<AppStateScope>();
     assert(scope != null, 'AppStateScope not found in widget tree');
     return scope!.notifier!;
+  }
+
+  static AppState? maybeOf(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<AppStateScope>()?.notifier;
   }
 
   static AppState read(BuildContext context) {

@@ -22,6 +22,7 @@ import 'members_screen.dart';
 import 'menu_screen.dart';
 import 'order_detail_screen.dart';
 import 'search_screen.dart';
+import 'weekly_table_report_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -414,6 +415,13 @@ class _HomeScreenState extends State<HomeScreen> {
                           if (mounted) _load();
                         },
                       ),
+                    ),
+                    const SizedBox(width: 8),
+                    _quickPill(
+                      icon: CupertinoIcons.doc_richtext,
+                      label: copyFor(context, 'Weekly', '餐桌周报'),
+                      isDark: isDark,
+                      onTap: () => pushCupertino(context, const WeeklyTableReportScreen()),
                     ),
                     const SizedBox(width: 8),
                     _quickPill(

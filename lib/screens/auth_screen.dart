@@ -2,7 +2,6 @@ import 'dart:async';
 import '../utils/language.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:sign_in_with_apple/sign_in_with_apple.dart';
@@ -11,6 +10,8 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/error_messages.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/nosh_journal_widgets.dart';
+import '../widgets/sticker_art.dart';
 
 class AuthScreen extends StatefulWidget {
   final String? promptTitle;
@@ -244,8 +245,9 @@ class _AuthScreenState extends State<AuthScreen> {
 
     return Scaffold(
       appBar: canPop ? AppBar(title: Text(copyFor(context, 'Sign in', '登录'))) : null,
-      body: SafeArea(
-        child: ListView(
+      body: SkinPaperBackground(
+        child: SafeArea(
+          child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 36, 24, 36),
           children: [
             Center(
@@ -387,51 +389,40 @@ class _AuthScreenState extends State<AuthScreen> {
                     ),
                   ),
                   if (_isSignUp) ...[
-                    const SizedBox(height: 10),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _codeCtrl,
-                            keyboardType: TextInputType.number,
-                            maxLength: 6,
-                            autofillHints: const [AutofillHints.oneTimeCode],
-                            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                            decoration: InputDecoration(
-                              labelText: copyFor(context, 'Verification code', '邮箱验证码'),
-                              hintText: copyFor(context, '6-digit code', '6 位数字验证码'),
-                              counterText: '',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          height: 48,
-                          child: CupertinoButton(
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            color: context.skin.surfaceSoftColor,
-                            borderRadius: BorderRadius.circular(12),
-                            onPressed: (_sendingCode || _cooldownSeconds > 0 || _busy)
-                                ? null
-                                : _sendVerificationCode,
-                            child: _sendingCode
-                                ? CupertinoActivityIndicator(radius: 8, color: context.skin.inkColor)
-                                : Text(
-                                    _cooldownSeconds > 0
-                                        ? copyFor(context, '${_cooldownSeconds}s', '${_cooldownSeconds}s 后重发')
-                                        : copyFor(context, 'Send code', '获取验证码'),
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: _cooldownSeconds > 0
-                                          ? context.skin.mutedInkColor
-                                          : context.skin.inkColor,
-                                    ),
+                    const SizedBox(height: 12),
+                    SegmentedOtpField(
+                      controller: _codeCtrl,
+                      label: copyFor(context, 'Verification code', '邮箱验证码'),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: SizedBox(
+                        height: 36,
+                        child: CupertinoButton(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
+                          minimumSize: Size.zero,
+                          color: context.skin.surfaceSoftColor,
+                          borderRadius: BorderRadius.circular(999),
+                          onPressed: (_sendingCode || _cooldownSeconds > 0 || _busy)
+                              ? null
+                              : _sendVerificationCode,
+                          child: _sendingCode
+                              ? CupertinoActivityIndicator(radius: 7, color: context.skin.inkColor)
+                              : Text(
+                                  _cooldownSeconds > 0
+                                      ? copyFor(context, '${_cooldownSeconds}s', '${_cooldownSeconds}s 后重发')
+                                      : copyFor(context, 'Send code', '获取验证码'),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: _cooldownSeconds > 0
+                                        ? context.skin.mutedInkColor
+                                        : context.skin.inkColor,
                                   ),
-                          ),
+                                ),
                         ),
-                      ],
+                      ),
                     ),
                   ],
                   const SizedBox(height: 10),
@@ -485,6 +476,7 @@ class _AuthScreenState extends State<AuthScreen> {
               style: TextStyle(fontSize: 12, color: AppColors.textMuted, height: 1.5),
             ),
           ],
+          ),
         ),
       ),
     );
